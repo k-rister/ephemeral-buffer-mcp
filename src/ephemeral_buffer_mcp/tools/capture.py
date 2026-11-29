@@ -380,21 +380,21 @@ def execute_and_capture(
 ) -> str:
     """Run a command and return compact JSON with status, duration, sizes, token
     estimates, truncation, signals, previews, and optional metrics. Log and
-    plain-text previews show bounded head/tail lines. Review them first and
+    text previews show bounded head/tail lines. Review them first and
     preserve requested signals, test names, line numbers, and assertion text
-    verbatim in the response. Search for missing details and slice only if
-    evidence is absent or truncated.
+    verbatim. Search missing details and slice only if evidence is absent or truncated.
 
     Use for commands expected to finish within the MCP client's tool-call window.
-    Use start_execution when duration may approach or exceed that window; use
-    direct execution for short targeted inspections. Choose by duration independently of output size.
+    Use start_execution when duration may approach or exceed that window; direct
+    execution for short checks. Choose by duration independently of output size.
 
     Verify command, repository, and working directory. Omitted cwd inherits the server process directory.
     Symlinks or shell expansion can target another path; output limits do not ensure filesystem safety.
 
     Labels default to the command. content_type accepts auto, diff, log, or text.
     max_output_bytes cannot exceed the buffer limit. Timeout retains output and
-    returns exit code 124. structured_metrics accepts JSON-compatible named metrics.
+    returns 124 on confirmed cleanup or 125 on unconfirmed cleanup.
+    structured_metrics accepts JSON-compatible named metrics.
     """
     content_type_error = _content_type_error(content_type)
     if content_type_error:

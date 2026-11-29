@@ -335,12 +335,12 @@ Use `timeout_seconds` with `execute_and_capture` or `--timeout-seconds` with
 `ephbuf` when a command might block or run indefinitely. A timed-out command is
 terminated as a process group, including descendants that outlive the shell
 leader; pipe draining and final reaping remain bounded. Its output collected so
-far is retained, and it returns exit status 124. Closing stdout does not end
-the command deadline: the process is still awaited until it exits or the
-requested deadline expires. Without a timeout, completion is awaited normally.
-If timeout cleanup cannot confirm that the process group is gone, the durable
-execution keeps its fence pending and blocks a retry until a later recovery
-proves cleanup.
+far is retained, and it returns exit status 124 when cleanup is confirmed or
+125 when cleanup cannot be confirmed. Closing stdout does not end the command
+deadline: the process is still awaited until it exits or the requested deadline
+expires. Without a timeout, completion is awaited normally. If timeout cleanup
+cannot confirm that the process group is gone, the durable execution keeps its
+fence pending and blocks a retry until a later recovery proves cleanup.
 
 ### Durable resumable executions
 
@@ -1272,8 +1272,9 @@ must remain in the validation summaries.
 Each local benchmark is bounded by `--benchmark-timeout` (3600 seconds by
 default). On timeout, the runner sends SIGTERM to the benchmark process group,
 waits up to five seconds, then sends SIGKILL to any remaining group members.
-The command is recorded as failed with exit code 124, and collection continues
-with later benchmarks. Agent A/B tasks keep their separate per-task
+The command is recorded as failed with exit code 124 when cleanup is confirmed,
+or 125 when cleanup cannot be confirmed; collection continues with later
+benchmarks. Agent A/B tasks keep their separate per-task
 `--agent-timeout` (900 seconds by default).
 
 To run a one-shot exploratory agent A/B comparison with a custom count without

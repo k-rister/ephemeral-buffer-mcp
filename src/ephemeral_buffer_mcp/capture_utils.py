@@ -4,6 +4,7 @@ import ctypes
 import errno
 import os
 import logging
+import math
 import select
 import selectors
 import signal
@@ -20,6 +21,7 @@ from .logging_utils import get_logger, log_event
 LOGGER = get_logger("capture")
 PROCESS_MARKER_ENV = "EPHEMERAL_EXECUTION_PROCESS_MARKER"
 _SUPERVISOR_ARG = "--ephemeral-supervise"
+_SUPERVISOR_COMPLETION_BYTES = 4
 _SUPERVISOR_CLEANUP_FAILURE = 125
 _SUPERVISOR_CLEANUP_TIMEOUT = 3
 _SUPERVISOR_MARKER_SETTLE_TIMEOUT = 1
@@ -160,6 +162,58 @@ def bound_chunks(chunks: Iterable[bytes], max_output_bytes: int) -> Tuple[str, b
     return capture.finish()
 
 
+def _drain_available_output(
+    selector: selectors.BaseSelector, capture: _BoundedCapture
+) -> bool:
+    events = selector.select(0)
+    for key, _ in events:
+        chunk = key.fileobj.read1(65536)
+        if chunk:
+            capture.add(chunk)
+        else:
+            selector.unregister(key.fileobj)
+    return bool(selector.get_map())
+
+
+def _process_group_has_live_members(process_group_id: int) -> Optional[bool]:
+    """Return whether a Linux process group has members that are not zombies."""
+    try:
+        process_ids = os.listdir("/proc")
+    except OSError:
+        return None
+    for process_id in process_ids:
+        if not process_id.isdigit():
+            continue
+        try:
+            stat_line = Path(f"/proc/{process_id}/stat").read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        remainder = stat_line[stat_line.rfind(b") ") + 2 :].split()
+        if len(remainder) <= 2:
+            return None
+        try:
+            member_group_id = int(remainder[2].decode("ascii"))
+        except (ValueError, UnicodeError):
+            return None
+        if member_group_id != process_group_id:
+            continue
+        if remainder[0] != b"Z":
+            return True
+    return False
+
+
+def _read_completion_record(file_descriptor: int) -> Optional[int]:
+    try:
+        record = os.read(file_descriptor, _SUPERVISOR_COMPLETION_BYTES)
+    except OSError:
+        return None
+    if len(record) != _SUPERVISOR_COMPLETION_BYTES:
+        return None
+    return int.from_bytes(record, byteorder="little", signed=True)
+
+
 def run_command_bounded(
     command: str,
     cwd: Optional[str],
@@ -190,10 +244,14 @@ def _run_command_bounded(
     process_marker: Optional[str] = None,
     cancellation_event: Optional[threading.Event] = None,
 ) -> Tuple[str, int, bool, int, bool]:
-    if timeout_seconds is not None and timeout_seconds <= 0:
-        raise ValueError("timeout_seconds must be greater than 0")
+    if timeout_seconds is not None and (
+        not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+    ):
+        raise ValueError("timeout_seconds must be a finite positive number")
     capture = _BoundedCapture(max_output_bytes)
     environment = None
+    completion_read_fd = None
+    completion_write_fd = None
     if process_marker is not None:
         environment = os.environ.copy()
         environment[PROCESS_MARKER_ENV] = process_marker
@@ -208,18 +266,31 @@ def _run_command_bounded(
             command,
         ]
         shell = False
+        completion_read_fd, completion_write_fd = os.pipe()
+        popen_command.append(str(completion_write_fd))
     else:
         popen_command = command
         shell = True
-    proc = subprocess.Popen(
-        popen_command,
-        shell=shell,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-        env=environment,
-    )
+    try:
+        proc = subprocess.Popen(
+            popen_command,
+            shell=shell,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=environment,
+            pass_fds=() if completion_write_fd is None else (completion_write_fd,),
+        )
+    except BaseException:
+        if completion_read_fd is not None:
+            os.close(completion_read_fd)
+            completion_read_fd = None
+        raise
+    finally:
+        if completion_write_fd is not None:
+            os.close(completion_write_fd)
+            completion_write_fd = None
     process_group_id = getattr(proc, "pid", None)
     try:
         process_group_id = os.getpgid(proc.pid)
@@ -241,12 +312,19 @@ def _run_command_bounded(
             _attach_cleanup_status(exc, cleanup_confirmed)
             if proc.stdout is not None:
                 proc.stdout.close()
+            if completion_read_fd is not None:
+                os.close(completion_read_fd)
+                completion_read_fd = None
             raise
     selector = None
     deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
     timed_out = False
     cancelled = False
     aborted = False
+    leader_completed = False
+    command_return_code: Optional[int] = None
+    completion_valid = True
+    cleanup_required = False
     pending_error = None
     try:
         try:
@@ -255,6 +333,8 @@ def _run_command_bounded(
             # starts, and the child group must still be reaped in that case.
             selector = selectors.DefaultSelector()
             selector.register(proc.stdout, selectors.EVENT_READ)
+            if completion_read_fd is not None:
+                selector.register(completion_read_fd, selectors.EVENT_READ)
             while selector.get_map():
                 if (
                     cancellation_event is not None
@@ -262,30 +342,73 @@ def _run_command_bounded(
                 ):
                     cancelled = True
                     break
-                remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    timed_out = True
+                if process_marker is None and proc.poll() is not None:
+                    leader_completed = True
+                    cleanup_required = _drain_available_output(selector, capture)
                     break
-                if cancellation_event is None:
-                    wait_seconds = remaining
-                else:
-                    wait_seconds = 0.1 if remaining is None else min(remaining, 0.1)
-                events = selector.select(wait_seconds)
+                events = []
+                if completion_read_fd is not None:
+                    events = [
+                        event
+                        for event in selector.select(0)
+                        if event[0].fileobj == completion_read_fd
+                    ]
                 if not events:
-                    if cancellation_event is None:
+                    remaining = None if deadline is None else deadline - time.monotonic()
+                    if remaining is not None and remaining <= 0:
                         timed_out = True
+                        break
+                    wait_seconds = (
+                        0.1
+                        if remaining is None
+                        else min(remaining, 0.1)
+                    )
+                    events = selector.select(wait_seconds)
+                if not events:
+                    if process_marker is None and proc.poll() is not None:
+                        leader_completed = True
+                        cleanup_required = _drain_available_output(selector, capture)
                         break
                     if deadline is not None and time.monotonic() >= deadline:
                         timed_out = True
                         break
                     continue
                 for key, _ in events:
+                    if (
+                        completion_read_fd is not None
+                        and key.fileobj == completion_read_fd
+                    ):
+                        command_return_code = _read_completion_record(
+                            completion_read_fd
+                        )
+                        if command_return_code is None:
+                            completion_valid = False
+                            cleanup_required = True
+                            break
+                        completion_valid = True
+                        leader_completed = True
+                        selector.unregister(key.fileobj)
+                        _drain_available_output(selector, capture)
+                        break
                     chunk = key.fileobj.read1(65536)
                     if chunk:
                         capture.add(chunk)
                     else:
                         selector.unregister(key.fileobj)
-            if not timed_out and not cancelled:
+                if leader_completed or cleanup_required:
+                    break
+            if (
+                process_marker is not None
+                and leader_completed
+                and completion_valid
+                and not timed_out
+                and not cancelled
+            ):
+                try:
+                    proc.wait(timeout=_SUPERVISOR_CLEANUP_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    cleanup_required = True
+            if not timed_out and not cancelled and not leader_completed:
                 if cancellation_event is None:
                     remaining = (
                         None if deadline is None
@@ -322,7 +445,7 @@ def _run_command_bounded(
             aborted = True
             raise
     finally:
-        if timed_out or cancelled or aborted:
+        if timed_out or cancelled or aborted or cleanup_required:
             if timed_out:
                 log_event(
                     LOGGER,
@@ -360,10 +483,24 @@ def _run_command_bounded(
             proc.wait(timeout=1)
         except subprocess.TimeoutExpired:
             log_event(LOGGER, logging.WARNING, "process_wait_timeout", pid=getattr(proc, "pid", None))
-            proc.kill()
-            proc.wait()
+            if _signal_process_leader(proc, signal.SIGKILL):
+                try:
+                    proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
+            else:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "process_kill_failed",
+                    pid=getattr(proc, "pid", None),
+                )
+                cleanup_confirmed = False
         if selector is not None:
             selector.close()
+        if completion_read_fd is not None:
+            os.close(completion_read_fd)
+            completion_read_fd = None
         if proc.stdout is not None:
             proc.stdout.close()
     output, truncated, total_bytes = capture.finish()
@@ -378,12 +515,29 @@ def _run_command_bounded(
         marker_absent = _marker_processes_absent(process_marker)
         cleanup_confirmed = (
             cleanup_confirmed
+            and completion_valid
             and supervisor_confirmed
             and marker_absent is not False
         )
+    command_exit_code = proc.returncode
+    if (
+        process_marker is not None
+        and leader_completed
+        and completion_valid
+        and command_return_code is not None
+    ):
+        command_exit_code = command_return_code
     return BoundedCommandResult(
         output,
-        (124 if timed_out else 130 if cancelled else proc.returncode),
+        (
+            _SUPERVISOR_CLEANUP_FAILURE
+            if not cleanup_confirmed
+            else 124
+            if timed_out
+            else 130
+            if cancelled
+            else command_exit_code
+        ),
         truncated,
         total_bytes,
         timed_out,
@@ -401,7 +555,8 @@ def _terminate_process_group(proc: subprocess.Popen, process_group_id: Optional[
         log_event(LOGGER, logging.INFO, "process_group_terminate", pid=process_id, signal="SIGTERM")
     except (ProcessLookupError, OSError):
         log_event(LOGGER, logging.INFO, "process_terminate_fallback", pid=process_id)
-        proc.terminate()
+        if not _signal_process_leader(proc, signal.SIGTERM):
+            return False
     try:
         proc.wait(timeout=1)
     except subprocess.TimeoutExpired:
@@ -417,14 +572,13 @@ def _terminate_process_group(proc: subprocess.Popen, process_group_id: Optional[
         return True
     except OSError:
         log_event(LOGGER, logging.WARNING, "process_kill_fallback", pid=process_id)
-        proc.kill()
+        if not _signal_process_leader(proc, signal.SIGKILL):
+            return False
     try:
         proc.wait(timeout=1)
     except subprocess.TimeoutExpired:
-        try:
-            proc.kill()
-        except OSError:
-            pass
+        if not _signal_process_leader(proc, signal.SIGKILL):
+            return False
         try:
             proc.wait()
         except subprocess.TimeoutExpired:
@@ -436,6 +590,8 @@ def _terminate_process_group(proc: subprocess.Popen, process_group_id: Optional[
             return True
         except OSError:
             return False
+        if _process_group_has_live_members(group_id) is False:
+            return True
         if attempt + 1 < _PROCESS_GROUP_PROBE_ATTEMPTS:
             time.sleep(_PROCESS_GROUP_PROBE_INTERVAL_SECONDS)
     return False
@@ -487,6 +643,20 @@ def _terminate_supervised_process(
         and proc.returncode != _SUPERVISOR_CLEANUP_FAILURE
         and marker_absent is not False
     )
+
+
+def _signal_process_leader(proc: subprocess.Popen, requested_signal: int) -> bool:
+    """Signal the leader, treating permission denial as unconfirmed cleanup."""
+    try:
+        if requested_signal == signal.SIGTERM:
+            proc.terminate()
+        else:
+            proc.kill()
+    except PermissionError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def read_file_bounded(file_path: str, max_bytes: int) -> str:
@@ -756,8 +926,24 @@ def _supervisor_cleanup(root_pid: int) -> bool:
     return not descendants and _supervisor_reap()
 
 
-def _supervisor_main(command: str) -> int:
+def _write_completion_record(file_descriptor: int, return_code: int) -> None:
+    try:
+        os.write(
+            file_descriptor,
+            return_code.to_bytes(
+                _SUPERVISOR_COMPLETION_BYTES,
+                byteorder="little",
+                signed=True,
+            ),
+        )
+    except BrokenPipeError:
+        pass
+
+
+def _supervisor_main(command: str, completion_fd: Optional[int] = None) -> int:
     if not _enable_subreaper():
+        if completion_fd is not None:
+            os.close(completion_fd)
         return _SUPERVISOR_CLEANUP_FAILURE
 
     def stop(_signum, _frame):
@@ -767,20 +953,26 @@ def _supervisor_main(command: str) -> int:
         )
 
     try:
-        signal.signal(signal.SIGTERM, stop)
-        signal.signal(signal.SIGINT, stop)
-        child = subprocess.Popen(command, shell=True)
-        return_code = child.wait()
-        cleanup_confirmed = _supervisor_cleanup(os.getpid())
-    except BaseException:
-        # An unhandled supervisor failure must never resemble command success.
         try:
-            _supervisor_cleanup(os.getpid())
+            signal.signal(signal.SIGTERM, stop)
+            signal.signal(signal.SIGINT, stop)
+            child = subprocess.Popen(command, shell=True)
+            return_code = child.wait()
+            if completion_fd is not None:
+                _write_completion_record(completion_fd, return_code)
+            cleanup_confirmed = _supervisor_cleanup(os.getpid())
         except BaseException:
-            pass
-        return _SUPERVISOR_CLEANUP_FAILURE
-    return return_code if cleanup_confirmed else _SUPERVISOR_CLEANUP_FAILURE
+            # An unhandled supervisor failure must never resemble command success.
+            try:
+                _supervisor_cleanup(os.getpid())
+            except BaseException:
+                pass
+            return _SUPERVISOR_CLEANUP_FAILURE
+        return return_code if cleanup_confirmed else _SUPERVISOR_CLEANUP_FAILURE
+    finally:
+        if completion_fd is not None:
+            os.close(completion_fd)
 
 
-if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == _SUPERVISOR_ARG:  # pragma: no cover
-    raise SystemExit(_supervisor_main(sys.argv[2]))  # pragma: no cover
+if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == _SUPERVISOR_ARG:  # pragma: no cover
+    raise SystemExit(_supervisor_main(sys.argv[2], int(sys.argv[3])))  # pragma: no cover

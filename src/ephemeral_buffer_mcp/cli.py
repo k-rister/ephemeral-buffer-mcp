@@ -283,7 +283,10 @@ def main():
         "--timeout-seconds",
         type=float,
         default=None,
-        help="Maximum runtime for a wrapped command; timed-out commands exit with status 124",
+        help=(
+            "Maximum runtime for a wrapped command; timed-out commands return 124 when "
+            "cleanup is confirmed or 125 when cleanup cannot be confirmed"
+        ),
     )
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Optional command to execute and capture")
 
