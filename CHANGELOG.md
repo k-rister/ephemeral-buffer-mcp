@@ -30,9 +30,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 - Clarify that `search_capture` capture IDs must reference the current
   in-memory buffer and guide stale-ID failures to `latest` or `list_captures`.
 - Require finite positive command timeouts, preserve successful process-leader
-  exits when descendants keep output pipes open—including supervised commands
-  whose descendants are still being reaped—and return a bounded cleanup failure
-  status instead of leaking `PermissionError` during process-group termination.
+  exits and all immediately available output when descendants keep pipes
+  open—including supervised commands whose descendants are still being
+  reaped—and return a bounded cleanup failure status instead of leaking
+  `PermissionError` during process-group termination.
   Linux cleanup treats zombie-only process groups as absent so subreaper
   ancestry cannot cause false cleanup failures.
 
