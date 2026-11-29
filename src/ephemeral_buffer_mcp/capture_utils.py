@@ -165,14 +165,19 @@ def bound_chunks(chunks: Iterable[bytes], max_output_bytes: int) -> Tuple[str, b
 def _drain_available_output(
     selector: selectors.BaseSelector, capture: _BoundedCapture
 ) -> bool:
-    events = selector.select(0)
-    for key, _ in events:
-        chunk = key.fileobj.read1(65536)
-        if chunk:
-            capture.add(chunk)
-        else:
-            selector.unregister(key.fileobj)
-    return bool(selector.get_map())
+    streams_remain = bool(selector.get_map())
+    while streams_remain:
+        events = selector.select(0)
+        if not events:
+            break
+        for key, _ in events:
+            chunk = key.fileobj.read1(65536)
+            if chunk:
+                capture.add(chunk)
+            else:
+                selector.unregister(key.fileobj)
+        streams_remain = bool(selector.get_map())
+    return streams_remain
 
 
 def _process_group_has_live_members(process_group_id: int) -> Optional[bool]:

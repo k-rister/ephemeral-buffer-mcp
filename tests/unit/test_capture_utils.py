@@ -5,6 +5,10 @@ import errno
 import math
 import os
 import signal
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import subprocess
 import sys
 import tempfile
@@ -634,12 +638,20 @@ class TestBoundedCommandCapture(unittest.TestCase):
         stream = Mock()
         stream.read1.return_value = b"leader output"
         selector = Mock()
-        selector.get_map.side_effect = [{"stdout": object()}, {"stdout": object()}]
+        selector.get_map.side_effect = [
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+        ]
+        zero_time_selects = []
 
         def select(timeout):
             completion_fd = selector.register.call_args_list[-1].args[0]
             if timeout == 0:
-                return [(type("Key", (), {"fileobj": stream})(), None)]
+                zero_time_selects.append(None)
+                if len(zero_time_selects) <= 2:
+                    return [(type("Key", (), {"fileobj": stream})(), None)]
+                return []
             return [(type("Key", (), {"fileobj": completion_fd})(), None)]
 
         selector.select.side_effect = select
@@ -930,8 +942,16 @@ class TestBoundedCommandCapture(unittest.TestCase):
         stream = Mock()
         stream.read1.return_value = b"leader output"
         selector = Mock()
-        selector.get_map.side_effect = [{"stdout": object()}, {"stdout": object()}]
-        selector.select.side_effect = [[], [(type("Key", (), {"fileobj": stream})(), None)]]
+        selector.get_map.side_effect = [
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+        ]
+        selector.select.side_effect = [
+            [],
+            [(type("Key", (), {"fileobj": stream})(), None)],
+            [],
+        ]
         process = Mock(stdout=stream, returncode=0, pid=123)
         process.poll.side_effect = [None, 0]
         process.wait.return_value = 0
@@ -1062,6 +1082,33 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 "descendant survived timeout process-group cleanup",
             )
 
+    @unittest.skipUnless(
+        sys.platform.startswith("linux") and hasattr(fcntl, "F_SETPIPE_SZ"),
+        "Linux pipe resizing is required",
+    )
+    def test_leader_completion_drains_all_output_from_enlarged_pipe(self):
+        script = (
+            "import fcntl, sys\n"
+            "fcntl.fcntl(sys.stdout.fileno(), fcntl.F_SETPIPE_SZ, 262144)\n"
+            "sys.stdout.buffer.write(b'x' * 200000)\n"
+        )
+        command = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+
+        result = run_command_bounded(
+            command,
+            None,
+            262144,
+            timeout_seconds=5,
+        )
+        output, exit_code, truncated, original_size, timed_out = result
+
+        self.assertEqual(exit_code, 0)
+        self.assertFalse(timed_out)
+        self.assertFalse(truncated)
+        self.assertEqual(original_size, 200000)
+        self.assertEqual(output, "x" * 200000)
+        self.assertTrue(result.cleanup_confirmed)
+
     def test_timeout_must_be_finite_and_positive(self):
         for timeout in (math.nan, math.inf, -math.inf, 0, -1):
             with self.subTest(timeout=timeout):
@@ -1073,21 +1120,68 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
     def test_leader_output_drain_is_bounded(self):
         class FakeStream:
+            def __init__(self):
+                self.chunks = [b"first ", b"second ", b"third", b""]
+
             def read1(self, _size):
-                return b"output"
+                return self.chunks.pop(0)
+
+        stream = FakeStream()
+        event = type("Key", (), {"fileobj": stream})()
 
         selector = Mock()
-        selector.get_map.return_value = {"stdout": object()}
-        selector.select.return_value = [
-            (type("Key", (), {"fileobj": FakeStream()})(), None)
+        selector.get_map.side_effect = [
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+            {},
+        ]
+        selector.select.side_effect = [
+            [(event, None)],
+            [(event, None)],
+            [(event, None)],
+            [(event, None)],
         ]
         capture = _BoundedCapture(1024)
 
         cleanup_required = _drain_available_output(selector, capture)
 
-        self.assertTrue(cleanup_required)
-        selector.select.assert_called_once_with(0)
-        self.assertEqual(capture.finish()[0], "output")
+        self.assertFalse(cleanup_required)
+        self.assertEqual(selector.select.call_count, 4)
+        selector.unregister.assert_called_once_with(stream)
+        self.assertEqual(capture.finish()[0], "first second third")
+
+    def test_leader_output_drain_reads_all_immediately_available_chunks(self):
+        stream = Mock()
+        stream.read1.side_effect = [b"a" * 65536, b"b" * 65536, b"c" * 65536, b""]
+        event = type("Key", (), {"fileobj": stream})()
+        selector = Mock()
+        selector.get_map.side_effect = [
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+            {},
+        ]
+        selector.select.side_effect = [
+            [(event, None)],
+            [(event, None)],
+            [(event, None)],
+            [(event, None)],
+        ]
+        capture = _BoundedCapture(262144)
+
+        cleanup_required = _drain_available_output(selector, capture)
+
+        self.assertFalse(cleanup_required)
+        self.assertEqual(selector.select.call_count, 4)
+        selector.unregister.assert_called_once_with(stream)
+        output, truncated, original_size = capture.finish()
+        self.assertEqual(len(output), 196608)
+        self.assertEqual(output, "a" * 65536 + "b" * 65536 + "c" * 65536)
+        self.assertFalse(truncated)
+        self.assertEqual(original_size, 196608)
 
     def test_leader_output_drain_without_ready_output_requires_cleanup(self):
         selector = Mock()
@@ -1103,7 +1197,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         stream = Mock()
         stream.read1.return_value = b""
         selector = Mock()
-        selector.get_map.return_value = {}
+        selector.get_map.side_effect = [{"stdout": object()}, {}]
         selector.select.return_value = [
             (type("Key", (), {"fileobj": stream})(), None)
         ]
