@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
-dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+script_path="${BASH_SOURCE[0]}"
+while [[ -L "$script_path" ]]; do
+    link_target="$(readlink "$script_path")"
+    case "$link_target" in
+        /*) script_path="$link_target" ;;
+        *) script_path="$(dirname "$script_path")/$link_target" ;;
+    esac
+done
+dir="$(cd "$(dirname "$script_path")" >/dev/null 2>&1 && pwd -P)"
+unset script_path link_target
 export PYTHONPATH="$dir/src${PYTHONPATH:+:$PYTHONPATH}"
 if [ -x "$dir/.venv/bin/python" ]; then
     exec "$dir/.venv/bin/python" -m ephemeral_buffer_mcp.server

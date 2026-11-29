@@ -4,6 +4,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Resolve symlinked source-checkout launchers, the sourced session helper, and
+  the release benchmark collector to their physical repository paths.
+- Use SPDX license metadata and an explicit license-files list for the core
+  distribution, and require setuptools 77 or newer to build it.
 - Run release Git checks from the repository root so unrelated clean repositories cannot
   satisfy tag and ancestry guardrails.
 - Allow dependency-audit exceptions to be scoped by canonical ASCII Python versions

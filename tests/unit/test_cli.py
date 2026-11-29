@@ -266,6 +266,150 @@ class TestCliConfiguration(unittest.TestCase):
         finally:
             shutil.rmtree(root)
 
+    def test_launcher_resolves_symlinked_script_path(self):
+        root, launcher = self._launcher_fixture(".venv")
+        symlink_root = Path(tempfile.mkdtemp())
+        symlink = symlink_root / "run.sh"
+        symlink.symlink_to(launcher)
+        marker = root / "selected"
+        try:
+            result = subprocess.run(
+                [str(symlink)],
+                env={**os.environ, "MARKER": str(marker), "PYTHON": "/invalid/python"},
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, str(marker))
+        finally:
+            shutil.rmtree(root)
+            shutil.rmtree(symlink_root)
+
+    def test_agent_launcher_resolves_symlinked_script_path(self):
+        root = Path(tempfile.mkdtemp())
+        symlink_root = Path(tempfile.mkdtemp())
+        try:
+            shutil.copy(REPOSITORY_ROOT / "ephemeral-agent", root / "ephemeral-agent")
+            shutil.copy(SESSION_ENV_HELPER, root / "ephemeral-session-env")
+            (root / "ephemeral-agent").chmod(0o755)
+            symlink = symlink_root / "ephemeral-agent"
+            symlink.symlink_to(root / "ephemeral-agent")
+            log_file = root / "session.jsonl"
+            environment = {
+                **os.environ,
+                "EPHEMERAL_LOG_FILE": str(log_file),
+                "EPHEMERAL_SESSION_ID": "launcher-symlink-test",
+                "EPHEMERAL_SOCKET_PATH": "",
+                "EPHEMERAL_EXECUTION_STATE_DIR": "",
+            }
+
+            result = subprocess.run(
+                [str(symlink), "--", "printf", "agent-ok"],
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "agent-ok")
+        finally:
+            shutil.rmtree(root)
+            shutil.rmtree(symlink_root)
+
+    def test_codex_launcher_resolves_symlinked_script_path(self):
+        root = Path(tempfile.mkdtemp())
+        symlink_root = Path(tempfile.mkdtemp())
+        try:
+            shutil.copy(REPOSITORY_ROOT / "codex-ephemeral", root / "codex-ephemeral")
+            shutil.copy(SESSION_ENV_HELPER, root / "ephemeral-session-env")
+            (root / "codex-ephemeral").chmod(0o755)
+            config = root / "ephemeral-config"
+            config.write_text(
+                '#!/bin/sh\n'
+                'case "$1" in\n'
+                '  --normalize-explicit-paths)\n'
+                '    printf \'%s\\n\' \'{"EPHEMERAL_SOCKET_PATH":"/tmp/socket",'
+                '"EPHEMERAL_EXECUTION_STATE_DIR":"/tmp/state",'
+                '"EPHEMERAL_LEGACY_STATE_DIR":""}\'\n'
+                '    ;;\n'
+                '  --codex-env-config)\n'
+                '    printf "%s\\n" "--config placeholder"\n'
+                '    ;;\n'
+                '  *)\n'
+                '    exit 2\n'
+                '    ;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            config.chmod(0o755)
+            bin_directory = root / "bin"
+            bin_directory.mkdir()
+            codex = bin_directory / "codex"
+            codex.write_text('#!/bin/sh\nprintf "%s" "codex-ok"\n', encoding="utf-8")
+            codex.chmod(0o755)
+            symlink = symlink_root / "codex-ephemeral"
+            symlink.symlink_to(root / "codex-ephemeral")
+            environment = {
+                **os.environ,
+                "EPHEMERAL_LOG_FILE": str(root / "session.jsonl"),
+                "EPHEMERAL_SESSION_ID": "codex-launcher-symlink-test",
+                "PATH": f"{bin_directory}{os.pathsep}{os.environ['PATH']}",
+            }
+
+            result = subprocess.run(
+                [str(symlink), "--", "placeholder"],
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "codex-ok")
+        finally:
+            shutil.rmtree(root)
+            shutil.rmtree(symlink_root)
+
+    def test_session_helper_resolves_symlinked_script_path(self):
+        root = Path(tempfile.mkdtemp())
+        symlink_root = Path(tempfile.mkdtemp())
+        try:
+            shutil.copy(SESSION_ENV_HELPER, root / "ephemeral-session-env")
+            config = root / "ephemeral-config"
+            config.write_text(
+                '#!/bin/sh\n'
+                'printf \'%s\\n\' \'{"EPHEMERAL_EXECUTION_STATE_DIR":"/tmp/state",'
+                '"EPHEMERAL_LEGACY_STATE_DIR":""}\'\n',
+                encoding="utf-8",
+            )
+            config.chmod(0o755)
+            symlink = symlink_root / "ephemeral-session-env"
+            symlink.symlink_to(root / "ephemeral-session-env")
+            environment = {
+                **os.environ,
+                "EPHEMERAL_LOG_FILE": str(root / "session.jsonl"),
+                "EPHEMERAL_EXECUTION_STATE_DIR": "/tmp/state",
+            }
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1"; printf "%s" "$EPHEMERAL_EXECUTION_STATE_DIR"',
+                    "bash",
+                    str(symlink),
+                ],
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "/tmp/state")
+        finally:
+            shutil.rmtree(root)
+            shutil.rmtree(symlink_root)
+
     def test_invalid_buffer_environment_does_not_break_cli(self):
         environment = os.environ.copy()
         environment["EPHEMERAL_MAX_BUFFER_BYTES"] = "not-an-integer"
