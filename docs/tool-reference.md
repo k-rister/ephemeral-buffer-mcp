@@ -320,9 +320,13 @@ and user intent checks remain necessary.
 For all capture tools, `content_type` accepts `auto` (default), `diff`, `log`, or `text`; other values are rejected.
 An omitted `label` is derived from the command.
 `max_output_bytes` defaults to the configured buffer limit; values above it are rejected.
-`timeout_seconds` bounds runtime; timeout retains output collected through the
-deadline and returns exit code 124. Process termination and cleanup happen after
-that cutoff, so output produced during cleanup is not captured.
+`timeout_seconds` must be finite and positive. It bounds command runtime;
+timeout retains output collected through the deadline and returns exit code 124
+when cleanup is confirmed, or exit code 125 when cleanup cannot be confirmed.
+Process termination and cleanup happen after that cutoff, so cleanup output is
+not awaited. A successful process leader remains successful even when a
+descendant keeps the output pipe open; immediately available leader output is
+retained while descendant cleanup is tracked separately from the timeout.
 `structured_metrics` accepts JSON-compatible named metrics.
 
 ## Resumable phase execution

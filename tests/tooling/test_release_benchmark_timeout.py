@@ -2,6 +2,7 @@
 
 import io
 import json
+import math
 import os
 import signal
 import shutil
@@ -11,7 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import scripts.run_with_timeout as timeout_runner
 from tests.paths import REPOSITORY_ROOT
@@ -96,6 +97,86 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
 
         self.assertEqual(result.returncode, 7)
         self.assertEqual(result.stderr, "")
+
+    def test_timeout_must_be_finite_and_positive(self):
+        for value in ("nan", "inf", "-inf", "0", "-1"):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(TIMEOUT_RUNNER),
+                        f"--timeout={value}",
+                        "--",
+                        sys.executable,
+                        "-c",
+                        "pass",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--timeout must be a finite positive number", result.stderr)
+
+        for timeout in (math.nan, math.inf, -math.inf, 0, -1):
+            with self.subTest(timeout=timeout):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "timeout_seconds must be a finite positive number",
+                ):
+                    timeout_runner.run(["ignored"], timeout)
+
+    def test_launch_race_cleanup_failure_returns_failure_status(self):
+        process = Mock(pid=4321)
+
+        def launch_then_signal(*_args, **_kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+            return process
+
+        with patch.object(timeout_runner.subprocess, "Popen", side_effect=launch_then_signal), \
+                patch.object(timeout_runner, "_terminate_process_group", return_value=False) as terminate:
+            result = timeout_runner.run(["ignored"], timeout_seconds=5)
+
+        self.assertEqual(result, timeout_runner.CLEANUP_FAILURE_EXIT_CODE)
+        terminate.assert_called_once_with(
+            process, "runner received SIGTERM"
+        )
+
+    def test_permission_denial_falls_back_to_leader_termination(self):
+        process = Mock(pid=4321)
+        with patch.object(timeout_runner.signal, "pthread_sigmask", return_value=set()), \
+                patch.object(timeout_runner.signal, "signal"), \
+                patch.object(
+                    timeout_runner.os,
+                    "killpg",
+                    side_effect=PermissionError("simulated denial"),
+                ):
+            cleanup_confirmed = timeout_runner._terminate_process_group(
+                process,
+                "verification",
+            )
+
+        self.assertFalse(cleanup_confirmed)
+        process.terminate.assert_called_once_with()
+        process.wait.assert_called_once_with(
+            timeout=timeout_runner.LEADER_REAP_TIMEOUT_SECONDS
+        )
+
+    def test_cleanup_failure_returns_bounded_status(self):
+        process = Mock(pid=4321)
+        process.wait.side_effect = subprocess.TimeoutExpired("ignored", 0.01)
+        with patch.object(timeout_runner.subprocess, "Popen", return_value=process), \
+                patch.object(timeout_runner.signal, "signal"), \
+                patch.object(
+                    timeout_runner,
+                    "_terminate_process_group",
+                    return_value=False,
+                ):
+            result = timeout_runner.run(["ignored"], 0.01)
+
+        self.assertEqual(result, timeout_runner.CLEANUP_FAILURE_EXIT_CODE)
 
     def test_timeout_kills_child_that_ignores_sigterm(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

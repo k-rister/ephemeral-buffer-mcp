@@ -1951,6 +1951,28 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual([call[0] for call in runner.calls], ["timeout"])
         self.assertFalse(manager.list_public()[0]["resume"]["available"])
 
+    def test_successful_leader_with_confirmed_cleanup_is_completed(self):
+        runner = Runner({
+            "successful": BoundedCommandResult(
+                "leader output", 0, False, 13, False, cleanup_confirmed=True
+            )
+        })
+        manager = self.manager(runner)
+
+        result = manager.start(
+            [self.phase("successful", "successful")],
+            execution_id="successful-leader",
+        )
+
+        phase = result["phases"][0]
+        self.assertEqual(phase["status"], "completed")
+        self.assertEqual(phase["result"]["exit_code"], 0)
+        self.assertFalse(phase["result"]["timed_out"])
+        self.assertEqual(
+            manager.output("successful-leader", "successful")["phases"][0]["output"],
+            "leader output",
+        )
+
     def test_recovery_preserves_failed_and_timed_out_status_for_retry_policy(self):
         for status in ("failed", "timed_out"):
             with self.subTest(status=status):

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import enum
+import math
 import os
 import signal
 import subprocess
@@ -13,6 +15,14 @@ import time
 
 TERMINATION_GRACE_SECONDS = 5.0
 GROUP_POLL_INTERVAL_SECONDS = 0.05
+LEADER_REAP_TIMEOUT_SECONDS = 1.0
+CLEANUP_FAILURE_EXIT_CODE = 125
+
+
+class _SignalOutcome(enum.Enum):
+    DELIVERED = enum.auto()
+    GROUP_EXITED = enum.auto()
+    PERMISSION_DENIED = enum.auto()
 
 
 class _RunnerInterrupted(Exception):
@@ -34,13 +44,17 @@ def _process_group_exists(process_group_id: int) -> bool:
     return True
 
 
-def _signal_process_group(process_group_id: int, requested_signal: int) -> bool:
-    """Send a signal to a process group, returning false if it has exited."""
+def _signal_process_group(
+    process_group_id: int, requested_signal: int
+) -> _SignalOutcome:
+    """Send a signal to a process group and classify the result."""
     try:
         os.killpg(process_group_id, requested_signal)
     except ProcessLookupError:
-        return False
-    return True
+        return _SignalOutcome.GROUP_EXITED
+    except PermissionError:
+        return _SignalOutcome.PERMISSION_DENIED
+    return _SignalOutcome.DELIVERED
 
 
 def _shell_return_code(return_code: int) -> int:
@@ -48,7 +62,32 @@ def _shell_return_code(return_code: int) -> int:
     return return_code if return_code >= 0 else 128 + -return_code
 
 
-def _terminate_process_group(process: subprocess.Popen[bytes], reason: str) -> None:
+def _reap_leader_after_permission_denial(
+    process: subprocess.Popen[bytes],
+) -> bool:
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return False
+    try:
+        process.wait(timeout=LEADER_REAP_TIMEOUT_SECONDS)
+        return True
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        process.kill()
+    except (ProcessLookupError, PermissionError):
+        return False
+    try:
+        process.wait(timeout=LEADER_REAP_TIMEOUT_SECONDS)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def _terminate_process_group(process: subprocess.Popen[bytes], reason: str) -> bool:
     """Terminate a command group, allow graceful cleanup, then reap its leader."""
     process_group_id = process.pid
     cancellation_signals = {signal.SIGINT, signal.SIGTERM}
@@ -68,7 +107,16 @@ def _terminate_process_group(process: subprocess.Popen[bytes], reason: str) -> N
             file=sys.stderr,
             flush=True,
         )
-        _signal_process_group(process_group_id, signal.SIGTERM)
+        term_outcome = _signal_process_group(process_group_id, signal.SIGTERM)
+        if term_outcome is _SignalOutcome.PERMISSION_DENIED:
+            print(
+                f"could not signal process group {process_group_id}; "
+                "terminating command leader",
+                file=sys.stderr,
+                flush=True,
+            )
+            _reap_leader_after_permission_denial(process)
+            return False
 
         grace_deadline = time.monotonic() + TERMINATION_GRACE_SECONDS
         while time.monotonic() < grace_deadline:
@@ -83,16 +131,43 @@ def _terminate_process_group(process: subprocess.Popen[bytes], reason: str) -> N
                 file=sys.stderr,
                 flush=True,
             )
-            _signal_process_group(process_group_id, signal.SIGKILL)
+            kill_outcome = _signal_process_group(process_group_id, signal.SIGKILL)
+            if kill_outcome is _SignalOutcome.PERMISSION_DENIED:
+                print(
+                    f"could not kill process group {process_group_id}; "
+                    "terminating command leader",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                _reap_leader_after_permission_denial(process)
+                return False
 
-        process.wait()
+        try:
+            process.wait(timeout=LEADER_REAP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            print(
+                f"command leader {process.pid} did not exit; sending SIGKILL",
+                file=sys.stderr,
+                flush=True,
+            )
+            try:
+                process.kill()
+            except (ProcessLookupError, PermissionError):
+                return False
+            try:
+                process.wait(timeout=LEADER_REAP_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                return False
+        return True
     finally:
         for requested_signal, previous_handler in previous_handlers.items():
             signal.signal(requested_signal, previous_handler)
 
 
 def run(command: list[str], timeout_seconds: float) -> int:
-    """Run a command, returning 124 after terminating it on timeout."""
+    """Run a command, returning 124 on timeout or 125 when cleanup is unconfirmed."""
+    if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+        raise ValueError("timeout_seconds must be a finite positive number")
     process: subprocess.Popen[bytes] | None = None
     previous_handlers: dict[int, object] = {}
     launching = True
@@ -127,7 +202,11 @@ def run(command: list[str], timeout_seconds: float) -> int:
             if interrupted_signal is not None:
                 signal_name = signal.Signals(interrupted_signal).name
                 if process is not None:
-                    _terminate_process_group(process, f"runner received {signal_name}")
+                    cleanup_confirmed = _terminate_process_group(
+                        process, f"runner received {signal_name}"
+                    )
+                    if not cleanup_confirmed:
+                        return CLEANUP_FAILURE_EXIT_CODE
                 else:
                     print(
                         f"runner received {signal_name} before the command started",
@@ -146,15 +225,19 @@ def run(command: list[str], timeout_seconds: float) -> int:
         except subprocess.TimeoutExpired:
             if process is None:
                 raise
-            _terminate_process_group(
+            cleanup_confirmed = _terminate_process_group(
                 process,
                 f"command timed out after {timeout_seconds:g} seconds",
             )
-            return 124
+            return 124 if cleanup_confirmed else CLEANUP_FAILURE_EXIT_CODE
         except _RunnerInterrupted as interrupted:
             signal_name = signal.Signals(interrupted.signal_number).name
             if process is not None:
-                _terminate_process_group(process, f"runner received {signal_name}")
+                cleanup_confirmed = _terminate_process_group(
+                    process, f"runner received {signal_name}"
+                )
+                if not cleanup_confirmed:
+                    return CLEANUP_FAILURE_EXIT_CODE
             else:
                 print(
                     f"runner received {signal_name} before the command started",
@@ -164,7 +247,11 @@ def run(command: list[str], timeout_seconds: float) -> int:
             return 128 + interrupted.signal_number
         except KeyboardInterrupt:
             if process is not None:
-                _terminate_process_group(process, "runner received SIGINT")
+                cleanup_confirmed = _terminate_process_group(
+                    process, "runner received SIGINT"
+                )
+                if not cleanup_confirmed:
+                    return CLEANUP_FAILURE_EXIT_CODE
             else:
                 print("runner received SIGINT before the command started", file=sys.stderr, flush=True)
             return 128 + signal.SIGINT
@@ -178,8 +265,8 @@ def main() -> int:
     parser.add_argument("--timeout", required=True, type=float)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if args.timeout <= 0:
-        parser.error("--timeout must be positive")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be a finite positive number")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("a command is required after --timeout")

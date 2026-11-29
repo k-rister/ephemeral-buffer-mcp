@@ -2,6 +2,7 @@
 
 import shlex
 import errno
+import math
 import os
 import signal
 import subprocess
@@ -15,6 +16,7 @@ from unittest.mock import Mock, patch
 import ephemeral_buffer_mcp.capture_utils as capture_utils
 from ephemeral_buffer_mcp.capture_utils import (
     _BoundedCapture,
+    _drain_available_output,
     _run_command_bounded,
     _terminate_process_group,
     bound_chunks,
@@ -190,6 +192,53 @@ class TestBoundedCommandCapture(unittest.TestCase):
                     pass
             self.assertTrue(result.cleanup_confirmed)
 
+    def test_supervised_command_completion_is_separate_from_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid_path = Path(directory) / "detached-pid"
+            child_script = (
+                "import pathlib, signal, sys, time; "
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "open(sys.argv[1], 'w', encoding='ascii').write(str(__import__('os').getpid())); "
+                "time.sleep(60)"
+            )
+            parent_script = (
+                "import pathlib, subprocess, sys, time; "
+                "print('leader output', flush=True); "
+                "subprocess.Popen(['setsid', sys.executable, '-c', "
+                f"{child_script!r}, sys.argv[1]]); "
+                "time.sleep(0.1)"
+            )
+            command = (
+                f"{shlex.quote(sys.executable)} -c {shlex.quote(parent_script)} "
+                f"{shlex.quote(str(pid_path))}"
+            )
+
+            def wait_for_detached_child(_pid, _process_group_id):
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    if pid_path.exists():
+                        return
+                    time.sleep(0.01)
+                self.fail("detached descendant did not become ready before timeout")
+
+            result = run_command_bounded(
+                command,
+                None,
+                1024,
+                timeout_seconds=1.0,
+                process_started=wait_for_detached_child,
+                process_marker="leader-completion",
+            )
+
+            self.assertEqual(result[0], "leader output\n")
+            self.assertEqual(result[1], 0)
+            self.assertFalse(result[4])
+            self.assertTrue(result.cleanup_confirmed)
+            self.assert_process_is_gone(
+                int(pid_path.read_text(encoding="ascii")),
+                "descendant survived supervised cleanup after leader completion",
+            )
+
     def test_supervised_cleanup_and_marker_scan_fail_closed(self):
         self.assertFalse(
             capture_utils._terminate_supervised_process(Mock(pid=None), None, "marker")
@@ -231,6 +280,32 @@ class TestBoundedCommandCapture(unittest.TestCase):
         ]
         with patch.object(capture_utils.os, "killpg", return_value=None):
             self.assertFalse(capture_utils._terminate_supervised_process(process, 42, "marker"))
+
+    def test_leader_permission_denial_fails_cleanup_closed(self):
+        process = Mock(pid=42)
+        process.terminate.side_effect = PermissionError("protected leader")
+        with patch.object(capture_utils.os, "killpg", side_effect=PermissionError("protected group")):
+            self.assertFalse(_terminate_process_group(process))
+        process.terminate.assert_called_once_with()
+
+        process = Mock(pid=42)
+        process.wait.side_effect = subprocess.TimeoutExpired("command", 1)
+        process.kill.side_effect = PermissionError("protected leader")
+        with patch.object(
+            capture_utils.os,
+            "killpg",
+            side_effect=[None, PermissionError("protected group")],
+        ):
+            self.assertFalse(_terminate_process_group(process))
+        process.kill.assert_called_once_with()
+
+        process = Mock(pid=42)
+        process.terminate.side_effect = PermissionError("protected supervisor")
+        with patch.object(capture_utils.os, "killpg", side_effect=PermissionError("protected group")):
+            self.assertFalse(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
+        process.terminate.assert_called_once_with()
 
         with patch.object(capture_utils.sys, "platform", "win32"):
             self.assertIsNone(capture_utils._marker_processes("marker"))
@@ -519,6 +594,218 @@ class TestBoundedCommandCapture(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "exited"):
                 handlers[capture_utils.signal.SIGTERM](15, None)
 
+    def test_supervisor_completion_record_is_written_and_parsed(self):
+        read_fd, write_fd = os.pipe()
+        capture_utils._write_completion_record(write_fd, 7)
+        self.assertEqual(capture_utils._read_completion_record(read_fd), 7)
+        os.close(read_fd)
+        os.close(write_fd)
+
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b"\x01\x02")
+        os.close(write_fd)
+        self.assertIsNone(capture_utils._read_completion_record(read_fd))
+        os.close(read_fd)
+
+        with patch.object(capture_utils.os, "read", side_effect=OSError("read failed")):
+            self.assertIsNone(capture_utils._read_completion_record(9))
+
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        capture_utils._write_completion_record(write_fd, -15)
+        os.close(write_fd)
+
+    def test_supervisor_main_closes_completion_pipe_and_reports_leader_code(self):
+        read_fd, write_fd = os.pipe()
+        child = Mock()
+        child.wait.return_value = 7
+        with patch.object(capture_utils, "_enable_subreaper", return_value=True), \
+                patch.object(capture_utils.signal, "signal"), \
+                patch.object(capture_utils.subprocess, "Popen", return_value=child), \
+                patch.object(capture_utils, "_supervisor_cleanup", return_value=True):
+            self.assertEqual(capture_utils._supervisor_main("true", write_fd), 7)
+
+        self.assertEqual(capture_utils._read_completion_record(read_fd), 7)
+        os.close(read_fd)
+        with self.assertRaises(OSError):
+            os.close(write_fd)
+
+    def test_supervised_completion_record_preserves_command_exit_code(self):
+        stream = Mock()
+        stream.read1.return_value = b"leader output"
+        selector = Mock()
+        selector.get_map.side_effect = [{"stdout": object()}, {"stdout": object()}]
+
+        def select(timeout):
+            completion_fd = selector.register.call_args_list[-1].args[0]
+            if timeout == 0:
+                return [(type("Key", (), {"fileobj": stream})(), None)]
+            return [(type("Key", (), {"fileobj": completion_fd})(), None)]
+
+        selector.select.side_effect = select
+        process = Mock(stdout=stream, returncode=0, pid=123)
+        process.wait.side_effect = [
+            subprocess.TimeoutExpired("supervisor", 3),
+            0,
+        ]
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
+                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=7), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
+                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+            result = _run_command_bounded(
+                "ignored", None, 1024, timeout_seconds=1, process_marker="completion"
+            )
+
+        self.assertEqual(result[0], "leader output")
+        self.assertEqual(result[1], 7)
+        self.assertFalse(result[4])
+        self.assertTrue(result.cleanup_confirmed)
+        terminate.assert_called_once_with(process, 123, "completion")
+
+    def test_supervised_completion_before_deadline_prevents_timeout_race(self):
+        stream = Mock()
+        stream.read1.return_value = b"leader output"
+        selector = Mock()
+        selector.get_map.side_effect = [{"stdout": object()}, {"stdout": object()}, {}]
+        zero_time_selects = []
+
+        def select(timeout):
+            completion_fd = selector.register.call_args_list[-1].args[0]
+            if timeout == 0:
+                zero_time_selects.append(None)
+                if len(zero_time_selects) == 2:
+                    return [(type("Key", (), {"fileobj": completion_fd})(), None)]
+                return []
+            return [(type("Key", (), {"fileobj": stream})(), None)]
+
+        selector.select.side_effect = select
+        process = Mock(stdout=stream, returncode=0, pid=123)
+        process.wait.return_value = 0
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0.1]), \
+                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=7), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
+                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+            result = _run_command_bounded(
+                "ignored", None, 1024, timeout_seconds=1, process_marker="completion-race"
+            )
+
+        self.assertEqual(result[0], "leader output")
+        self.assertEqual(result[1], 7)
+        self.assertFalse(result[4])
+        self.assertTrue(result.cleanup_confirmed)
+        terminate.assert_not_called()
+
+    def test_invalid_supervised_completion_record_fails_cleanup(self):
+        selector = Mock()
+        selector.get_map.return_value = {"stdout": object()}
+
+        def select(_timeout):
+            completion_fd = selector.register.call_args_list[-1].args[0]
+            return [(type("Key", (), {"fileobj": completion_fd})(), None)]
+
+        selector.select.side_effect = select
+        process = Mock(stdout=Mock(), returncode=0, pid=123)
+        process.wait.return_value = 0
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
+                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=None), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
+                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+            result = _run_command_bounded(
+                "ignored", None, 1024, timeout_seconds=1, process_marker="completion"
+            )
+
+        self.assertEqual(result[1], capture_utils._SUPERVISOR_CLEANUP_FAILURE)
+        self.assertFalse(result[4])
+        self.assertFalse(result.cleanup_confirmed)
+        terminate.assert_called_once_with(process, 123, "completion")
+
+    def test_supervised_pipe_ends_close_on_launch_and_selector_failures(self):
+        original_pipe = os.pipe
+        created_pipes = []
+
+        def tracked_pipe():
+            pipe = original_pipe()
+            created_pipes.append(pipe)
+            return pipe
+
+        process = Mock(stdout=Mock(), returncode=130, pid=123)
+        process.wait.return_value = 0
+        with patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe), \
+                patch.object(capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")):
+            with self.assertRaisesRegex(OSError, "launch failed"):
+                _run_command_bounded(
+                    "ignored", None, 1024, timeout_seconds=1, process_marker="launch-failure"
+                )
+
+        read_fd, write_fd = created_pipes.pop()
+        with self.assertRaises(OSError):
+            os.close(read_fd)
+
+        with self.assertRaises(OSError):
+            os.close(write_fd)
+
+        with patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe), \
+                patch.object(capture_utils.subprocess, "Popen", return_value=process), \
+                patch.object(capture_utils.selectors, "DefaultSelector", side_effect=KeyboardInterrupt), \
+                patch.object(capture_utils, "_terminate_supervised_process", return_value=True):
+            with self.assertRaises(KeyboardInterrupt):
+                _run_command_bounded(
+                    "ignored", None, 1024, timeout_seconds=1, process_marker="selector-failure"
+                )
+
+        read_fd, write_fd = created_pipes.pop()
+        with self.assertRaises(OSError):
+            os.close(read_fd)
+        with self.assertRaises(OSError):
+            os.close(write_fd)
+
+    def test_supervisor_main_closes_completion_pipe_when_subreaper_setup_fails(self):
+        read_fd, write_fd = os.pipe()
+        with patch.object(capture_utils, "_enable_subreaper", return_value=False):
+            self.assertEqual(
+                capture_utils._supervisor_main("true", write_fd),
+                capture_utils._SUPERVISOR_CLEANUP_FAILURE,
+            )
+
+        with self.assertRaises(OSError):
+            os.close(write_fd)
+        os.close(read_fd)
+
+    def test_supervised_pipe_read_end_closes_after_callback_failure(self):
+        original_pipe = os.pipe
+        created_pipes = []
+
+        def tracked_pipe():
+            pipe = original_pipe()
+            created_pipes.append(pipe)
+            return pipe
+
+        process = Mock(stdout=Mock(), returncode=130, pid=123)
+        process.wait.return_value = 0
+
+        def fail(_process_id, _process_group_id):
+            raise RuntimeError("callback failed")
+
+        with patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe), \
+                patch.object(capture_utils.subprocess, "Popen", return_value=process), \
+                patch.object(capture_utils, "_terminate_supervised_process", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "callback failed"):
+                _run_command_bounded(
+                    "ignored", None, 1024, timeout_seconds=1,
+                    process_started=fail, process_marker="callback-failure",
+                )
+
+        read_fd, _write_fd = created_pipes.pop()
+        with self.assertRaises(OSError):
+            os.close(read_fd)
+
     def test_process_started_callback_receives_process_identity(self):
         identities = []
         result = run_command_bounded(
@@ -617,6 +904,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             stdout = stream
             returncode = 0
 
+            def poll(self):
+                return None
+
             def __init__(self):
                 self.wait_calls = 0
 
@@ -635,6 +925,47 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertEqual(result[1], 124)
         self.assertTrue(result[4])
         terminate.assert_called_once_with(process)
+
+    def test_direct_final_wait_rechecks_leader_before_timeout(self):
+        stream = Mock()
+        stream.read1.return_value = b"leader output"
+        selector = Mock()
+        selector.get_map.side_effect = [{"stdout": object()}, {"stdout": object()}]
+        selector.select.side_effect = [[], [(type("Key", (), {"fileobj": stream})(), None)]]
+        process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.side_effect = [None, 0]
+        process.wait.return_value = 0
+
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0]), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
+            result = _run_command_bounded("ignored", None, 1024, timeout_seconds=0.1)
+
+        self.assertEqual(result[0], "leader output")
+        self.assertEqual(result[1], 0)
+        self.assertFalse(result[4])
+        self.assertTrue(result.cleanup_confirmed)
+        terminate.assert_called_once_with(process, 123)
+
+    def test_direct_leader_poll_completes_before_output_eof(self):
+        selector = Mock()
+        selector.get_map.side_effect = [{"stdout": object()}, {}]
+        selector.select.return_value = []
+        process = Mock(stdout=Mock(), returncode=0, pid=123)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", return_value=0), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123):
+            result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
+
+        self.assertEqual(result[1], 0)
+        self.assertFalse(result[4])
+        self.assertTrue(result.cleanup_confirmed)
 
     def test_timeout_cleanup_failure_is_raised_without_prior_error(self):
         class FakeSelector:
@@ -658,18 +989,22 @@ class TestBoundedCommandCapture(unittest.TestCase):
             stdout = FakeStream()
             returncode = 0
 
+            def poll(self):
+                return None
+
             def wait(self, timeout=None):
                 return None
 
         process = FakeProcess()
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
                 patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
                 patch(
                     "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
                     side_effect=RuntimeError("cleanup failed"),
                 ) as terminate:
             with self.assertRaisesRegex(RuntimeError, "cleanup failed") as raised:
-                _run_command_bounded("ignored", None, 1024, timeout_seconds=None)
+                _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
         terminate.assert_called_once_with(process)
         self.assertFalse(raised.exception.cleanup_confirmed)
@@ -689,7 +1024,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertTrue(any("command_timeout" in event for event in events.output))
         self.assertTrue(all(command not in event for event in events.output))
 
-    def test_timeout_kills_descendant_after_group_leader_exits(self):
+    def test_leader_completion_cleans_descendant_and_preserves_output(self):
         with tempfile.TemporaryDirectory() as directory:
             pid_path = Path(directory) / "descendant-pid"
             child_script = (
@@ -706,17 +1041,20 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 f"subprocess.Popen([sys.executable, '-c', {child_script!r}, pid_path])\n"
                 "while not os.path.exists(pid_path):\n"
                 "    time.sleep(0.005)\n"
+                "print('leader-output', flush=True)\n"
             )
             command = f"{shlex.quote(sys.executable)} -c {shlex.quote(parent_script)}"
             started = time.monotonic()
-            output, exit_code, _truncated, _, timed_out = run_command_bounded(
+            result = run_command_bounded(
                 command, None, 1024, timeout_seconds=1
             )
+            output, exit_code, _truncated, _, timed_out = result
 
-            self.assertLess(time.monotonic() - started, 3)
-            self.assertEqual(output, "")
-            self.assertEqual(exit_code, 124)
-            self.assertTrue(timed_out)
+            self.assertLess(time.monotonic() - started, 1)
+            self.assertEqual(output, "leader-output\n")
+            self.assertEqual(exit_code, 0)
+            self.assertFalse(timed_out)
+            self.assertTrue(result.cleanup_confirmed)
             self.assertTrue(pid_path.is_file(), "descendant did not record its pid")
             descendant_pid = int(pid_path.read_text(encoding="ascii"))
             self.assert_process_is_gone(
@@ -724,9 +1062,56 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 "descendant survived timeout process-group cleanup",
             )
 
-    def test_timeout_must_be_positive(self):
-        with self.assertRaisesRegex(ValueError, "timeout_seconds"):
-            run_command_bounded("true", None, 1024, timeout_seconds=0)
+    def test_timeout_must_be_finite_and_positive(self):
+        for timeout in (math.nan, math.inf, -math.inf, 0, -1):
+            with self.subTest(timeout=timeout):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "timeout_seconds must be a finite positive number",
+                ):
+                    run_command_bounded("true", None, 1024, timeout_seconds=timeout)
+
+    def test_leader_output_drain_is_bounded(self):
+        class FakeStream:
+            def read1(self, _size):
+                return b"output"
+
+        selector = Mock()
+        selector.get_map.return_value = {"stdout": object()}
+        selector.select.return_value = [
+            (type("Key", (), {"fileobj": FakeStream()})(), None)
+        ]
+        capture = _BoundedCapture(1024)
+
+        cleanup_required = _drain_available_output(selector, capture)
+
+        self.assertTrue(cleanup_required)
+        selector.select.assert_called_once_with(0)
+        self.assertEqual(capture.finish()[0], "output")
+
+    def test_leader_output_drain_without_ready_output_requires_cleanup(self):
+        selector = Mock()
+        selector.get_map.return_value = {"stdout": object()}
+        selector.select.return_value = []
+
+        cleanup_required = _drain_available_output(selector, _BoundedCapture(1024))
+
+        self.assertTrue(cleanup_required)
+        selector.select.assert_called_once_with(0)
+
+    def test_leader_output_drain_unregisters_closed_stream(self):
+        stream = Mock()
+        stream.read1.return_value = b""
+        selector = Mock()
+        selector.get_map.return_value = {}
+        selector.select.return_value = [
+            (type("Key", (), {"fileobj": stream})(), None)
+        ]
+
+        cleanup_required = _drain_available_output(selector, _BoundedCapture(1024))
+
+        self.assertFalse(cleanup_required)
+        selector.unregister.assert_called_once_with(stream)
 
     def test_selector_timeout_marks_command_timed_out(self):
         class FakeSelector:
@@ -750,6 +1135,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             stdout = FakeStream()
             returncode = 0
 
+            def poll(self):
+                return None
+
             def wait(self, timeout=None):
                 return None
 
@@ -758,13 +1146,70 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
                 patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=FakeProcess()), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
                 patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=False) as terminate:
-            result = _run_command_bounded("ignored", None, 1024, timeout_seconds=None)
+            result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
-        self.assertEqual(result[1], 124)
+        self.assertEqual(result[1], 125)
         self.assertTrue(result[4])
         self.assertFalse(result.cleanup_confirmed)
         terminate.assert_called_once()
+
+    def test_timeout_final_leader_kill_permission_denial_returns_bounded_status(self):
+        class FakeSelector:
+            def register(self, _stream, _event):
+                pass
+
+            def get_map(self):
+                return {"stdout": object()}
+
+            def select(self, _timeout):
+                return []
+
+            def close(self):
+                pass
+
+        class FakeStream:
+            def close(self):
+                pass
+
+        class FakeProcess:
+            stdout = FakeStream()
+            returncode = 0
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                raise subprocess.TimeoutExpired("ignored", timeout)
+
+            def kill(self):
+                raise PermissionError("protected leader")
+
+        process = FakeProcess()
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=False):
+            result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
+
+        self.assertEqual(result[1], 125)
+        self.assertTrue(result[4])
+        self.assertFalse(result.cleanup_confirmed)
+
+    def test_delayed_leader_kill_permission_denial_fails_cleanup_closed(self):
+        process = Mock(pid=42)
+        process.wait.side_effect = subprocess.TimeoutExpired("command", 1)
+        process.kill.side_effect = PermissionError("protected leader")
+        with patch.object(
+            capture_utils.os,
+            "killpg",
+            side_effect=[None, None],
+        ) as killpg:
+            self.assertFalse(_terminate_process_group(process))
+
+        self.assertEqual(killpg.call_count, 2)
+        process.kill.assert_called_once_with()
 
     def test_cancellation_during_selector_poll_terminates_the_command(self):
         stream = Mock()
@@ -774,6 +1219,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.side_effect = [False, True]
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         process.wait.return_value = 0
 
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
@@ -801,6 +1247,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.return_value = False
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         process.wait.return_value = 0
 
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
@@ -828,6 +1275,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.side_effect = [False, False, True]
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         process.wait.side_effect = [
             subprocess.TimeoutExpired("ignored", 0.1),
             0,
@@ -858,6 +1306,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.return_value = False
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         process.wait.side_effect = [
             subprocess.TimeoutExpired("ignored", 0.05),
             0,
@@ -887,6 +1336,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.return_value = False
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         process.wait.return_value = 0
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
                 patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
@@ -910,6 +1360,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.return_value = False
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         process.wait.return_value = 0
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
                 patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
@@ -935,6 +1386,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         cancellation_event = Mock()
         cancellation_event.is_set.return_value = False
         process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = None
         clock = [0.0]
         wait_calls = []
 
@@ -985,6 +1437,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             stdout = FakeStream()
             returncode = 130
 
+            def poll(self):
+                return None
+
             def wait(self, timeout=None):
                 return None
 
@@ -1007,6 +1462,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             pid = 42
             stdout = FakeStream()
             returncode = 130
+
+            def poll(self):
+                return None
 
             def wait(self, timeout=None):
                 pass
@@ -1037,6 +1495,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             stdout = FakeStream()
             returncode = 130
 
+            def poll(self):
+                return None
+
             def wait(self, timeout=None):
                 pass
 
@@ -1061,6 +1522,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
         class FakeProcess:
             pid = 42
             stdout = FakeStream()
+
+            def poll(self):
+                return None
 
         process = FakeProcess()
 
@@ -1097,6 +1561,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             stdout = FakeStream()
             returncode = 1
 
+            def poll(self):
+                return None
+
             def wait(self, timeout=None):
                 pass
 
@@ -1130,6 +1597,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
         class FakeProcess:
             stdout = FakeStream()
             returncode = 0
+
+            def poll(self):
+                return None
 
             def __init__(self):
                 self.wait_calls = 0
@@ -1241,20 +1711,98 @@ class TestBoundedCommandCapture(unittest.TestCase):
         with patch(
             "ephemeral_buffer_mcp.capture_utils.os.killpg",
             side_effect=[None, None, None, None, ProcessLookupError()],
-        ) as killpg, patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep:
+        ) as killpg, patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep, \
+                patch.object(
+                    capture_utils,
+                    "_process_group_has_live_members",
+                    return_value=True,
+                ):
             self.assertTrue(_terminate_process_group(process))
 
         self.assertEqual(killpg.call_count, 5)
         self.assertEqual(sleep.call_count, 2)
 
+    def test_process_group_cleanup_treats_zombie_only_group_as_absent(self):
+        process = Mock(pid=42)
+        with patch(
+            "ephemeral_buffer_mcp.capture_utils.os.killpg",
+            return_value=None,
+        ) as killpg, patch.object(
+            capture_utils,
+            "_process_group_has_live_members",
+            return_value=False,
+        ):
+            self.assertTrue(_terminate_process_group(process))
+
+        self.assertEqual(killpg.call_count, 3)
+
     def test_process_group_cleanup_reports_unconfirmed_after_probe_grace(self):
         process = Mock(pid=42)
         with patch("ephemeral_buffer_mcp.capture_utils.os.killpg", return_value=None) as killpg, \
-                patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep:
+                patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep, \
+                patch.object(
+                    capture_utils,
+                    "_process_group_has_live_members",
+                    return_value=True,
+                ):
             self.assertFalse(_terminate_process_group(process))
 
         self.assertEqual(killpg.call_count, 2 + capture_utils._PROCESS_GROUP_PROBE_ATTEMPTS)
         self.assertEqual(sleep.call_count, capture_utils._PROCESS_GROUP_PROBE_ATTEMPTS - 1)
+
+    def test_process_group_live_member_scan(self):
+        class FakePath:
+            def __init__(self, path):
+                self.path = path
+
+            def read_bytes(self):
+                try:
+                    value = stats[self.path]
+                except KeyError:
+                    raise FileNotFoundError from None
+                if isinstance(value, Exception):
+                    raise value
+                return value.encode("utf-8")
+
+        cases = [
+            (OSError("proc unavailable"), [], {}, None),
+            (None, ["not-a-pid"], {}, False),
+            (None, ["43"], {}, False),
+            (None, ["42"], {"42": "42 (python) R 1 42"}, True),
+            (None, ["42"], {"42": "42 (python) Z 1 42"}, False),
+            (None, ["42"], {"42": "42 (résumé) Z 1 42"}, False),
+            (None, ["42"], {"42": OSError("stat unavailable")}, None),
+            (None, ["42"], {"42": "42 (python) S"}, None),
+            (None, ["42"], {"42": "42 (python) S 1 not-a-group"}, None),
+            (None, ["42"], {"42": "42 (python) S 1 résumé"}, None),
+            (
+                None,
+                ["43", "42"],
+                {
+                    "43": "43 (python) S 1 7",
+                    "42": "42 (python) Z 1 42",
+                },
+                False,
+            ),
+        ]
+        for list_error, process_ids, stat_values, expected in cases:
+            with self.subTest(process_ids=process_ids, stat_values=stat_values):
+                stats = {
+                    f"/proc/{process_id}/stat": value
+                    for process_id, value in stat_values.items()
+                }
+
+                def fake_listdir(*_args):
+                    if list_error is not None:
+                        raise list_error
+                    return process_ids
+
+                with patch.object(capture_utils.os, "listdir", side_effect=fake_listdir), \
+                        patch.object(capture_utils, "Path", FakePath):
+                    self.assertEqual(
+                        capture_utils._process_group_has_live_members(42),
+                        expected,
+                    )
 
     def test_process_group_cleanup_retries_kill_when_reap_stays_blocked(self):
         class UnkillableProcess:
