@@ -22,7 +22,16 @@ export EPHEMERAL_ALLOW_STDIO_WITHOUT_SOCKET=1
 
 # Keep each launcher's diagnostic log beside the socket used by this session.
 # Resolve the socket through the shared Python configuration resolver.
-ephemeral_helper_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+_ephemeral_script_path="${BASH_SOURCE[0]}"
+while [[ -L "$_ephemeral_script_path" ]]; do
+    _ephemeral_link_target="$(readlink "$_ephemeral_script_path")"
+    case "$_ephemeral_link_target" in
+        /*) _ephemeral_script_path="$_ephemeral_link_target" ;;
+        *) _ephemeral_script_path="$(dirname "$_ephemeral_script_path")/$_ephemeral_link_target" ;;
+    esac
+done
+ephemeral_helper_dir="$(cd "$(dirname "$_ephemeral_script_path")" >/dev/null 2>&1 && pwd -P)"
+unset _ephemeral_script_path _ephemeral_link_target
 _ephemeral_session_config() {
     if [[ -x "$ephemeral_helper_dir/ephemeral-config" ]]; then
         "$ephemeral_helper_dir/ephemeral-config" "$@"

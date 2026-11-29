@@ -149,6 +149,8 @@ When launching from a source checkout with `run.sh`, the launcher prefers
 `.venv/bin/python`, then supports the legacy `venv/bin/python` layout, before
 using an explicit `PYTHON` override or `python3`. An invalid `PYTHON` override
 fails with an actionable error.
+The repository's shell launchers resolve symlinks to the physical checkout
+before locating companion scripts and the selected interpreter.
 
 ### Start the MCP server manually
 

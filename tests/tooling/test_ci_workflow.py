@@ -249,6 +249,8 @@ class TestCiWorkflow(unittest.TestCase):
                 codex_home, os.path.join(root, "api-key")
             )
             output_directory = os.path.join(root, "bundle")
+            symlink = os.path.join(root, "collect-release-benchmarks-symlink.sh")
+            os.symlink(os.path.join(scripts, "collect-release-benchmarks.sh"), symlink)
             environment = os.environ.copy()
             environment.update({
                 "PYTHON_BIN": fake_python,
@@ -259,7 +261,7 @@ class TestCiWorkflow(unittest.TestCase):
             })
             result = subprocess.run(
                 [
-                    "bash", os.path.join(scripts, "collect-release-benchmarks.sh"),
+                    "bash", symlink,
                     "--baseline-ref", baseline_revision,
                     "--output-dir", output_directory,
                     "--samples", "1",

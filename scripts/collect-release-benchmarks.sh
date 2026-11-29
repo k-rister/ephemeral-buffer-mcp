@@ -2,7 +2,16 @@
 # Collect release-to-candidate benchmark results and matched agent A/B runs.
 set -uo pipefail
 
-repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+script_path="${BASH_SOURCE[0]}"
+while [[ -L "$script_path" ]]; do
+    link_target="$(readlink "$script_path")"
+    case "$link_target" in
+        /*) script_path="$link_target" ;;
+        *) script_path="$(dirname "$script_path")/$link_target" ;;
+    esac
+done
+repo_dir="$(cd "$(dirname "$script_path")/.." && pwd -P)"
+unset script_path link_target
 python_bin="${PYTHON_BIN:-$repo_dir/.venv/bin/python}"
 baseline_ref=""
 codex_profile="${AGENT_AB_CODEX_PROFILE:-}"

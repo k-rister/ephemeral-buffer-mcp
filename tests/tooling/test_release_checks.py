@@ -27,16 +27,21 @@ from tests.paths import REPOSITORY_ROOT
 
 
 class TestReleaseChecks(unittest.TestCase):
-    def test_license_metadata_uses_compatible_file_table(self):
+    def test_license_metadata_uses_spdx_expression_and_license_files(self):
         project = REPOSITORY_ROOT / "pyproject.toml"
         with project.open("rb") as stream:
-            license_metadata = release_checks.tomllib.load(stream)["project"]["license"]
+            project_metadata = release_checks.tomllib.load(stream)["project"]
 
-        self.assertEqual(license_metadata, {"file": "LICENSE"})
+        self.assertEqual(project_metadata["license"], "Apache-2.0")
+        self.assertEqual(project_metadata["license-files"], ["LICENSE"])
 
-    def test_standalone_distributions_require_setuptools_for_spdx_license(self):
-        for distribution in ("full", "lexical"):
-            project = REPOSITORY_ROOT / "packaging" / distribution / "pyproject.toml"
+    def test_distributions_require_setuptools_for_spdx_license(self):
+        project_paths = [
+            REPOSITORY_ROOT / "pyproject.toml",
+            REPOSITORY_ROOT / "packaging" / "full" / "pyproject.toml",
+            REPOSITORY_ROOT / "packaging" / "lexical" / "pyproject.toml",
+        ]
+        for project in project_paths:
             with project.open("rb") as stream:
                 build_system = release_checks.tomllib.load(stream)["build-system"]
 
