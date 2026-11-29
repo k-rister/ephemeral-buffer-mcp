@@ -1117,6 +1117,27 @@ STEP 3: Summary
         finally:
             engine.shutdown()
 
+    def test_consolidate_explicit_empty_capture_list_selects_no_captures(self):
+        engine = self._new_engine(
+            max_buffer_bytes=16 * 1024,
+            semantic_prefetch=False,
+            embedding_warmup=False,
+        )
+        engine._ingest_state("first", label="first")
+        engine._ingest_state("second", label="second")
+
+        try:
+            empty_result = engine.consolidate([], max_bytes=2048)
+            self.assertEqual(empty_result["source_count"], 0)
+            self.assertEqual(empty_result["source_capture_ids"], [])
+            self.assertEqual(empty_result["record_count"], 0)
+
+            all_result = engine.consolidate(None, max_bytes=2048)
+            self.assertEqual(all_result["source_count"], 2)
+            self.assertEqual(all_result["record_count"], 2)
+        finally:
+            engine.shutdown()
+
     def test_consolidate_stops_processing_at_first_non_fitting_record(self):
         engine = self._new_engine(
             max_buffer_bytes=64 * 1024,
