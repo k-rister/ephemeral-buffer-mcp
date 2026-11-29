@@ -676,6 +676,45 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertTrue(result.cleanup_confirmed)
         terminate.assert_called_once_with(process, 123, "completion")
 
+    def test_supervised_drain_deadline_marks_command_timed_out(self):
+        stream = Mock()
+        stream.read1.return_value = b"leader output"
+        selector = Mock()
+        selector.get_map.side_effect = [
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+        ]
+        zero_time_selects = []
+
+        def select(timeout):
+            completion_fd = selector.register.call_args_list[-1].args[0]
+            if timeout == 0:
+                zero_time_selects.append(None)
+                fileobj = completion_fd if len(zero_time_selects) == 1 else stream
+                return [(type("Key", (), {"fileobj": fileobj})(), None)]
+            return []
+
+        selector.select.side_effect = select
+        process = Mock(stdout=stream, returncode=0, pid=123)
+        process.wait.return_value = 0
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0.05, 0.1]), \
+                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=7), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
+                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+            result = _run_command_bounded(
+                "ignored", None, 1024, timeout_seconds=0.1, process_marker="completion"
+            )
+
+        self.assertEqual(result[0], "leader output")
+        self.assertEqual(result[1], 124)
+        self.assertTrue(result[4])
+        self.assertTrue(result.cleanup_confirmed)
+        terminate.assert_called_once_with(process, 123, "completion")
+
     def test_supervised_completion_before_deadline_prevents_timeout_race(self):
         stream = Mock()
         stream.read1.return_value = b"leader output"
@@ -958,7 +997,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
         with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
                 patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0]), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 0.05, 0.05]), \
                 patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
                 patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=0.1)
@@ -966,6 +1005,35 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertEqual(result[0], "leader output")
         self.assertEqual(result[1], 0)
         self.assertFalse(result[4])
+        self.assertTrue(result.cleanup_confirmed)
+        terminate.assert_called_once_with(process, 123)
+
+    def test_direct_drain_deadline_marks_command_timed_out(self):
+        stream = Mock()
+        stream.read1.return_value = b"leader output"
+        selector = Mock()
+        selector.get_map.side_effect = [
+            {"stdout": object()},
+            {"stdout": object()},
+            {"stdout": object()},
+        ]
+        selector.select.return_value = [
+            (type("Key", (), {"fileobj": stream})(), None)
+        ]
+        process = Mock(stdout=stream, returncode=0, pid=123)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+
+        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
+                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
+                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0.05, 0.1]), \
+                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
+                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
+            result = _run_command_bounded("ignored", None, 1024, timeout_seconds=0.1)
+
+        self.assertEqual(result[0], "leader output")
+        self.assertEqual(result[1], 124)
+        self.assertTrue(result[4])
         self.assertTrue(result.cleanup_confirmed)
         terminate.assert_called_once_with(process, 123)
 
@@ -1145,9 +1213,12 @@ class TestBoundedCommandCapture(unittest.TestCase):
         ]
         capture = _BoundedCapture(1024)
 
-        cleanup_required = _drain_available_output(selector, capture)
+        cleanup_required, timed_out = _drain_available_output(
+            selector, capture, None
+        )
 
         self.assertFalse(cleanup_required)
+        self.assertFalse(timed_out)
         self.assertEqual(selector.select.call_count, 4)
         selector.unregister.assert_called_once_with(stream)
         self.assertEqual(capture.finish()[0], "first second third")
@@ -1172,9 +1243,12 @@ class TestBoundedCommandCapture(unittest.TestCase):
         ]
         capture = _BoundedCapture(262144)
 
-        cleanup_required = _drain_available_output(selector, capture)
+        cleanup_required, timed_out = _drain_available_output(
+            selector, capture, None
+        )
 
         self.assertFalse(cleanup_required)
+        self.assertFalse(timed_out)
         self.assertEqual(selector.select.call_count, 4)
         selector.unregister.assert_called_once_with(stream)
         output, truncated, original_size = capture.finish()
@@ -1183,14 +1257,37 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertFalse(truncated)
         self.assertEqual(original_size, 196608)
 
+    def test_leader_output_drain_stops_at_deadline(self):
+        stream = Mock()
+        stream.read1.return_value = b"leader output"
+        selector = Mock()
+        selector.get_map.return_value = {"stdout": object()}
+        selector.select.return_value = [
+            (type("Key", (), {"fileobj": stream})(), None)
+        ]
+
+        with patch("ephemeral_buffer_mcp.capture_utils.time.monotonic") as monotonic:
+            monotonic.side_effect = [9.9, 10.0]
+            cleanup_required, timed_out = _drain_available_output(
+                selector, _BoundedCapture(1024), 10.0
+            )
+
+        self.assertTrue(cleanup_required)
+        self.assertTrue(timed_out)
+        self.assertEqual(selector.select.call_count, 1)
+        self.assertEqual(stream.read1.call_count, 1)
+
     def test_leader_output_drain_without_ready_output_requires_cleanup(self):
         selector = Mock()
         selector.get_map.return_value = {"stdout": object()}
         selector.select.return_value = []
 
-        cleanup_required = _drain_available_output(selector, _BoundedCapture(1024))
+        cleanup_required, timed_out = _drain_available_output(
+            selector, _BoundedCapture(1024), None
+        )
 
         self.assertTrue(cleanup_required)
+        self.assertFalse(timed_out)
         selector.select.assert_called_once_with(0)
 
     def test_leader_output_drain_unregisters_closed_stream(self):
@@ -1202,9 +1299,12 @@ class TestBoundedCommandCapture(unittest.TestCase):
             (type("Key", (), {"fileobj": stream})(), None)
         ]
 
-        cleanup_required = _drain_available_output(selector, _BoundedCapture(1024))
+        cleanup_required, timed_out = _drain_available_output(
+            selector, _BoundedCapture(1024), None
+        )
 
         self.assertFalse(cleanup_required)
+        self.assertFalse(timed_out)
         selector.unregister.assert_called_once_with(stream)
 
     def test_selector_timeout_marks_command_timed_out(self):

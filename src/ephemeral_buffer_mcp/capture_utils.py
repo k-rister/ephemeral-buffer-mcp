@@ -163,10 +163,16 @@ def bound_chunks(chunks: Iterable[bytes], max_output_bytes: int) -> Tuple[str, b
 
 
 def _drain_available_output(
-    selector: selectors.BaseSelector, capture: _BoundedCapture
-) -> bool:
+    selector: selectors.BaseSelector,
+    capture: _BoundedCapture,
+    deadline: Optional[float],
+) -> Tuple[bool, bool]:
     streams_remain = bool(selector.get_map())
+    drain_timed_out = False
     while streams_remain:
+        if deadline is not None and time.monotonic() >= deadline:
+            drain_timed_out = True
+            break
         events = selector.select(0)
         if not events:
             break
@@ -177,7 +183,7 @@ def _drain_available_output(
             else:
                 selector.unregister(key.fileobj)
         streams_remain = bool(selector.get_map())
-    return streams_remain
+    return streams_remain, drain_timed_out
 
 
 def _process_group_has_live_members(process_group_id: int) -> Optional[bool]:
@@ -349,7 +355,10 @@ def _run_command_bounded(
                     break
                 if process_marker is None and proc.poll() is not None:
                     leader_completed = True
-                    cleanup_required = _drain_available_output(selector, capture)
+                    cleanup_required, drain_timed_out = _drain_available_output(
+                        selector, capture, deadline
+                    )
+                    timed_out = timed_out or drain_timed_out
                     break
                 events = []
                 if completion_read_fd is not None:
@@ -372,7 +381,10 @@ def _run_command_bounded(
                 if not events:
                     if process_marker is None and proc.poll() is not None:
                         leader_completed = True
-                        cleanup_required = _drain_available_output(selector, capture)
+                        cleanup_required, drain_timed_out = _drain_available_output(
+                            selector, capture, deadline
+                        )
+                        timed_out = timed_out or drain_timed_out
                         break
                     if deadline is not None and time.monotonic() >= deadline:
                         timed_out = True
@@ -393,7 +405,10 @@ def _run_command_bounded(
                         completion_valid = True
                         leader_completed = True
                         selector.unregister(key.fileobj)
-                        _drain_available_output(selector, capture)
+                        _, drain_timed_out = _drain_available_output(
+                            selector, capture, deadline
+                        )
+                        timed_out = timed_out or drain_timed_out
                         break
                     chunk = key.fileobj.read1(65536)
                     if chunk:
