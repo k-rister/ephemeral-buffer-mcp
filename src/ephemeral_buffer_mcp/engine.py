@@ -2725,7 +2725,11 @@ class EphemeralEngine:
         # references alive and snapshot their metadata under the lock, then walk
         # only the bounded record prefix outside it.
         with self._lock:
-            requested_ids = list(capture_ids) if capture_ids else list(reversed(self.capture_order))
+            requested_ids = (
+                list(capture_ids)
+                if capture_ids is not None
+                else list(reversed(self.capture_order))
+            )
             selected_ids = list(dict.fromkeys(requested_ids))[:max_captures]
             sources: List[Dict[str, Any]] = []
             source_lines: List[Tuple[str, List[str]]] = []

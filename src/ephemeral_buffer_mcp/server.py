@@ -707,11 +707,7 @@ def _metrics_snapshot(
     scope_key: str | None = None,
 ) -> Dict[str, Any]:
     """Return metrics using the live EB MCP registration inventory."""
-    metrics = (
-        service_context.metrics
-        if service_context is not None and service_context is not DEFAULT_SERVICES
-        else _active_metrics()
-    )
+    metrics = _active_metrics() if service_context is None else service_context.metrics
     from .tools import load_tool_handlers
     from .tools.registry import get_tool_categories, get_tool_names
 
@@ -727,13 +723,13 @@ def _metrics_snapshot(
 
 def _write_metrics_snapshot(service_context: ServiceContext | None = None) -> None:
     """Persist an opt-in, content-free metrics snapshot for benchmark runners."""
-    context = service_context or _active_service_context()
-    path = (
-        _active_settings().metrics_file.value
-        if context is DEFAULT_SERVICES
-        else context.metrics_file
-    )
-    metrics = _active_metrics() if context is DEFAULT_SERVICES else context.metrics
+    context = service_context if service_context is not None else _active_service_context()
+    if service_context is None and context is DEFAULT_SERVICES:
+        path = _active_settings().metrics_file.value
+        metrics = _active_metrics()
+    else:
+        path = context.metrics_file
+        metrics = context.metrics
     if not path or not metrics.enabled:
         return
     with context._metrics_snapshot_lock:
@@ -751,7 +747,7 @@ def _write_metrics_snapshot(service_context: ServiceContext | None = None) -> No
             ) as temporary:
                 temporary_path = Path(temporary.name)
                 temporary.write(json.dumps(
-                    _metrics_snapshot(service_context=context, scope_key="process"),
+                    _metrics_snapshot(service_context=service_context, scope_key="process"),
                     sort_keys=True,
                 ))
                 temporary.flush()

@@ -2998,6 +2998,48 @@ class TestServerTools(unittest.TestCase):
         self.assertNotIn("private snapshot content", json.dumps(snapshot))
         self.assertNotIn("private snapshot label", json.dumps(snapshot))
 
+    def test_metrics_snapshot_honors_explicit_service_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            default_path = os.path.join(directory, "default.metrics.json")
+            custom_path = os.path.join(directory, "custom.metrics.json")
+            default_context = server.ServiceContext(
+                settings_with_environment(
+                    EPHEMERAL_METRICS="1",
+                    EPHEMERAL_METRICS_FILE=default_path,
+                ),
+                engine_options={"semantic_prefetch": False, "embedding_warmup": False},
+            )
+            custom_context = server.ServiceContext(
+                settings_with_environment(
+                    EPHEMERAL_METRICS="1",
+                    EPHEMERAL_METRICS_FILE=custom_path,
+                ),
+                engine_options={"semantic_prefetch": False, "embedding_warmup": False},
+            )
+            original_default_services = server.DEFAULT_SERVICES
+            server.DEFAULT_SERVICES = default_context
+            try:
+                default_context.engine.ingest("default metrics", label="default")
+                custom_context.engine.ingest("custom metrics content", label="custom")
+                with server._activate_service_context(custom_context):
+                    server._write_metrics_snapshot(server.DEFAULT_SERVICES)
+
+                self.assertTrue(Path(default_path).exists())
+                self.assertFalse(Path(custom_path).exists())
+                snapshot = json.loads(Path(default_path).read_text(encoding="utf-8"))
+                self.assertEqual(
+                    snapshot["bytes"]["capture_input_bytes"],
+                    len("default metrics"),
+                )
+
+                with server._activate_service_context(custom_context):
+                    server._write_metrics_snapshot()
+                self.assertTrue(Path(custom_path).exists())
+            finally:
+                server.DEFAULT_SERVICES = original_default_services
+                default_context.close()
+                custom_context.close()
+
     def test_metrics_snapshot_file_refreshes_after_async_index_completion(self):
         import numpy as numpy_module
         import ephemeral_buffer_mcp.semantic_index as semantic_index
