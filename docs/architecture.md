@@ -167,6 +167,8 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   `payload_schema_version` is independent of the MCP envelope and any
   durable-record version.
 - `tools/_context.py` — bridges domain handlers to the active service context.
+- `tools/request_context.py` — tracks request-local, content-free MCP argument
+  metadata for supplied argument names and their JSON-like shapes.
 - `tools/instrumentation.py` — wraps handlers with content-free metrics and
   lifecycle logging.
 

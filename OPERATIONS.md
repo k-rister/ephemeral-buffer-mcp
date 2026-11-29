@@ -176,7 +176,7 @@ The ONNX embedding backend is warmed in a background thread after socket startup
 the MCP handshake and BM25 search remain available while model loading and one
 small deterministic embedding complete. Set `EPHEMERAL_EMBEDDING_WARMUP=0` for
 lexical-only or memory-constrained deployments. Set `EPHEMERAL_EMBEDDING_MODEL`
-to select a compatible Hugging Face ONNX model and
+to select one of the two supported BGE-small model names and
 `EPHEMERAL_EMBEDDING_CACHE_DIR` to place its downloaded model files in a
 controlled cache directory. `EPHEMERAL_FASTEMBED_CACHE_DIR` remains a legacy
 alias. Set
@@ -186,8 +186,8 @@ default. The model name `BAAI/bge-small-en-v1.5-fp32` maps to a pinned upstream
 revision of `BAAI/bge-small-en-v1.5` and downloads about 130 MB on first use.
 The older name `BAAI/bge-small-en-v1.5` remains accepted as an alias for that
 same fp32 ONNX export. The adapter uses CLS pooling and L2 normalization for
-the default BGE model. Other model IDs must provide a compatible ONNX text
-model; confirm their pooling behavior and quality against your workload. Rerun
+the default BGE model. Other model IDs are rejected because their pooling and
+preprocessing behavior have not been validated for this backend. Rerun
 `benchmark_semantic_index.py` on the deployment host when changing the model or
 thread settings. Warm-up failure does
 not block startup: BM25 remains available and hybrid search degrades to lexical
