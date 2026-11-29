@@ -173,6 +173,11 @@ class TestCiWorkflow(unittest.TestCase):
         ):
             self.assertIn(module, source)
 
+    def test_ci_focuses_codex_profile_validation(self):
+        source = CI_WORKFLOW.read_text()
+
+        self.assertIn("tests.benchmarks.test_codex_profile", source)
+
     def test_release_benchmark_runner_uses_agent_reporter_in_benchmarks_directory(self):
         source = RELEASE_BENCHMARK_SCRIPT.read_text()
 

@@ -698,6 +698,7 @@ def _mode_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Summarize repeated records while preserving run-to-run variation."""
     times = [record["time_seconds"] for record in records]
     rss_deltas = [record["rss_delta_bytes"] for record in records if record["rss_delta_bytes"] is not None]
+    rss_samples = len(rss_deltas)
     return {
         "runs": len(records),
         "successes": sum(record["success"] for record in records),
@@ -709,6 +710,7 @@ def _mode_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "mean_bytes_examined": statistics.mean(record["bytes_examined"] for record in records),
         "mean_repeated_commands": statistics.mean(record["reruns"] for record in records),
         "mean_rss_delta_bytes": statistics.mean(rss_deltas) if rss_deltas else None,
+        "rss_samples": rss_samples,
     }
 
 
@@ -901,7 +903,7 @@ def _ab_result(record: Dict[str, Any]) -> Dict[str, Any]:
                 "repeated_commands": wr.measurement(
                     "count", mean=summary["mean_repeated_commands"], samples=summary["runs"]
                 ),
-                "rss_delta_bytes": wr.measurement("bytes", mean=summary["mean_rss_delta_bytes"], samples=summary["runs"]),
+                "rss_delta_bytes": wr.measurement("bytes", mean=summary["mean_rss_delta_bytes"], samples=summary["rss_samples"]),
                 "estimated_tokens": wr.unavailable("tokens", NO_MODEL_NOTE),
             }
             if mode == "mcp":

@@ -231,6 +231,8 @@ cache; each policy is measured in a fresh worker process so model pages retained
 by the allocator do not contaminate the other policy. In the release-preparation
 Linux run, first-search median was 0.335 seconds without warm-up versus 0.0122
 seconds with warm-up, with approximately 186 MB RSS increase in both modes.
+Each RSS measurement’s `samples` count reflects the number of successfully
+observed RSS deltas, not the total number of requested runs.
 Results are deployment-specific and the benchmark is optional.
 
 Measure direct-versus-captured routing tradeoffs with synthetic output profiles:

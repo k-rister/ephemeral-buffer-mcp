@@ -70,6 +70,9 @@ Consumers should treat unrecognized entries in those maps as opaque data.
 - `workload.name` identifies the measurement and `workload.parameters` holds
   everything needed to repeat it (sizes, seeds, modes, option overrides);
   `environment` explains why two results may legitimately differ.
+- `environment.recorded_at` is a timezone-aware ISO 8601 UTC timestamp, such as
+  `2026-09-18T15:00:00+00:00` or `2026-09-18T15:00:00Z`; a value without a UTC
+  offset is rejected.
 - Each **run** is one comparable unit of work with a stable `id`, descriptive
   `labels` (`cache_state`, `mode`, `task_id`, `repetition`, `line_count`,
   `profile`, ...), a `status` of `success`, `failure`, `timeout`, `error`, or
@@ -78,9 +81,11 @@ Consumers should treat unrecognized entries in those maps as opaque data.
 - A **measurement** has a `unit` (`seconds`, `bytes`, `count`, `tokens`,
   `ratio`, `per_second`, or `score`) and one or more statistics (`value`,
   `sum`, `mean`, `median`, `min`, `max`, `p95`, `stdev`), optionally with the
-  number of `samples` and a `note` explaining a proxy. `null` means the
-  statistic is unavailable, never zero. `phases` is an ordered timeline of
-  `seconds` measurements.
+  number of `samples` and a `note` explaining a proxy. `samples` counts the
+  observations that produced the statistic, not the number of requested runs;
+  for RSS measurements it can be lower when sampling is unavailable. `null`
+  means the statistic is unavailable, never zero. `phases` is an ordered
+  timeline of `seconds` measurements.
 - Canonical names such as `wall_time_seconds`, `queue_wait_seconds`,
   `tool_calls`, `output_bytes`, `context_bytes`, `estimated_tokens`,
   `retained_summary_tokens`, `input_tokens`, `output_tokens`,

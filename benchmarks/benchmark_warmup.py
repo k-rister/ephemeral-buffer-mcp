@@ -100,7 +100,7 @@ def run_benchmark(samples: int) -> dict[str, Any]:
     summaries = {}
     for warmup in (False, True):
         selected = [record for record in records if record["warmup"] is warmup]
-        summaries[str(warmup).lower()] = {
+        summary = {
             field: statistics.median(float(record[field]) for record in selected)
             for field in (
                 "engine_init_seconds",
@@ -114,9 +114,9 @@ def run_benchmark(samples: int) -> dict[str, Any]:
             for record in selected
             if record["rss_delta_bytes"] is not None
         ]
-        summaries[str(warmup).lower()]["rss_delta_bytes"] = (
-            statistics.median(rss_values) if rss_values else None
-        )
+        summary["rss_samples"] = len(rss_values)
+        summary["rss_delta_bytes"] = statistics.median(rss_values) if rss_values else None
+        summaries[str(warmup).lower()] = summary
     return {
         "schema_version": SCHEMA_VERSION,
         "python_version": platform.python_version(),
@@ -137,7 +137,7 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
             for field in TIMING_FIELDS
         }
         measurements["rss_delta_bytes"] = wr.measurement(
-            "bytes", median=summary["rss_delta_bytes"], samples=result["samples"]
+            "bytes", median=summary["rss_delta_bytes"], samples=summary["rss_samples"]
         )
         runs.append(wr.run(
             "warmup-on" if warmup else "warmup-off",

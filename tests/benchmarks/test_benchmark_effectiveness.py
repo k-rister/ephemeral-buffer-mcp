@@ -279,6 +279,36 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         self.assertEqual(benchmark_effectiveness._rate_status(0.5), "partial")
         self.assertEqual(benchmark_effectiveness._rate_status(0.0), "failure")
 
+    def test_rss_sample_count_excludes_unavailable_observations(self):
+        records = [
+            {"time_seconds": 1.0, "success": True, "bytes_examined": 10, "reruns": 0, "rss_delta_bytes": 100},
+            {"time_seconds": 2.0, "success": True, "bytes_examined": 20, "reruns": 0, "rss_delta_bytes": None},
+        ]
+        summary = benchmark_effectiveness._mode_summary(records)
+        self.assertEqual(summary["runs"], 2)
+        self.assertEqual(summary["rss_samples"], 1)
+        self.assertEqual(summary["mean_rss_delta_bytes"], 100.0)
+
+        record = {
+            "schema_version": 1,
+            "repetitions": 2,
+            "seed": 5,
+            "controls": {},
+            "comparisons": [
+                {
+                    "scenario": "sample",
+                    "baseline": summary,
+                    "mcp": summary,
+                    "mcp_useful_search_rate": 1.0,
+                    "mean_bytes_reduction": 0.5,
+                    "local_mcp_overhead_ratio": 1.0,
+                }
+            ],
+        }
+        result = benchmark_effectiveness._ab_result(record)
+        for run in result["runs"]:
+            self.assertEqual(run["measurements"]["rss_delta_bytes"]["samples"], 1)
+
     def test_consolidation_workload_result_reports_reductions(self):
         result = workload_result(run_consolidation_benchmark(repetitions=2, seed=5))
         self.assertEqual(result["workload"]["name"], "mcp-effectiveness-consolidation")
