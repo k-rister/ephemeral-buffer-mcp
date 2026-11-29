@@ -71,6 +71,30 @@ class TestWarmupBenchmark(unittest.TestCase):
             )
             self.assertEqual(item["measurements"]["first_search_seconds"]["samples"], 1)
 
+    def test_rss_sample_count_excludes_unavailable_observations(self):
+        calls = {False: 0, True: 0}
+
+        def measure(warmup):
+            calls[warmup] += 1
+            return {
+                "warmup": warmup,
+                "warmup_state": "ready" if warmup else "disabled",
+                **{field: 0.5 for field in benchmark_warmup.TIMING_FIELDS},
+                "rss_delta_bytes": None if calls[warmup] == 1 else 2048,
+            }
+
+        with patch.object(benchmark_warmup, "_measure", side_effect=measure):
+            result = run_benchmark(samples=2)
+
+        self.assertEqual(result["samples"], 2)
+        for summary in result["summaries"].values():
+            self.assertEqual(summary["rss_samples"], 1)
+            self.assertEqual(summary["rss_delta_bytes"], 2048)
+
+        converted = workload_result(result)
+        for run in converted["runs"]:
+            self.assertEqual(run["measurements"]["rss_delta_bytes"]["samples"], 1)
+
     def test_benchmark_rejects_invalid_samples(self):
         with self.assertRaises(ValueError):
             run_benchmark(samples=0)
@@ -98,8 +122,8 @@ class TestWarmupBenchmark(unittest.TestCase):
             "samples": 1,
             "records": [],
             "summaries": {
-                "false": {field: 0.5 for field in benchmark_warmup.TIMING_FIELDS} | {"rss_delta_bytes": None},
-                "true": {field: 0.25 for field in benchmark_warmup.TIMING_FIELDS} | {"rss_delta_bytes": 2048},
+                "false": {field: 0.5 for field in benchmark_warmup.TIMING_FIELDS} | {"rss_delta_bytes": None, "rss_samples": 0},
+                "true": {field: 0.25 for field in benchmark_warmup.TIMING_FIELDS} | {"rss_delta_bytes": 2048, "rss_samples": 1},
             },
         }
         argv = ["benchmark_warmup.py", "--samples", "1", "--result", "-"]

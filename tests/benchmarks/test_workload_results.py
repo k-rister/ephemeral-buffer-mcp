@@ -475,11 +475,10 @@ class TestExperiment(unittest.TestCase):
                 wr.experiment("g", {"started_at": unusable})
         self.assertIsNone(wr.parse_timestamp("2026-09-18T10:00:00"))
         self.assertIsNone(wr.parse_timestamp("nope"))
-        # recorded_at without an offset is read as UTC; a non-ISO one is used as written.
-        naive = sample_result(environment={"python_version": "3", "platform": "p", "recorded_at": "2026-09-18T10:00:00"})
-        self.assertEqual(wr.experiment_timestamp(naive), "2026-09-18T10:00:00+00:00")
-        odd = sample_result(environment={"python_version": "3", "platform": "p", "recorded_at": "Thursday"})
-        self.assertEqual(wr.experiment_timestamp(odd), "Thursday")
+        for invalid in ("2026-09-18T10:00:00", "Thursday"):
+            result = sample_result(environment={"python_version": "3", "platform": "p", "recorded_at": invalid})
+            with self.assertRaisesRegex(WorkloadResultError, "recorded_at must be an ISO 8601 timestamp"):
+                validate_result(result)
         self.assertEqual(wr.experiment_block(plain), {"group": None, "metadata": {}})
         self.assertIs(wr.experiment_block(started), started["experiment"])
         summary = wr.result_summary(started)
@@ -503,7 +502,7 @@ class TestExperiment(unittest.TestCase):
         self.assertIsNone(plain_summary["group"])
         self.assertEqual(plain_summary["metadata"], {})
         self.assertEqual(plain_summary["ordered_at"], recorded)
-        bare = wr.result_summary(sample_result(environment={"python_version": "3", "platform": "p", "recorded_at": "t"}))
+        bare = wr.result_summary(sample_result(environment={"python_version": "3", "platform": "p", "recorded_at": "2026-09-18T10:00:00Z"}))
         self.assertIsNone(bare["tool_version"])
         self.assertIsNone(bare["source_revision"])
         redacted = wr.redact_summary(summary, ["owner", "absent"])
@@ -703,6 +702,8 @@ class TestSchemaFile(unittest.TestCase):
             with_environment(machine=1),
             with_environment(cpu_count=True),
             with_environment(cpu_count=1.5),
+            with_environment(recorded_at="2026-09-18T10:00:00"),
+            with_environment(recorded_at="Thursday"),
             with_environment(tool="not-an-object"),
             with_tool(name=1),
             with_tool(version=1),

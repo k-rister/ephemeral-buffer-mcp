@@ -706,6 +706,10 @@ def validate_result(result: Any) -> dict[str, Any]:
     # accepting additional fields from newer producers with the same format.
     for key in ("python_version", "platform", "recorded_at"):
         _expect(isinstance(env.get(key), str) and bool(env[key]), f"environment.{key} must be a non-empty string")
+    _expect(
+        parse_timestamp(env["recorded_at"]) is not None,
+        "environment.recorded_at must be an ISO 8601 timestamp with a UTC offset, such as 2026-09-18T10:00:00+00:00",
+    )
     if "machine" in env:
         _expect(env["machine"] is None or isinstance(env["machine"], str), "environment.machine must be a string or null")
     if "cpu_count" in env:
