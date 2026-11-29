@@ -23,7 +23,9 @@ def bounded_summary_text(value: str, max_bytes: int, marker: str) -> tuple[str, 
 
 def bounded_json_text(value: str, max_bytes: int, marker: str) -> tuple[str, bool]:
     """Bound the escaped JSON representation of metadata strings."""
-    escaped_bytes = lambda text: len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2
+    def escaped_bytes(text: str) -> int:
+        return len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2
+
     if escaped_bytes(value) <= max_bytes:
         return value, False
 

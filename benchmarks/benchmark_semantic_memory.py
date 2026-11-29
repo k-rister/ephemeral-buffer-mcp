@@ -236,6 +236,7 @@ def main() -> int:
     engine = EphemeralEngine(**engine_options)
     try:
         capture = engine.ingest(text, label="semantic-memory-benchmark")
+        capture_id = capture.capture_id
         bytes_before_model = process_rss_bytes()
         _, model_load_seconds, model_load_peak = measure_rss_stage(
             engine.load_embedding_model, args.sample_interval
@@ -243,13 +244,13 @@ def main() -> int:
         bytes_after_model = process_rss_bytes()
         bytes_before_index = process_rss_bytes()
         index_status, index_seconds, index_peak = measure_rss_stage(
-            lambda: engine.index_capture(capture.capture_id),
+            lambda: engine.index_capture(capture_id),
             args.sample_interval,
         )
         bytes_after_index = process_rss_bytes()
         if index_status not in {"ready", "budget_exceeded"}:
             raise RuntimeError(f"semantic indexing failed with status: {index_status}")
-        capture_diagnostics = engine.get_capture_diagnostics(capture.capture_id)
+        capture_diagnostics = engine.get_capture_diagnostics(capture_id)
         if capture_diagnostics is None:
             raise RuntimeError("capture diagnostics unavailable after semantic indexing")
         embedding_bytes = capture_diagnostics.retained_embedding_bytes
@@ -292,7 +293,6 @@ def main() -> int:
         else:
             fallback_validation = {"status": "not_needed"}
 
-        capture_id = capture.capture_id
         engine.clear(capture_id)
         del capture
         gc.collect()

@@ -16,8 +16,8 @@ from ..response_limits import (
     CONSOLIDATION_MAX_CAPTURES,
     SUMMARY_COMMAND_MAX_BYTES,
     SUMMARY_COMMAND_TRUNCATION_MARKER,
-    SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
-    SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
+    SUMMARY_DIFF_FILE_MAP_MAX_BYTES as SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
+    SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES as SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
     SUMMARY_LABEL_MAX_BYTES,
 )
 from ._context import active_engine as _active_engine
@@ -28,12 +28,13 @@ from .formatting import (
     bounded_summary_text,
     summary_payload,
 )
-from .summary import summary_json as _summary_json
+from .summary import summary_json
 
 LOGGER = get_logger("server")
 
 CaptureContentType = Literal["auto", "diff", "log", "text"]
 CAPTURE_CONTENT_TYPES = ("auto", "diff", "log", "text")
+_summary_json = summary_json
 CAPTURE_ERROR_MAX_BYTES = 1024
 CAPTURE_ERROR_TRUNCATION_MARKER = "... [truncated]"
 

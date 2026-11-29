@@ -23,6 +23,12 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install --no-deps -e .
 ```
 
+Run the pinned linter with:
+
+```bash
+.venv/bin/ruff check --no-cache .
+```
+
 Runtime code lives in `src/ephemeral_buffer_mcp/`. The supported Python
 embedding API is the package-level `create_mcp_server` and
 `create_service_context` exports; implementation modules are internal.

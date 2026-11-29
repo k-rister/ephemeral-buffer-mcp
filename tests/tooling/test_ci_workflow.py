@@ -143,6 +143,17 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn('python-version: ["3.11", "3.12"]', test_job)
         self.assertNotIn('"3.10"', source)
 
+    def test_ci_runs_ruff_default_checks(self):
+        source = CI_WORKFLOW.read_text()
+        job = source.split("  lint:\n", 1)[1].split("\n  test:\n", 1)[0]
+
+        self.assertIn('python-version: "3.12"', job)
+        self.assertIn(
+            "python -m pip install --require-hashes -r requirements-dev-lock-py312.txt",
+            job,
+        )
+        self.assertIn("ruff check --no-cache .", job)
+
     def test_ci_compiles_and_executes_resumable_execution_paths(self):
         source = CI_WORKFLOW.read_text()
 

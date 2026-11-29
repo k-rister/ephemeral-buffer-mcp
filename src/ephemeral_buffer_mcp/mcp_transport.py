@@ -49,14 +49,12 @@ from .tools.request_context import (
     current_mcp_request_shape,
     reset_mcp_supplied_arguments,
 )
-from .response_formatting import bounded_summary_text, truncate_utf8_with_marker
+from .response_formatting import truncate_utf8_with_marker
 from .response_limits import (
     MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
     MCP_TOOL_RESPONSE_MAX_BYTES,
 )
 from .tools.registry import (
-    TOOL_CATEGORIES,
-    get_tool_categories,
     get_tool_registration,
 )
 

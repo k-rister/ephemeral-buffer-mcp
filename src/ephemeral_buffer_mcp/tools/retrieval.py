@@ -27,7 +27,7 @@ from ._context import (
     active_engine as _active_engine,
     compact_results_enabled as _compact_tool_results_enabled_for_mcp,
 )
-from .formatting import bounded_json_text, bounded_summary_text
+from .formatting import bounded_json_text
 from .instrumentation import _instrument_tool
 from .registry import register_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
