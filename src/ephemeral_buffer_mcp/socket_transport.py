@@ -21,7 +21,7 @@ from .admission import (
     admission_gate,
 )
 from .logging_utils import log_event
-from .response_limits import SUMMARY_LABEL_MAX_BYTES
+from .response_limits import SUMMARY_LABEL_MAX_BYTES as SUMMARY_LABEL_MAX_BYTES
 from .server import (
     DEFAULT_SERVICES,
     LOGGER,

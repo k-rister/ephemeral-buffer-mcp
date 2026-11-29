@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, Dict, List, Optional
 
 from ..engine import MAX_CAPTURE_EVICTION_DETAILS
 from ..response_formatting import (
-    bounded_json_text,
+    bounded_json_text as bounded_json_text,
     bounded_summary_text,
-    truncate_utf8_with_marker,
+    truncate_utf8_with_marker as truncate_utf8_with_marker,
 )
 from ..schema_versions import CAPTURE_SUMMARY_SCHEMA_VERSION
 
 from ..response_limits import (
-    SEARCH_QUERY_MAX_BYTES,
-    SEARCH_QUERY_TRUNCATION_MARKER,
-    SUMMARY_COMMAND_MAX_BYTES,
-    SUMMARY_COMMAND_TRUNCATION_MARKER,
     SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
     SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
     SUMMARY_LABEL_MAX_BYTES,

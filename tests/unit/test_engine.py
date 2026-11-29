@@ -633,7 +633,7 @@ java.lang.NullPointerException: Cannot invoke "UserSession.getRoles()" because "
 [10:00:04] Fallback to secondary read replica initiated
 [10:00:05] Resuming telemetry pipeline batch #441
 """
-        cap = self.engine._ingest_state(sample_log.strip(), label="cluster-telemetry")
+        self.engine._ingest_state(sample_log.strip(), label="cluster-telemetry")
 
         # Query uses semantic phrasing without using the literal words "TCP connection" or "unexpectedly terminated"
         res_sem = self.engine.search("where did the network disconnect?", mode="semantic")
@@ -656,7 +656,7 @@ STEP 2: Running integration tests...
 STEP 3: Summary
 2 tests passed, 1 test failed.
 """
-        cap = self.engine._ingest_state(sample_log.strip(), label="ci-test-run")
+        self.engine._ingest_state(sample_log.strip(), label="ci-test-run")
 
         res_hybrid = self.engine.search("why did payment test fail card declined?", mode="hybrid")
         self.assertEqual(res_hybrid["status"], "ok")

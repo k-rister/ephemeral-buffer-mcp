@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 from benchmarks.analyze_agent_failures import (
-    DEFAULT_INACTIVITY_THRESHOLD_SECONDS,
     _metadata_summary,
     analysis_workload_result,
     build_analysis,

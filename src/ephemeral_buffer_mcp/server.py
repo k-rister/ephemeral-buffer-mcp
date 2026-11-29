@@ -3,33 +3,21 @@ MCP Server for Ephemeral Command Output Hybrid Search.
 Supports stdio MCP protocol and Unix Domain Socket IPC for CLI piping.
 """
 
-import errno
 import atexit
 import dataclasses
 import asyncio
 import json
-import math
 import os
-import sys
 from contextvars import ContextVar, copy_context
-import socket
-import stat
 import threading
 import logging
-import platform
-import re
-import shlex
-import shutil
 import time
 import tempfile
 import uuid
-import weakref
-from collections import OrderedDict
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from importlib import import_module
-from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from typing import Any, Dict, Optional
 from .config import (
@@ -37,7 +25,6 @@ from .config import (
     cleanup_execution_state_dir,
     load_settings,
     new_default_execution_state_dir,
-    runtime_index_budget_adjustment_enabled,
     startup_settings,
 )
 
@@ -49,53 +36,25 @@ if __name__ == "__main__":
 
 SETTINGS = startup_settings()
 from .engine import (
-    MAX_CAPTURE_EVICTION_DETAILS,
-    MAX_CAPTURE_SLICE_CONTENT_BYTES,
-    CAPTURE_SLICE_SEGMENT_MAX_BYTES,
     EphemeralEngine,
-    normalize_structured_metrics,
-)
-from .response_limits import (
-    CONSOLIDATION_CAPTURE_ID_MAX_BYTES,
-    CONSOLIDATION_MAX_CAPTURES,
-    EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
-    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-    MCP_TOOL_RESPONSE_MAX_BYTES,
-    SEARCH_MATCHES_OMITTED_MARKER,
-    SEARCH_QUERY_MAX_BYTES,
-    SEARCH_QUERY_TRUNCATION_MARKER,
-    SEARCH_RESPONSE_MAX_BYTES,
-    SEARCH_SNIPPET_AND_MATCHES_TRUNCATION_MARKER,
-    SEARCH_SNIPPET_TRUNCATION_MARKER,
-    SEARCH_STRUCTURED_CONTEXT_MAX_BYTES,
-    SEARCH_STRUCTURED_MATCH_MAX_BYTES,
-    SUMMARY_COMMAND_MAX_BYTES,
-    SUMMARY_COMMAND_TRUNCATION_MARKER,
-    SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
-    SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
-    SUMMARY_LABEL_MAX_BYTES,
-    SUMMARY_LABEL_TRUNCATION_MARKER,
+    MAX_CAPTURE_EVICTION_DETAILS as MAX_CAPTURE_EVICTION_DETAILS,
 )
 from .mcp_response import (
-    ToolErrorEnvelope,
-    ToolResponseEnvelope,
-    call_tool_result_bytes as _call_tool_result_bytes,
+    call_tool_result_bytes,
+    ToolErrorEnvelope as ToolErrorEnvelope,
+    ToolResponseEnvelope as ToolResponseEnvelope,
 )
-from .capture_utils import read_file_bounded, run_command_bounded
+from .response_limits import (
+    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES as MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+    MCP_TOOL_RESPONSE_MAX_BYTES as MCP_TOOL_RESPONSE_MAX_BYTES,
+    SEARCH_QUERY_MAX_BYTES as SEARCH_QUERY_MAX_BYTES,
+    SEARCH_RESPONSE_MAX_BYTES as SEARCH_RESPONSE_MAX_BYTES,
+    SUMMARY_COMMAND_MAX_BYTES as SUMMARY_COMMAND_MAX_BYTES,
+    SUMMARY_COMMAND_TRUNCATION_MARKER as SUMMARY_COMMAND_TRUNCATION_MARKER,
+    SUMMARY_LABEL_MAX_BYTES as SUMMARY_LABEL_MAX_BYTES,
+    SUMMARY_LABEL_TRUNCATION_MARKER as SUMMARY_LABEL_TRUNCATION_MARKER,
+)
 from .execution import (
-    DEFAULT_EXECUTION_LIST_LIMIT,
-    ExecutionBusyError,
-    ExecutionDiskSpaceError,
-    ExecutionPhaseNotFoundError,
-    ExecutionQuotaError,
-    ExecutionRecordError,
-    MAX_EXECUTION_ID_BYTES,
-    MAX_EXECUTION_LIST_LIMIT,
-    MAX_EXECUTION_RETIRE_BATCH,
-    MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
-    MAX_EXECUTION_PHASES,
-    MAX_STRUCTURED_METRICS_BYTES,
-    MAX_PHASE_NAME_BYTES,
     PhaseExecutionManager,
 )
 from .logging_utils import get_logger, log_event
@@ -106,9 +65,9 @@ from .admission import (
     MAX_ACTIVE_DIAGNOSTIC_WORK,
     MAX_ACTIVE_SOCKET_CLIENTS,
     MAX_ACTIVE_TOOL_WORK,
-    MAX_QUEUED_SOCKET_CLIENTS,
-    admission_gate,
 )
+
+_call_tool_result_bytes = call_tool_result_bytes
 
 SOCKET_PATH = SETTINGS.identity.socket_path
 SOCKET_PAYLOAD_OVERHEAD = 64 * 1024

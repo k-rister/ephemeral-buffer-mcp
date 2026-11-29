@@ -505,11 +505,9 @@ class TestExecutionTools(unittest.TestCase):
 
     def test_execution_output_is_retrievable_in_bounded_chunks(self):
         self.runner.results["large"] = ("0123456789" * 200, 0, False, 2000, False)
-        started = json.loads(
-            server.start_execution(
-                [self.phase("large", "large")],
-                execution_id="chunked-output",
-            )
+        server.start_execution(
+            [self.phase("large", "large")],
+            execution_id="chunked-output",
         )
         chunk = json.loads(
             server.get_execution_output(

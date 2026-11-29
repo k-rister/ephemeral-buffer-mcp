@@ -1840,7 +1840,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertTrue(
                 manager.get("default-non-timeout-fence")["phases"][0]["process_fence_pending"]
             )
-            blocked = manager.resume(
+            manager.resume(
                 "default-non-timeout-fence",
                 retry_failed=True,
             )
