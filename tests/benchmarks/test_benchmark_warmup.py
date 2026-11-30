@@ -34,9 +34,13 @@ class TestWarmupBenchmark(unittest.TestCase):
             def shutdown(self):
                 pass
 
-        with patch.object(benchmark_warmup, "EphemeralEngine", SlowStatsEngine), \
-                patch.object(benchmark_warmup.time, "perf_counter", side_effect=lambda: clock["now"]), \
-                patch.object(benchmark_warmup, "process_rss_bytes", return_value=None):
+        with (
+            patch.object(benchmark_warmup, "EphemeralEngine", SlowStatsEngine),
+            patch.object(
+                benchmark_warmup.time, "perf_counter", side_effect=lambda: clock["now"]
+            ),
+            patch.object(benchmark_warmup, "process_rss_bytes", return_value=None),
+        ):
             measurement = benchmark_warmup._measure_in_process(warmup=False)
 
         self.assertEqual(clock["stats_calls"], 1)
@@ -62,8 +66,13 @@ class TestWarmupBenchmark(unittest.TestCase):
 
         converted = workload_result(result)
         self.assertEqual(converted["workload"]["name"], "embedding-warmup")
-        self.assertEqual([item["id"] for item in converted["runs"]], ["warmup-off", "warmup-on"])
-        self.assertEqual(converted["runs"][1]["labels"], {"mode": "warmup", "warmup": True, "cache_state": "cold"})
+        self.assertEqual(
+            [item["id"] for item in converted["runs"]], ["warmup-off", "warmup-on"]
+        )
+        self.assertEqual(
+            converted["runs"][1]["labels"],
+            {"mode": "warmup", "warmup": True, "cache_state": "cold"},
+        )
         for item in converted["runs"]:
             self.assertEqual(
                 set(item["measurements"]),
@@ -115,25 +124,33 @@ class TestWarmupBenchmark(unittest.TestCase):
         self.assertIn("worker stderr detail", str(raised.exception))
         self.assertIs(raised.exception.__cause__, failure)
 
-
     def test_result_flag_emits_json_on_stdout(self):
         canned = {
             "schema_version": 1,
             "samples": 1,
             "records": [],
             "summaries": {
-                "false": {field: 0.5 for field in benchmark_warmup.TIMING_FIELDS} | {"rss_delta_bytes": None, "rss_samples": 0},
-                "true": {field: 0.25 for field in benchmark_warmup.TIMING_FIELDS} | {"rss_delta_bytes": 2048, "rss_samples": 1},
+                "false": {field: 0.5 for field in benchmark_warmup.TIMING_FIELDS}
+                | {"rss_delta_bytes": None, "rss_samples": 0},
+                "true": {field: 0.25 for field in benchmark_warmup.TIMING_FIELDS}
+                | {"rss_delta_bytes": 2048, "rss_samples": 1},
             },
         }
         argv = ["benchmark_warmup.py", "--samples", "1", "--result", "-"]
-        with patch.object(benchmark_warmup, "run_benchmark", return_value=canned), patch("sys.argv", argv), patch(
-            "sys.stdout", new_callable=io.StringIO
-        ) as stdout, patch("sys.stderr", new_callable=io.StringIO) as stderr:
+        with (
+            patch.object(benchmark_warmup, "run_benchmark", return_value=canned),
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             benchmark_warmup.main()
         result = wr.validate_result(json.loads(stdout.getvalue()))
-        self.assertEqual(result["runs"][0]["measurements"]["rss_delta_bytes"]["median"], None)
-        self.assertEqual(result["runs"][1]["measurements"]["rss_delta_bytes"]["median"], 2048)
+        self.assertEqual(
+            result["runs"][0]["measurements"]["rss_delta_bytes"]["median"], None
+        )
+        self.assertEqual(
+            result["runs"][1]["measurements"]["rss_delta_bytes"]["median"], 2048
+        )
         self.assertIn("warmup=false", stderr.getvalue())
 
 

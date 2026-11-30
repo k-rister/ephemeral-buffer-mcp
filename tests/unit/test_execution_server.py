@@ -53,7 +53,9 @@ class ToolRunner:
 
     def __call__(self, command, cwd, max_output_bytes, timeout_seconds):
         self.calls.append(command)
-        return self.results.get(command, (f"{command} output", 0, False, len(command), False))
+        return self.results.get(
+            command, (f"{command} output", 0, False, len(command), False)
+        )
 
 
 class TestExecutionTools(unittest.TestCase):
@@ -129,7 +131,9 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(result.structured_content["data"], payload)
         self.assertEqual(
             result.content[0].text,
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
         )
         self.assertLessEqual(
             mcp_transport._call_tool_result_bytes(
@@ -144,9 +148,12 @@ class TestExecutionTools(unittest.TestCase):
                     ],
                 )
             ),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
-        listed_tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+        listed_tools = {
+            tool.name: tool for tool in asyncio.run(server.mcp.list_tools())
+        }
         Draft202012Validator(listed_tools[tool_name].output_schema).validate(
             result.structured_content
         )
@@ -167,9 +174,16 @@ class TestExecutionTools(unittest.TestCase):
             server.engine.session_id,
         )
         self.assertTrue(started["phases"][0]["result"]["capture_available"])
-        self.assertEqual(json.loads(server.resume_execution("tool-execution"))["execution_status"], "completed")
-        self.assertEqual(json.loads(server.get_execution("tool-execution"))["partial"], False)
-        with_output = json.loads(server.get_execution("tool-execution", include_output=True))
+        self.assertEqual(
+            json.loads(server.resume_execution("tool-execution"))["execution_status"],
+            "completed",
+        )
+        self.assertEqual(
+            json.loads(server.get_execution("tool-execution"))["partial"], False
+        )
+        with_output = json.loads(
+            server.get_execution("tool-execution", include_output=True)
+        )
         self.assertEqual(with_output["phases"][0]["output"], "build output")
         output = json.loads(server.get_execution_output("tool-execution", "test"))
         self.assertEqual(output["phases"][0]["output"], "test output")
@@ -238,12 +252,19 @@ class TestExecutionTools(unittest.TestCase):
 
             responses = [
                 started,
-                await invoke("resume_execution", {"execution_id": "versioned-workflow"}),
-                await invoke("cancel_execution", {"execution_id": "versioned-workflow"}),
+                await invoke(
+                    "resume_execution", {"execution_id": "versioned-workflow"}
+                ),
+                await invoke(
+                    "cancel_execution", {"execution_id": "versioned-workflow"}
+                ),
                 await invoke("get_execution", {"execution_id": "versioned-workflow"}),
                 await invoke(
                     "get_execution_output",
-                    {"execution_id": "versioned-workflow", "phase_name": "versioned-phase"},
+                    {
+                        "execution_id": "versioned-workflow",
+                        "phase_name": "versioned-phase",
+                    },
                 ),
                 await invoke(
                     "get_execution_output",
@@ -258,7 +279,9 @@ class TestExecutionTools(unittest.TestCase):
                     "retire_executions",
                     {"execution_ids": ["versioned-workflow"], "dry_run": True},
                 ),
-                await invoke("get_execution", {"execution_id": "missing-contract-workflow"}),
+                await invoke(
+                    "get_execution", {"execution_id": "missing-contract-workflow"}
+                ),
             ]
             return responses
 
@@ -276,16 +299,30 @@ class TestExecutionTools(unittest.TestCase):
         with patch.object(mcp_transport, "_run_admitted_thread", new=run_inline):
             responses = asyncio.run(exercise())
         self.assertEqual(
-            [response.structured_content["payload_schema_version"] for response in responses],
-            [expected_versions[name] for name in (
-                "start_execution", "resume_execution", "cancel_execution",
-                "get_execution", "get_execution_output", "get_execution_output",
-                "list_executions", "get_execution_capacity", "retire_executions",
-                "get_execution",
-            )],
+            [
+                response.structured_content["payload_schema_version"]
+                for response in responses
+            ],
+            [
+                expected_versions[name]
+                for name in (
+                    "start_execution",
+                    "resume_execution",
+                    "cancel_execution",
+                    "get_execution",
+                    "get_execution_output",
+                    "get_execution_output",
+                    "list_executions",
+                    "get_execution_capacity",
+                    "retire_executions",
+                    "get_execution",
+                )
+            ],
         )
         self.assertEqual(responses[-1].structured_content["status"], "error")
-        self.assertEqual(responses[-1].structured_content["error"]["code"], "execution_not_found")
+        self.assertEqual(
+            responses[-1].structured_content["error"]["code"], "execution_not_found"
+        )
 
         record_path = self.manager.store._path("versioned-workflow")
         record = json.loads(record_path.read_text(encoding="utf-8"))
@@ -307,7 +344,9 @@ class TestExecutionTools(unittest.TestCase):
             "code": "PROCESS_STATE_UNVERIFIABLE",
             "remedy": "Inspect the execution record and host process state before requesting recovery again.",
         }
-        blocked_payload = self.public_execution_payload("fenced-execution", ["fenced-phase"])
+        blocked_payload = self.public_execution_payload(
+            "fenced-execution", ["fenced-phase"]
+        )
         blocked_payload["execution_status"] = "interrupted"
         blocked_payload["execution_in_progress"] = False
         blocked_payload["resume"]["blocked_reason"] = blocked_reason
@@ -351,7 +390,9 @@ class TestExecutionTools(unittest.TestCase):
                     )
                 )
 
-        listed_tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+        listed_tools = {
+            tool.name: tool for tool in asyncio.run(server.mcp.list_tools())
+        }
         for tool_name, result in (
             ("get_execution", get_result),
             ("cancel_execution", cancel_result),
@@ -365,10 +406,12 @@ class TestExecutionTools(unittest.TestCase):
                 execution_tools.PAYLOAD_CONTRACTS[tool_name].validate_python(
                     data, strict=True
                 )
-                Draft202012Validator(
-                    listed_tools[tool_name].output_schema
-                ).validate(result.structured_content)
-        self.assertFalse(cancel_result.structured_content["data"]["cancellation_requested"])
+                Draft202012Validator(listed_tools[tool_name].output_schema).validate(
+                    result.structured_content
+                )
+        self.assertFalse(
+            cancel_result.structured_content["data"]["cancellation_requested"]
+        )
 
     def test_service_context_allocates_execution_storage_on_first_use(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -414,11 +457,13 @@ class TestExecutionTools(unittest.TestCase):
         self.assertGreater(preview["projected_reclaimed_bytes"], 0)
 
         with tempfile.TemporaryDirectory() as archive_directory:
-            result = json.loads(server.retire_executions(
-                ["tool-retire"],
-                archive_path=os.path.join(archive_directory, "tool-record.tar"),
-                dry_run=False,
-            ))
+            result = json.loads(
+                server.retire_executions(
+                    ["tool-retire"],
+                    archive_path=os.path.join(archive_directory, "tool-record.tar"),
+                    dry_run=False,
+                )
+            )
         self.assertEqual(result["status"], "ok")
         self.assertEqual(json.loads(server.list_executions())["executions"], [])
 
@@ -463,21 +508,25 @@ class TestExecutionTools(unittest.TestCase):
         execution_tools.PAYLOAD_CONTRACTS["retire_executions"].validate_python(
             data, strict=True
         )
-        listed_tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
-        Draft202012Validator(
-            listed_tools["retire_executions"].output_schema
-        ).validate(result.structured_content)
+        listed_tools = {
+            tool.name: tool for tool in asyncio.run(server.mcp.list_tools())
+        }
+        Draft202012Validator(listed_tools["retire_executions"].output_schema).validate(
+            result.structured_content
+        )
         refused = {
             "status": "refused",
             "dry_run": False,
-            "items": [{
-                "execution_id": "active-execution",
-                "eligible": False,
-                "record_bytes": 1,
-                "summary_bytes": 1,
-                "projected_reclaimed_bytes": 0,
-                "reason": "execution is active",
-            }],
+            "items": [
+                {
+                    "execution_id": "active-execution",
+                    "eligible": False,
+                    "record_bytes": 1,
+                    "summary_bytes": 1,
+                    "projected_reclaimed_bytes": 0,
+                    "reason": "execution is active",
+                }
+            ],
             "projected_reclaimed_bytes": 0,
             "reason": "one or more selected executions are not eligible",
         }
@@ -526,8 +575,12 @@ class TestExecutionTools(unittest.TestCase):
             [self.phase("control", "control")],
             execution_id="control-output",
         )
-        response = server.get_execution_output("control-output", "control", max_bytes=8192)
-        self.assertFalse(response.startswith("Error managing execution: response exceeds"))
+        response = server.get_execution_output(
+            "control-output", "control", max_bytes=8192
+        )
+        self.assertFalse(
+            response.startswith("Error managing execution: response exceeds")
+        )
         self.assertEqual(len(json.loads(response)["phases"][0]["output"]), 8192)
 
     def test_mcp_control_character_output_fits_budget_and_remains_pageable(self):
@@ -660,7 +713,9 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(result.structured_content["data"], payload)
         self.assertEqual(
             result.content[0].text,
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
         )
 
     def test_mcp_compact_execution_output_fallback_matches_typed_contract(self):
@@ -808,7 +863,9 @@ class TestExecutionTools(unittest.TestCase):
                 phase_result = started["phases"][0]["result"]
                 original_capture_id = phase_result["capture_id"]
                 self.assertEqual(original_capture_id, "cap_1")
-                self.assertEqual(phase_result["capture_session_id"], original_engine.session_id)
+                self.assertEqual(
+                    phase_result["capture_session_id"], original_engine.session_id
+                )
                 self.assertTrue(phase_result["capture_available"])
 
                 unrelated_capture = fresh_engine.ingest("UNRELATED NEW SERVER OUTPUT")
@@ -820,8 +877,10 @@ class TestExecutionTools(unittest.TestCase):
                     max_output_bytes=fresh_engine.max_buffer_bytes,
                     command_runner=self.runner,
                 )
-                with patch.object(server, "execution_manager", fresh_manager), \
-                        patch.object(server, "engine", fresh_engine):
+                with (
+                    patch.object(server, "execution_manager", fresh_manager),
+                    patch.object(server, "engine", fresh_engine),
+                ):
                     result = json.loads(server.get_execution("durable-capture"))
                     durable_output = json.loads(
                         server.get_execution_output("durable-capture", "durable")
@@ -862,11 +921,13 @@ class TestExecutionTools(unittest.TestCase):
 
     def test_low_engine_buffer_does_not_break_server_import(self):
         environment = os.environ.copy()
-        environment.update({
-            "EPHEMERAL_DISABLE_SOCKET_SERVER": "1",
-            "EPHEMERAL_MAX_BUFFER_BYTES": "256",
-            "EPHEMERAL_TEST_EMBEDDINGS": "1",
-        })
+        environment.update(
+            {
+                "EPHEMERAL_DISABLE_SOCKET_SERVER": "1",
+                "EPHEMERAL_MAX_BUFFER_BYTES": "256",
+                "EPHEMERAL_TEST_EMBEDDINGS": "1",
+            }
+        )
         completed = subprocess.run(
             [sys.executable, "-c", "import ephemeral_buffer_mcp.server"],
             env=environment,
@@ -880,7 +941,10 @@ class TestExecutionTools(unittest.TestCase):
         payload = {"phases": [{"result": None}, {"result": {"exit_code": 0}}]}
         self.assertIs(execution_responses._execution_public_payload(payload), payload)
         self.assertNotIn("capture_available", payload["phases"][1]["result"])
-        self.assertEqual(execution_responses._json_dumps_with_limit({"ok": True}, None), '{"ok":true}')
+        self.assertEqual(
+            execution_responses._json_dumps_with_limit({"ok": True}, None),
+            '{"ok":true}',
+        )
 
     def test_execution_compaction_helpers_cover_optional_payload_shapes(self):
         self.assertEqual(execution_responses._compact_execution_list_payload({}), {})
@@ -907,12 +971,8 @@ class TestExecutionTools(unittest.TestCase):
         )
         self.assertEqual(compact_list["returned_count"], 2)
         self.assertEqual(compact_list["omitted_count"], 2)
-        self.assertEqual(
-            compact_list["executions"][0]["record_file_id"], "record-file"
-        )
-        self.assertEqual(
-            compact_list["executions"][1]["execution_id"], "execution-id"
-        )
+        self.assertEqual(compact_list["executions"][0]["record_file_id"], "record-file")
+        self.assertEqual(compact_list["executions"][1]["execution_id"], "execution-id")
         compact_list_after_prior_omissions = (
             execution_responses._compact_execution_list_payload(
                 {
@@ -930,9 +990,7 @@ class TestExecutionTools(unittest.TestCase):
         compact_list_with_invalid_omissions = (
             execution_responses._compact_execution_list_payload(
                 {
-                    "executions": [
-                        {"status": "ok", "execution_id": "retained-id"}
-                    ],
+                    "executions": [{"status": "ok", "execution_id": "retained-id"}],
                     "omitted_count": "invalid",
                 }
             )
@@ -946,7 +1004,9 @@ class TestExecutionTools(unittest.TestCase):
         compact_output = execution_responses._compact_execution_output_payload(
             {"phases": [None, {"name": "phase", "status": "completed"}]}
         )
-        self.assertEqual(compact_output["phases"], [{"name": "phase", "status": "completed"}])
+        self.assertEqual(
+            compact_output["phases"], [{"name": "phase", "status": "completed"}]
+        )
 
         self.assertEqual(
             execution_responses._compact_execution_retirement_payload(
@@ -987,7 +1047,10 @@ class TestExecutionTools(unittest.TestCase):
                 "status": "partial",
                 "dry_run": False,
                 "retired": [None, {"execution_id": "retired-id"}],
-                "removal_errors": [None, {"execution_id": "failed-id", "error": "OSError"}],
+                "removal_errors": [
+                    None,
+                    {"execution_id": "failed-id", "error": "OSError"},
+                ],
                 "projected_reclaimed_bytes": 128,
                 "archive_path": "/archives/retired.json",
                 "archive_bytes": 64,
@@ -995,7 +1058,9 @@ class TestExecutionTools(unittest.TestCase):
                 "archive_is_durable": True,
             }
         )
-        self.assertEqual(compact_retirement["retired"], [{"execution_id": "retired-id"}])
+        self.assertEqual(
+            compact_retirement["retired"], [{"execution_id": "retired-id"}]
+        )
         self.assertNotIn("items", compact_retirement)
         self.assertEqual(
             compact_retirement["removal_errors"],
@@ -1075,15 +1140,26 @@ class TestExecutionTools(unittest.TestCase):
         with patch.object(
             execution_responses, "get_active_execution_manager", return_value=manager
         ):
-            self.assertIs(execution_responses._execution_get_payload("execution-id", False), metadata)
+            self.assertIs(
+                execution_responses._execution_get_payload("execution-id", False),
+                metadata,
+            )
             self.assertEqual(
                 execution_responses._execution_get_payload("execution-id", True),
                 {"full_output": True},
             )
-        self.assertEqual(manager.calls, [("execution-id", False), ("execution-id", False), ("execution-id", True)])
+        self.assertEqual(
+            manager.calls,
+            [("execution-id", False), ("execution-id", False), ("execution-id", True)],
+        )
 
         large_metadata = {
-            "phases": [{"output_bytes": execution_responses.EXECUTION_OUTPUT_RESPONSE_MAX_BYTES + 1}]
+            "phases": [
+                {
+                    "output_bytes": execution_responses.EXECUTION_OUTPUT_RESPONSE_MAX_BYTES
+                    + 1
+                }
+            ]
         }
         manager = Manager(large_metadata, {"full_output": True})
         with patch.object(
@@ -1117,16 +1193,60 @@ class TestExecutionTools(unittest.TestCase):
 
         source_stat = os.stat(__file__)
         socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, source_stat.st_ino, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         )
         replacement_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, source_stat.st_ino + 1, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino + 1,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         )
         mode_changed_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o666, source_stat.st_ino, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+            (
+                stat.S_IFSOCK | 0o666,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         )
         regular_stat = os.stat_result(
-            (stat.S_IFREG | 0o600, source_stat.st_ino, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+            (
+                stat.S_IFREG | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         )
         with patch.object(socket_transport.os, "lstat", return_value=socket_stat):
             self.assertEqual(
@@ -1138,29 +1258,65 @@ class TestExecutionTools(unittest.TestCase):
         cases = (
             (Probe(ConnectionRefusedError()), [socket_stat, socket_stat], True, True),
             (Probe(ConnectionRefusedError()), [socket_stat, socket_stat], False, True),
-            (Probe(ConnectionRefusedError()), [socket_stat, FileNotFoundError()], None, False),
+            (
+                Probe(ConnectionRefusedError()),
+                [socket_stat, FileNotFoundError()],
+                None,
+                False,
+            ),
             (Probe(FileNotFoundError()), [socket_stat], None, False),
             (Probe(OSError("probe failed")), [socket_stat], None, False),
             (Probe(), [socket_stat], None, False),
             (Probe(ConnectionRefusedError()), [socket_stat, regular_stat], None, False),
-            (Probe(ConnectionRefusedError()), [socket_stat, replacement_stat], None, False),
-            (Probe(ConnectionRefusedError()), [socket_stat, mode_changed_stat], True, True),
+            (
+                Probe(ConnectionRefusedError()),
+                [socket_stat, replacement_stat],
+                None,
+                False,
+            ),
+            (
+                Probe(ConnectionRefusedError()),
+                [socket_stat, mode_changed_stat],
+                True,
+                True,
+            ),
         )
         for probe, lstat_results, cleanup_result, expect_cleanup in cases:
-            with self.subTest(probe=type(probe.error).__name__ if probe.error else "live"):
-                with patch.object(socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"), \
-                        patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                        patch.object(socket_transport.asyncio, "set_event_loop"), \
-                        patch.object(socket_transport.os.path, "lexists", return_value=True), \
-                        patch.object(socket_transport.os, "lstat", side_effect=lstat_results), \
-                        patch.object(socket_transport.socket, "socket", return_value=probe), \
-                        patch.object(socket_transport, "_unlink_socket_if_identity", return_value=cleanup_result) as cleanup, \
-                        patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with self.subTest(
+                probe=type(probe.error).__name__ if probe.error else "live"
+            ):
+                with (
+                    patch.object(
+                        socket_transport,
+                        "SOCKET_PATH",
+                        "/tmp/ephemeral-buffer-test.sock",
+                    ),
+                    patch.object(
+                        socket_transport.asyncio,
+                        "new_event_loop",
+                        return_value=FailingLoop(),
+                    ),
+                    patch.object(socket_transport.asyncio, "set_event_loop"),
+                    patch.object(
+                        socket_transport.os.path, "lexists", return_value=True
+                    ),
+                    patch.object(
+                        socket_transport.os, "lstat", side_effect=lstat_results
+                    ),
+                    patch.object(socket_transport.socket, "socket", return_value=probe),
+                    patch.object(
+                        socket_transport,
+                        "_unlink_socket_if_identity",
+                        return_value=cleanup_result,
+                    ) as cleanup,
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
                     socket_transport.run_socket_server()
                 self.assertEqual(socket_transport._socket_lifecycle()[0], "failed")
                 if expect_cleanup:
                     cleanup.assert_called_once_with(
-                        "/tmp/ephemeral-buffer-test.sock", (source_stat.st_dev, source_stat.st_ino)
+                        "/tmp/ephemeral-buffer-test.sock",
+                        (source_stat.st_dev, source_stat.st_ino),
                     )
                 else:
                     cleanup.assert_not_called()
@@ -1182,24 +1338,34 @@ class TestExecutionTools(unittest.TestCase):
                     stream.write("replacement")
                 return expected
 
-            with patch.object(socket_transport, "_socket_identity", side_effect=inspect_claimed_inode):
-                self.assertTrue(socket_transport._unlink_socket_if_identity(path, expected))
+            with patch.object(
+                socket_transport, "_socket_identity", side_effect=inspect_claimed_inode
+            ):
+                self.assertTrue(
+                    socket_transport._unlink_socket_if_identity(path, expected)
+                )
             with open(path, encoding="ascii") as stream:
                 self.assertEqual(stream.read(), "replacement")
 
     def test_socket_cleanup_rejects_replacement_before_claim(self):
         path = "/tmp/buffer.sock"
-        with patch.object(socket_transport.os, "rename") as rename, \
-                patch.object(socket_transport, "_socket_identity", return_value=(9, 9)):
+        with (
+            patch.object(socket_transport.os, "rename") as rename,
+            patch.object(socket_transport, "_socket_identity", return_value=(9, 9)),
+        ):
             self.assertFalse(socket_transport._unlink_socket_if_identity(path, (1, 2)))
         rename.assert_not_called()
 
     def test_socket_cleanup_leaves_unexpected_inode_quarantined(self):
         path = "/tmp/buffer.sock"
-        with patch.object(socket_transport.os, "rename") as rename, \
-                patch.object(socket_transport, "_socket_identity", side_effect=[(1, 2), (9, 9)]), \
-                patch.object(socket_transport.os, "getpid", return_value=10), \
-                patch.object(server.threading, "get_ident", return_value=11):
+        with (
+            patch.object(socket_transport.os, "rename") as rename,
+            patch.object(
+                socket_transport, "_socket_identity", side_effect=[(1, 2), (9, 9)]
+            ),
+            patch.object(socket_transport.os, "getpid", return_value=10),
+            patch.object(server.threading, "get_ident", return_value=11),
+        ):
             self.assertFalse(socket_transport._unlink_socket_if_identity(path, (1, 2)))
         quarantine = rename.call_args_list[0].args[1]
         self.assertEqual(rename.call_args_list[0].args, (path, quarantine))
@@ -1207,11 +1373,17 @@ class TestExecutionTools(unittest.TestCase):
 
     def test_socket_cleanup_leaves_claimed_inode_quarantined_when_unlink_fails(self):
         path = "/tmp/buffer.sock"
-        with patch.object(socket_transport.os, "rename") as rename, \
-                patch.object(socket_transport, "_socket_identity", side_effect=[(1, 2), (1, 2)]), \
-                patch.object(socket_transport.os, "unlink", side_effect=RuntimeError("unlink failed")), \
-                patch.object(socket_transport.os, "getpid", return_value=10), \
-                patch.object(server.threading, "get_ident", return_value=11):
+        with (
+            patch.object(socket_transport.os, "rename") as rename,
+            patch.object(
+                socket_transport, "_socket_identity", side_effect=[(1, 2), (1, 2)]
+            ),
+            patch.object(
+                socket_transport.os, "unlink", side_effect=RuntimeError("unlink failed")
+            ),
+            patch.object(socket_transport.os, "getpid", return_value=10),
+            patch.object(server.threading, "get_ident", return_value=11),
+        ):
             with self.assertRaisesRegex(RuntimeError, "unlink failed"):
                 socket_transport._unlink_socket_if_identity(path, (1, 2))
         quarantine = rename.call_args_list[0].args[1]
@@ -1231,18 +1403,28 @@ class TestExecutionTools(unittest.TestCase):
                     stream.write("replacement")
                 return (9, 9)
 
-            with patch.object(socket_transport, "_socket_identity", side_effect=inspect_claimed_inode):
-                self.assertFalse(socket_transport._unlink_socket_if_identity(path, (1, 2)))
+            with patch.object(
+                socket_transport, "_socket_identity", side_effect=inspect_claimed_inode
+            ):
+                self.assertFalse(
+                    socket_transport._unlink_socket_if_identity(path, (1, 2))
+                )
             with open(path, encoding="ascii") as stream:
                 self.assertEqual(stream.read(), "replacement")
 
     def test_socket_cleanup_tolerates_claimed_inode_already_removed(self):
         path = "/tmp/buffer.sock"
-        with patch.object(socket_transport.os, "rename") as rename, \
-                patch.object(socket_transport, "_socket_identity", side_effect=[(1, 2), (1, 2)]), \
-                patch.object(socket_transport.os, "unlink", side_effect=FileNotFoundError()), \
-                patch.object(socket_transport.os, "getpid", return_value=10), \
-                patch.object(server.threading, "get_ident", return_value=11):
+        with (
+            patch.object(socket_transport.os, "rename") as rename,
+            patch.object(
+                socket_transport, "_socket_identity", side_effect=[(1, 2), (1, 2)]
+            ),
+            patch.object(
+                socket_transport.os, "unlink", side_effect=FileNotFoundError()
+            ),
+            patch.object(socket_transport.os, "getpid", return_value=10),
+            patch.object(server.threading, "get_ident", return_value=11),
+        ):
             self.assertTrue(socket_transport._unlink_socket_if_identity(path, (1, 2)))
         self.assertEqual(len(rename.call_args_list), 1)
 
@@ -1264,13 +1446,20 @@ class TestExecutionTools(unittest.TestCase):
             "execution_not_found",
         )
         self.assertEqual(
-            json.loads(execution_responses._execution_json(lambda: "x" * 20, max_response_bytes=10))[
-                "error"]["code"],
+            json.loads(
+                execution_responses._execution_json(
+                    lambda: "x" * 20, max_response_bytes=10
+                )
+            )["error"]["code"],
             "response_too_large",
         )
-        with patch.object(server.execution_manager, "public", return_value={"payload": "x" * 70_000}):
+        with patch.object(
+            server.execution_manager, "public", return_value={"payload": "x" * 70_000}
+        ):
             self.assertEqual(
-                json.loads(server.get_execution("large", include_output=True))["error"]["code"],
+                json.loads(server.get_execution("large", include_output=True))["error"][
+                    "code"
+                ],
                 "response_too_large",
             )
         with patch.object(
@@ -1300,7 +1489,9 @@ class TestExecutionTools(unittest.TestCase):
         )
         for error, expected_code in cases:
             with self.subTest(error=type(error).__name__, code=expected_code):
-                response = json.loads(execution_responses._execution_json(operation_for(error)))
+                response = json.loads(
+                    execution_responses._execution_json(operation_for(error))
+                )
                 self.assertEqual(response["status"], "error")
                 self.assertEqual(response["error"]["code"], expected_code)
                 self.assertEqual(response["error"]["message"], str(error))
@@ -1310,7 +1501,9 @@ class TestExecutionTools(unittest.TestCase):
             reason_code="UNSUPPORTED_SCHEMA_VERSION",
             schema_version=999,
         )
-        response = json.loads(execution_responses._execution_json(operation_for(unsupported)))
+        response = json.loads(
+            execution_responses._execution_json(operation_for(unsupported))
+        )
         self.assertEqual(response["error"]["code"], "unsupported_schema_version")
         self.assertEqual(
             response["error"]["details"],
@@ -1320,14 +1513,18 @@ class TestExecutionTools(unittest.TestCase):
         malformed = ExecutionRecordError(
             "malformed", reason_code="MALFORMED_RECORD", schema_version="v" * 80
         )
-        response = json.loads(execution_responses._execution_json(operation_for(malformed)))
+        response = json.loads(
+            execution_responses._execution_json(operation_for(malformed))
+        )
         self.assertEqual(response["error"]["code"], "malformed_record")
         self.assertEqual(response["error"]["details"]["schema_version"], "v" * 64)
 
         non_finite = ExecutionRecordError(
             "malformed", reason_code="MALFORMED_RECORD", schema_version=float("nan")
         )
-        response = json.loads(execution_responses._execution_json(operation_for(non_finite)))
+        response = json.loads(
+            execution_responses._execution_json(operation_for(non_finite))
+        )
         self.assertNotIn("schema_version", response["error"]["details"])
 
     def test_record_diagnostics_include_stable_error_codes(self):
@@ -1359,9 +1556,7 @@ class TestExecutionTools(unittest.TestCase):
             ],
         }
         response = json.loads(execution_responses._execution_json(lambda: listed))
-        self.assertEqual(
-            response["executions"][0]["error"]["code"], "malformed_record"
-        )
+        self.assertEqual(response["executions"][0]["error"]["code"], "malformed_record")
         self.assertEqual(
             response["executions"][0]["error"]["details"],
             {"reason_code": "MALFORMED_RECORD"},
@@ -1401,7 +1596,9 @@ class TestExecutionTools(unittest.TestCase):
                 self.assertIn(f"`{code}`", documentation)
 
     def test_get_execution_returns_read_only_diagnostics_for_unsupported_schema(self):
-        self.manager.create([self.phase("future", "future")], execution_id="future-schema")
+        self.manager.create(
+            [self.phase("future", "future")], execution_id="future-schema"
+        )
         path = self.manager.store._path("future-schema")
         record = json.loads(path.read_text(encoding="utf-8"))
         record["schema_version"] = 999
@@ -1458,7 +1655,9 @@ class TestExecutionTools(unittest.TestCase):
         with patch.object(
             server.execution_manager, "public", return_value=metadata
         ) as public:
-            response = json.loads(server.get_execution("large-output", include_output=True))
+            response = json.loads(
+                server.get_execution("large-output", include_output=True)
+            )
         self.assertTrue(response["response_truncated"])
         self.assertNotIn("output", response["phases"][0])
         public.assert_called_once_with("large-output", include_output=False)
@@ -1507,7 +1706,9 @@ class TestExecutionTools(unittest.TestCase):
         self.assertNotIn("output", payload["phases"][0])
         self.assertEqual(
             result.content[0].text,
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
         )
         envelope = server.ToolResponseEnvelope(
             status="ok",
@@ -1517,9 +1718,12 @@ class TestExecutionTools(unittest.TestCase):
         )
         self.assertLessEqual(
             mcp_transport._call_tool_result_bytes(envelope),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
-        listed_tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+        listed_tools = {
+            tool.name: tool for tool in asyncio.run(server.mcp.list_tools())
+        }
         Draft202012Validator(listed_tools["get_execution"].output_schema).validate(
             result.structured_content
         )
@@ -1559,7 +1763,8 @@ class TestExecutionTools(unittest.TestCase):
         )
         self.assertLessEqual(
             mcp_transport._call_tool_result_bytes(compact_error),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
 
         oversized_success = {
@@ -1593,7 +1798,8 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(fallback.data, parsed_fallback)
         self.assertLessEqual(
             mcp_transport._call_tool_result_bytes(fallback),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
 
     def test_mcp_execution_fitter_compacts_large_start_and_list_payloads(self):
@@ -1667,16 +1873,18 @@ class TestExecutionTools(unittest.TestCase):
             "execution_status": "completed",
             "partial": False,
             "max_bytes": 40_000,
-            "phases": [{
-                "name": "phase",
-                "status": "completed",
-                "output": "x" * 40_000,
-                "output_byte_size": 40_000,
-                "offset": 0,
-                "next_offset": 40_000,
-                "truncated": False,
-                "result": {},
-            }],
+            "phases": [
+                {
+                    "name": "phase",
+                    "status": "completed",
+                    "output": "x" * 40_000,
+                    "output_byte_size": 40_000,
+                    "offset": 0,
+                    "next_offset": 40_000,
+                    "truncated": False,
+                    "result": {},
+                }
+            ],
         }
         listed_public = dict(public, execution_id="listed-execution")
         listed = {
@@ -1723,16 +1931,20 @@ class TestExecutionTools(unittest.TestCase):
             "status": "partial",
             "dry_run": False,
             "projected_reclaimed_bytes": 2,
-            "retired": [{
-                "execution_id": "retired-execution",
-                "eligible": True,
-                "record_bytes": 1,
-                "summary_bytes": 1,
-                "projected_reclaimed_bytes": 2,
-                "label": "x" * 40_000,
-            }],
+            "retired": [
+                {
+                    "execution_id": "retired-execution",
+                    "eligible": True,
+                    "record_bytes": 1,
+                    "summary_bytes": 1,
+                    "projected_reclaimed_bytes": 2,
+                    "label": "x" * 40_000,
+                }
+            ],
             "retired_count": 1,
-            "removal_errors": [{"execution_id": "failed-retirement", "error": "OSError"}],
+            "removal_errors": [
+                {"execution_id": "failed-retirement", "error": "OSError"}
+            ],
             "archive_path": "/tmp/" + "x" * 40_000,
             "archive_bytes": 1,
             "archive_is_durable": True,
@@ -1808,13 +2020,15 @@ class TestExecutionTools(unittest.TestCase):
                 {
                     "status": "ok",
                     "dry_run": True,
-                    "items": [{
-                        "execution_id": "retire-a",
-                        "eligible": True,
-                        "record_bytes": 1,
-                        "summary_bytes": 1,
-                        "projected_reclaimed_bytes": 2,
-                    }],
+                    "items": [
+                        {
+                            "execution_id": "retire-a",
+                            "eligible": True,
+                            "record_bytes": 1,
+                            "summary_bytes": 1,
+                            "projected_reclaimed_bytes": 2,
+                        }
+                    ],
                     "projected_reclaimed_bytes": 2,
                 },
                 "execution_ids",
@@ -1836,8 +2050,11 @@ class TestExecutionTools(unittest.TestCase):
                 with patch.object(
                     execution_responses,
                     "call_tool_result_bytes",
-                    side_effect=[server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
-                                 server.MCP_TOOL_RESPONSE_MAX_BYTES * 2, 0],
+                    side_effect=[
+                        server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
+                        server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
+                        0,
+                    ],
                 ):
                     compact_error = execution_responses.fit_execution_mcp_response(
                         tool_name, response
@@ -1865,7 +2082,9 @@ class TestExecutionTools(unittest.TestCase):
             }
             for index in range(20)
         ]
-        with patch.object(server.execution_manager, "list_public", return_value=entries):
+        with patch.object(
+            server.execution_manager, "list_public", return_value=entries
+        ):
             response = json.loads(server.list_executions())
         self.assertTrue(response["response_truncated"])
         self.assertEqual(response["omitted_count"], 0)
@@ -1910,15 +2129,21 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(result.structured_content["data"], payload)
         self.assertEqual(
             result.content[0].text,
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
         )
         self.assertTrue(payload["response_truncated"])
         self.assertEqual(
             payload["returned_count"] + payload["omitted_count"], len(entries)
         )
-        self.assertGreaterEqual(payload["omitted_count"], legacy_payload["omitted_count"])
+        self.assertGreaterEqual(
+            payload["omitted_count"], legacy_payload["omitted_count"]
+        )
 
-    def test_oversized_mcp_execution_list_accepts_compact_success_and_diagnostic_items(self):
+    def test_oversized_mcp_execution_list_accepts_compact_success_and_diagnostic_items(
+        self,
+    ):
         resume = {
             "available": False,
             "retry_required": False,
@@ -1928,10 +2153,7 @@ class TestExecutionTools(unittest.TestCase):
             "policy": "safe",
             "blocked_reason": None,
         }
-        phases = [
-            {"name": "é" * 256, "status": "completed"}
-            for _ in range(64)
-        ]
+        phases = [{"name": "é" * 256, "status": "completed"} for _ in range(64)]
         entries = [
             {
                 "status": "ok",
@@ -2005,7 +2227,9 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(result.structured_content["data"], payload)
         self.assertEqual(
             result.content[0].text,
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
         )
         self.assertTrue(payload["response_truncated"])
         self.assertEqual(payload["returned_count"], len(entries))
@@ -2064,9 +2288,9 @@ class TestExecutionTools(unittest.TestCase):
         listed_tools = {
             tool.name: tool for tool in asyncio.run(server.mcp.list_tools())
         }
-        Draft202012Validator(
-            listed_tools["list_executions"].output_schema
-        ).validate(result.structured_content)
+        Draft202012Validator(listed_tools["list_executions"].output_schema).validate(
+            result.structured_content
+        )
 
     def test_list_compaction_skips_invalid_entries_and_bounds_large_summaries(self):
         entries = [
@@ -2078,27 +2302,32 @@ class TestExecutionTools(unittest.TestCase):
                 "partial": False,
             },
         ]
-        with patch.object(server.execution_manager, "list_public", return_value=entries):
+        with patch.object(
+            server.execution_manager, "list_public", return_value=entries
+        ):
             response = json.loads(server.list_executions())
         self.assertTrue(response["response_truncated"])
         self.assertEqual(response["returned_count"], 0)
         self.assertEqual(response["omitted_count"], 2)
 
     def test_execution_tools_are_registered_with_async_mcp_adapters(self):
-        names = {
-            tool.name: tool
-            for tool in asyncio.run(server.mcp.list_tools())
-        }
+        names = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
         for name in (
-            "start_execution", "resume_execution", "get_execution",
-            "get_execution_output", "list_executions", "get_execution_capacity",
+            "start_execution",
+            "resume_execution",
+            "get_execution",
+            "get_execution_output",
+            "list_executions",
+            "get_execution_capacity",
             "retire_executions",
         ):
             self.assertIn(name, names)
         start_schema = names["start_execution"].input_schema
         phase_schema = start_schema["properties"]["phases"]["items"]
         if "$ref" in phase_schema:
-            phase_schema = start_schema["$defs"][phase_schema["$ref"].rsplit("/", 1)[-1]]
+            phase_schema = start_schema["$defs"][
+                phase_schema["$ref"].rsplit("/", 1)[-1]
+            ]
         self.assertEqual(
             set(phase_schema["required"]),
             {"name", "command"},
@@ -2110,14 +2339,18 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(start_schema["properties"]["phases"]["minItems"], 1)
         self.assertEqual(start_schema["properties"]["phases"]["maxItems"], 64)
         self.assertEqual(
-            start_schema["properties"]["timeout_seconds"]["anyOf"][0]["exclusiveMinimum"],
+            start_schema["properties"]["timeout_seconds"]["anyOf"][0][
+                "exclusiveMinimum"
+            ],
             0,
         )
         self.assertEqual(
             start_schema["properties"]["max_output_bytes"]["anyOf"][0]["minimum"],
             512,
         )
-        self.assertNotIn("maximum", start_schema["properties"]["max_output_bytes"]["anyOf"][0])
+        self.assertNotIn(
+            "maximum", start_schema["properties"]["max_output_bytes"]["anyOf"][0]
+        )
         list_schema = names["list_executions"].input_schema
         self.assertEqual(list_schema["properties"]["limit"]["minimum"], 1)
         self.assertEqual(list_schema["properties"]["limit"]["maximum"], 100)
@@ -2131,12 +2364,16 @@ class TestExecutionTools(unittest.TestCase):
             "UTF-8 byte offset", output_schema["properties"]["offset"]["description"]
         )
         self.assertEqual(start_schema["properties"]["label"]["maxUtf8Bytes"], 1024)
-        self.assertEqual(start_schema["properties"]["cwd"]["anyOf"][0]["maxUtf8Bytes"], 4096)
+        self.assertEqual(
+            start_schema["properties"]["cwd"]["anyOf"][0]["maxUtf8Bytes"], 4096
+        )
         for name in ("resume_execution", "get_execution", "get_execution_output"):
             execution_id_schema = names[name].input_schema["properties"]["execution_id"]
             self.assertEqual(execution_id_schema["minLength"], 1)
             self.assertEqual(execution_id_schema["maxUtf8Bytes"], 256)
-        self.assertEqual(output_schema["properties"]["phase_name"]["anyOf"][0]["minLength"], 1)
+        self.assertEqual(
+            output_schema["properties"]["phase_name"]["anyOf"][0]["minLength"], 1
+        )
         self.assertEqual(
             output_schema["properties"]["phase_name"]["anyOf"][0]["maxUtf8Bytes"],
             256,
@@ -2200,16 +2437,21 @@ class TestExecutionTools(unittest.TestCase):
             offload = AsyncMock(
                 side_effect=lambda function, *args, **kwargs: function(*args, **kwargs)
             )
-            with patch.object(server, "to_thread", offload), patch.object(
-                self.manager, "_run", new=observe_background_run
+            with (
+                patch.object(server, "to_thread", offload),
+                patch.object(self.manager, "_run", new=observe_background_run),
             ):
-                started = json.loads(mcp_result_text(await server.mcp.call_tool(
-                    "start_execution",
-                    {
-                        "phases": [self.phase("adapter", "adapter")],
-                        "execution_id": "adapter-execution",
-                    },
-                )))
+                started = json.loads(
+                    mcp_result_text(
+                        await server.mcp.call_tool(
+                            "start_execution",
+                            {
+                                "phases": [self.phase("adapter", "adapter")],
+                                "execution_id": "adapter-execution",
+                            },
+                        )
+                    )
+                )
                 self.assertTrue(
                     await asyncio.to_thread(worker_started.wait, 30),
                     "background execution did not start before the deadline",
@@ -2219,10 +2461,12 @@ class TestExecutionTools(unittest.TestCase):
                     "background execution did not finish before the deadline",
                 )
                 result = json.loads(
-                    mcp_result_text(await server.mcp.call_tool(
-                        "get_execution",
-                        {"execution_id": "adapter-execution"},
-                    ))
+                    mcp_result_text(
+                        await server.mcp.call_tool(
+                            "get_execution",
+                            {"execution_id": "adapter-execution"},
+                        )
+                    )
                 )
                 if result.get("background_error"):
                     self.fail(result["background_error"])

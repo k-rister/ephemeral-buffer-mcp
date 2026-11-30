@@ -33,12 +33,16 @@ class _JsonFormatter(logging.Formatter):
     @classmethod
     def _safe_exception(cls, record: logging.LogRecord) -> dict[str, Any]:
         exc_type, _exc_value, exc_tb = record.exc_info
-        class_name = cls._safe_identifier(getattr(exc_type, "__name__", ""), "Exception")
+        class_name = cls._safe_identifier(
+            getattr(exc_type, "__name__", ""), "Exception"
+        )
         frames = []
         for frame in traceback.extract_tb(exc_tb)[-_MAX_SAFE_FRAMES:]:
             frames.append(
                 {
-                    "file": cls._safe_identifier(os.path.basename(frame.filename), "<unknown>"),
+                    "file": cls._safe_identifier(
+                        os.path.basename(frame.filename), "<unknown>"
+                    ),
                     "function": cls._safe_identifier(frame.name, "<unknown>"),
                     "line": frame.lineno,
                 }
@@ -57,7 +61,9 @@ class _JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(record.created)),
+            "timestamp": time.strftime(
+                "%Y-%m-%dT%H:%M:%S", time.gmtime(record.created)
+            ),
             "level": record.levelname,
             "logger": record.name,
             # Exception messages and interpolation arguments can contain
@@ -99,11 +105,21 @@ class _PrivateFileHandler(logging.FileHandler):
         try:
             file_stat = os.fstat(descriptor)
             if not stat.S_ISREG(file_stat.st_mode):
-                raise OSError(errno.EINVAL, "log path is not a regular file", self.baseFilename)
+                raise OSError(
+                    errno.EINVAL, "log path is not a regular file", self.baseFilename
+                )
             if file_stat.st_uid != os.geteuid():
-                raise OSError(errno.EPERM, "log file is not owned by the current user", self.baseFilename)
+                raise OSError(
+                    errno.EPERM,
+                    "log file is not owned by the current user",
+                    self.baseFilename,
+                )
             if file_stat.st_nlink != 1:
-                raise OSError(errno.EMLINK, "log file has unexpected hard links", self.baseFilename)
+                raise OSError(
+                    errno.EMLINK,
+                    "log file has unexpected hard links",
+                    self.baseFilename,
+                )
             os.fchmod(descriptor, 0o600)
             stream = os.fdopen(
                 descriptor,
@@ -133,9 +149,13 @@ def get_logger(component: str) -> logging.Logger:
             except OSError:
                 file_handler = None
             if file_handler is not None:
-                diagnostics_mode = os.environ.get("EPHEMERAL_LOG_DIAGNOSTICS", "").strip().lower()
+                diagnostics_mode = (
+                    os.environ.get("EPHEMERAL_LOG_DIAGNOSTICS", "").strip().lower()
+                )
                 file_handler.setFormatter(
-                    _JsonFormatter(include_protected_traceback=diagnostics_mode == "traceback")
+                    _JsonFormatter(
+                        include_protected_traceback=diagnostics_mode == "traceback"
+                    )
                 )
                 logger.addHandler(file_handler)
         logger.propagate = False

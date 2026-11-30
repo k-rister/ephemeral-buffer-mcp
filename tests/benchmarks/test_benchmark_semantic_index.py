@@ -48,34 +48,51 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
         self.assertGreater(result["semantic_wait_seconds"], 0)
         self.assertEqual(result["mode"], "hybrid")
         self.assertEqual(result["engine_options"]["semantic_prefetch"], False)
-        self.assertEqual(set(result["semantic_chunking"]), {"lines", "bytes", "overlap"})
+        self.assertEqual(
+            set(result["semantic_chunking"]), {"lines", "bytes", "overlap"}
+        )
         self.assertEqual([m["line_count"] for m in result["measurements"]], [8, 32])
         for measurement in result["measurements"]:
             self.assertEqual(measurement["samples"], 2)
             self.assertGreater(measurement["chunk_count"], 0)
-            self.assertLessEqual(measurement["semantic_chunk_count"], measurement["chunk_count"])
+            self.assertLessEqual(
+                measurement["semantic_chunk_count"], measurement["chunk_count"]
+            )
             self.assertGreater(measurement["semantic_chunks_per_second_median"], 0)
             for phase in benchmark_semantic_index.PHASES:
                 self.assertGreaterEqual(measurement[f"{phase}_median"], 0)
-                self.assertGreaterEqual(measurement[f"{phase}_p95"], measurement[f"{phase}_median"])
+                self.assertGreaterEqual(
+                    measurement[f"{phase}_p95"], measurement[f"{phase}_median"]
+                )
             self.assertEqual(len(measurement["needle_ranks"]), 2)
-            self.assertEqual(set(measurement["needle_ranks"][0]), {needle["id"] for needle in NEEDLES})
+            self.assertEqual(
+                set(measurement["needle_ranks"][0]),
+                {needle["id"] for needle in NEEDLES},
+            )
             self.assertTrue(0 <= measurement["needle_hit_at_1"] <= 1)
             self.assertTrue(0 <= measurement["needle_mrr"] <= 1)
             # Deterministic embeddings finish inside the budget, so the first search is complete.
-            self.assertEqual(measurement["first_search_semantic_coverage"], ["complete", "complete"])
+            self.assertEqual(
+                measurement["first_search_semantic_coverage"], ["complete", "complete"]
+            )
             self.assertEqual(measurement["first_search_pending_rate"], 0.0)
             self.assertEqual(len(measurement["first_search_needle_ranks"]), 2)
             self.assertTrue(0 <= measurement["first_search_needle_mrr"] <= 1)
-            self.assertIn("first_search_pending_rate=0.00", format_measurement(measurement))
+            self.assertIn(
+                "first_search_pending_rate=0.00", format_measurement(measurement)
+            )
             self.assertIn("needle_mrr", format_measurement(measurement))
 
     def test_first_search_reports_pending_coverage_under_a_zero_budget(self):
-        result = run_benchmark((32,), samples=2, engine_options={"semantic_wait_seconds": 0})
+        result = run_benchmark(
+            (32,), samples=2, engine_options={"semantic_wait_seconds": 0}
+        )
         self.assertEqual(result["semantic_wait_seconds"], 0)
         self.assertEqual(result["engine_options"]["semantic_wait_seconds"], 0)
         measurement = result["measurements"][0]
-        self.assertEqual(measurement["first_search_semantic_coverage"], ["pending", "pending"])
+        self.assertEqual(
+            measurement["first_search_semantic_coverage"], ["pending", "pending"]
+        )
         self.assertEqual(measurement["first_search_pending_rate"], 1.0)
         # The index is still timed to completion and subsequent searches use it.
         self.assertGreater(measurement["semantic_index_seconds_median"], 0)
@@ -157,19 +174,33 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
 
     def test_engine_options_are_forwarded_and_reported(self):
         result = run_benchmark(
-            (4,), samples=1,
-            engine_options={"embedding_threads": 2, "semantic_chunk_lines": 2, "semantic_chunk_overlap": 1},
+            (4,),
+            samples=1,
+            engine_options={
+                "embedding_threads": 2,
+                "semantic_chunk_lines": 2,
+                "semantic_chunk_overlap": 1,
+            },
         )
         self.assertEqual(result["embedding_threads"], 2)
-        self.assertEqual(result["semantic_chunking"], {"lines": 2, "bytes": 1024, "overlap": 1})
+        self.assertEqual(
+            result["semantic_chunking"], {"lines": 2, "bytes": 1024, "overlap": 1}
+        )
         self.assertEqual(result["engine_options"]["embedding_threads"], 2)
         self.assertNotIn("max_captures", result["engine_options"])
 
     def test_main_forwards_cli_flags(self):
         captured = {}
 
-        def fake_run_benchmark(line_counts, samples, mode="hybrid", engine_options=None):
-            captured.update(line_counts=line_counts, samples=samples, mode=mode, engine_options=engine_options)
+        def fake_run_benchmark(
+            line_counts, samples, mode="hybrid", engine_options=None
+        ):
+            captured.update(
+                line_counts=line_counts,
+                samples=samples,
+                mode=mode,
+                engine_options=engine_options,
+            )
             return {
                 "embedding_model": "m",
                 "embedding_threads": 3,
@@ -182,21 +213,45 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
             }
 
         argv = [
-            "benchmark_semantic_index.py", "--line-counts", "4", "--samples", "1", "--mode", "semantic",
-            "--embedding-model", "m", "--embedding-threads", "3",
-            "--semantic-chunk-lines", "6", "--semantic-chunk-bytes", "512", "--semantic-chunk-overlap", "1",
-            "--semantic-wait-seconds", "1.5",
+            "benchmark_semantic_index.py",
+            "--line-counts",
+            "4",
+            "--samples",
+            "1",
+            "--mode",
+            "semantic",
+            "--embedding-model",
+            "m",
+            "--embedding-threads",
+            "3",
+            "--semantic-chunk-lines",
+            "6",
+            "--semantic-chunk-bytes",
+            "512",
+            "--semantic-chunk-overlap",
+            "1",
+            "--semantic-wait-seconds",
+            "1.5",
         ]
-        with patch.object(benchmark_semantic_index, "run_benchmark", fake_run_benchmark), \
-                patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+        with (
+            patch.object(benchmark_semantic_index, "run_benchmark", fake_run_benchmark),
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
             benchmark_semantic_index.main()
         self.assertEqual(captured["line_counts"], (4,))
         self.assertEqual(captured["mode"], "semantic")
-        self.assertEqual(captured["engine_options"], {
-            "embedding_model_name": "m", "embedding_threads": 3,
-            "semantic_chunk_lines": 6, "semantic_chunk_bytes": 512, "semantic_chunk_overlap": 1,
-            "semantic_wait_seconds": 1.5,
-        })
+        self.assertEqual(
+            captured["engine_options"],
+            {
+                "embedding_model_name": "m",
+                "embedding_threads": 3,
+                "semantic_chunk_lines": 6,
+                "semantic_chunk_bytes": 512,
+                "semantic_chunk_overlap": 1,
+                "semantic_wait_seconds": 1.5,
+            },
+        )
         self.assertIn("threads=3", stdout.getvalue())
         self.assertIn("semantic_wait=1.5s", stdout.getvalue())
         self.assertIn("lines:6/bytes:512/overlap:1", stdout.getvalue())
@@ -216,20 +271,28 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
             output_path = Path(directory) / "semantic-index.json"
             argv = [
                 "benchmark_semantic_index.py",
-                "--line-counts", "4",
-                "--samples", "1",
-                "--semantic-wait-seconds", "inf",
-                "--output", str(output_path),
+                "--line-counts",
+                "4",
+                "--samples",
+                "1",
+                "--semantic-wait-seconds",
+                "inf",
+                "--output",
+                str(output_path),
             ]
-            with patch.object(
-                benchmark_semantic_index, "run_benchmark", return_value=canned
-            ) as run_benchmark, patch("sys.argv", argv), patch(
-                "sys.stdout", new_callable=io.StringIO
+            with (
+                patch.object(
+                    benchmark_semantic_index, "run_benchmark", return_value=canned
+                ) as run_benchmark,
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO),
             ):
                 benchmark_semantic_index.main()
 
             self.assertEqual(
-                run_benchmark.call_args.kwargs["engine_options"]["semantic_wait_seconds"],
+                run_benchmark.call_args.kwargs["engine_options"][
+                    "semantic_wait_seconds"
+                ],
                 float("inf"),
             )
 
@@ -260,33 +323,57 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark_semantic_index._nearest_rank([1.0], percentile=0)
 
-
     def test_workload_result_reports_model_load_and_sized_runs(self):
-        record = run_benchmark((8,), samples=1, engine_options={"semantic_wait_seconds": float("inf")})
+        record = run_benchmark(
+            (8,), samples=1, engine_options={"semantic_wait_seconds": float("inf")}
+        )
         result = benchmark_semantic_index.workload_result(record)
         self.assertEqual(result["workload"]["name"], "semantic-index")
-        self.assertEqual(result["workload"]["fixture_version"], benchmark_semantic_index.FIXTURE_VERSION)
+        self.assertEqual(
+            result["workload"]["fixture_version"],
+            benchmark_semantic_index.FIXTURE_VERSION,
+        )
         parameters = result["workload"]["parameters"]
         self.assertEqual(parameters["semantic_wait_seconds"], "unbounded")
-        self.assertEqual(parameters["engine_options"]["semantic_wait_seconds"], "unbounded")
+        self.assertEqual(
+            parameters["engine_options"]["semantic_wait_seconds"], "unbounded"
+        )
         self.assertEqual(parameters["line_counts"], [8])
-        self.assertEqual(result["environment"]["embedding_model"], record["embedding_model"])
-        self.assertEqual([item["id"] for item in result["runs"]], ["model-load", "lines-8"])
+        self.assertEqual(
+            result["environment"]["embedding_model"], record["embedding_model"]
+        )
+        self.assertEqual(
+            [item["id"] for item in result["runs"]], ["model-load", "lines-8"]
+        )
         sized = result["runs"][1]
-        self.assertEqual(sized["labels"], {"line_count": 8, "mode": "hybrid", "cache_state": "warm"})
+        self.assertEqual(
+            sized["labels"], {"line_count": 8, "mode": "hybrid", "cache_state": "warm"}
+        )
         self.assertEqual(
             [entry["name"] for entry in sized["phases"]],
             ["ingest", "semantic_index", "first_search", "subsequent_search"],
         )
         self.assertEqual(sized["measurements"]["needle_mrr"]["unit"], "score")
-        self.assertEqual(sized["measurements"]["throughput_per_second"]["unit"], "per_second")
+        self.assertEqual(
+            sized["measurements"]["throughput_per_second"]["unit"], "per_second"
+        )
         json.dumps(result, allow_nan=False)
 
     def test_result_flag_emits_json_on_stdout(self):
-        argv = ["benchmark_semantic_index.py", "--line-counts", "4", "--samples", "1", "--result", "-"]
-        with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout, patch(
-            "sys.stderr", new_callable=io.StringIO
-        ) as stderr:
+        argv = [
+            "benchmark_semantic_index.py",
+            "--line-counts",
+            "4",
+            "--samples",
+            "1",
+            "--result",
+            "-",
+        ]
+        with (
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             benchmark_semantic_index.main()
         result = wr.validate_result(json.loads(stdout.getvalue()))
         self.assertEqual(result["runs"][1]["id"], "lines-4")

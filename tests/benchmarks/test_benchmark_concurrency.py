@@ -7,7 +7,13 @@ from unittest.mock import patch
 
 import benchmarks.benchmark_concurrency as benchmark_concurrency
 import benchmarks.workload_results as wr
-from benchmarks.benchmark_concurrency import build_record, check_regression, load_baseline, workload_result, write_results
+from benchmarks.benchmark_concurrency import (
+    build_record,
+    check_regression,
+    load_baseline,
+    workload_result,
+    write_results,
+)
 from tests.paths import REPOSITORY_ROOT
 
 
@@ -49,10 +55,16 @@ class TestBenchmarkResults(unittest.TestCase):
 
             self.assertEqual(load_baseline(path), self.baseline)
 
-        checked_in = load_baseline(REPOSITORY_ROOT / "benchmarks" / "data" / "benchmark_baseline.json")
+        checked_in = load_baseline(
+            REPOSITORY_ROOT / "benchmarks" / "data" / "benchmark_baseline.json"
+        )
         self.assertEqual(
             checked_in,
-            {"ingest_per_second": 1.0, "reads_per_second": 1000.0, "minimum_ratio": 0.8},
+            {
+                "ingest_per_second": 1.0,
+                "reads_per_second": 1000.0,
+                "minimum_ratio": 0.8,
+            },
         )
 
     def test_nonfinite_baseline_rates_are_rejected(self):
@@ -75,7 +87,9 @@ class TestBenchmarkResults(unittest.TestCase):
                     ]
                     path.write_text("{" + ",".join(fields) + "}", encoding="utf-8")
                     with self.subTest(metric=metric, value=label):
-                        with self.assertRaisesRegex(ValueError, "baseline rates must be finite and positive"):
+                        with self.assertRaisesRegex(
+                            ValueError, "baseline rates must be finite and positive"
+                        ):
                             load_baseline(path)
 
     def test_invalid_minimum_ratio_is_still_rejected(self):
@@ -94,7 +108,9 @@ class TestBenchmarkResults(unittest.TestCase):
                 ]
                 path.write_text("{" + ",".join(fields) + "}", encoding="utf-8")
                 with self.subTest(value=label):
-                    with self.assertRaisesRegex(ValueError, "minimum_ratio must be finite and in \\(0, 1\\]"):
+                    with self.assertRaisesRegex(
+                        ValueError, "minimum_ratio must be finite and in \\(0, 1\\]"
+                    ):
                         load_baseline(path)
 
     def test_invalid_baseline_is_rejected(self):
@@ -117,7 +133,6 @@ class TestBenchmarkResults(unittest.TestCase):
         self.assertEqual(record["baseline"], self.baseline)
         self.assertEqual(record["regressions"], [])
 
-
     def test_workload_result_reports_throughput_and_regression_status(self):
         results = {
             "schema_version": 1,
@@ -134,9 +149,14 @@ class TestBenchmarkResults(unittest.TestCase):
         self.assertEqual(passed["status"], "success")
         run = passed["runs"][0]
         self.assertEqual(run["id"], "captures-4-workers-2")
-        self.assertEqual(run["measurements"]["ingest_per_second"], {"unit": "per_second", "value": 8.0, "samples": 1})
+        self.assertEqual(
+            run["measurements"]["ingest_per_second"],
+            {"unit": "per_second", "value": 8.0, "samples": 1},
+        )
         self.assertEqual([entry["name"] for entry in run["phases"]], ["ingest", "read"])
-        failed = workload_result(build_record(results, self.baseline, ["ingest too slow"]))
+        failed = workload_result(
+            build_record(results, self.baseline, ["ingest too slow"])
+        )
         self.assertEqual(failed["status"], "failure")
         self.assertEqual(failed["runs"][0]["errors"], ["ingest too slow"])
         self.assertEqual(failed["workload"]["parameters"]["baseline"], self.baseline)
@@ -145,16 +165,32 @@ class TestBenchmarkResults(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             baseline = Path(directory) / "baseline.json"
             baseline.write_text(
-                json.dumps({"ingest_per_second": 1e9, "reads_per_second": 1e9, "minimum_ratio": 1.0}),
+                json.dumps(
+                    {
+                        "ingest_per_second": 1e9,
+                        "reads_per_second": 1e9,
+                        "minimum_ratio": 1.0,
+                    }
+                ),
                 encoding="utf-8",
             )
             argv = [
-                "benchmark_concurrency.py", "--captures", "2", "--workers", "2",
-                "--baseline", str(baseline), "--result", "-",
+                "benchmark_concurrency.py",
+                "--captures",
+                "2",
+                "--workers",
+                "2",
+                "--baseline",
+                str(baseline),
+                "--result",
+                "-",
             ]
-            with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout, patch(
-                "sys.stderr", new_callable=io.StringIO
-            ) as stderr, self.assertRaises(SystemExit) as raised:
+            with (
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                self.assertRaises(SystemExit) as raised,
+            ):
                 benchmark_concurrency.main()
         self.assertEqual(raised.exception.code, 1)
         result = wr.validate_result(json.loads(stdout.getvalue()))

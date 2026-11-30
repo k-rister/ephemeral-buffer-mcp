@@ -52,7 +52,9 @@ class ExecutionPhaseInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_PHASE_NAME_BYTES})
+    name: str = Field(
+        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_PHASE_NAME_BYTES}
+    )
     command: str = Field(min_length=1, json_schema_extra={"maxUtf8Bytes": 16 * 1024})
     cwd: Optional[str] = Field(
         default=None, min_length=1, json_schema_extra={"maxUtf8Bytes": 4096}
@@ -66,7 +68,8 @@ class ExecutionPhaseInput(BaseModel):
     side_effects: Literal["none", "unsafe"] = "none"
     unsafe_side_effects: Optional[bool] = None
     idempotency_key: Optional[str] = Field(
-        default=None, min_length=1,
+        default=None,
+        min_length=1,
         json_schema_extra={"maxUtf8Bytes": MAX_PHASE_NAME_BYTES},
     )
 
@@ -90,9 +93,13 @@ class ExecutionPhaseInput(BaseModel):
     @classmethod
     def validate_structured_metrics_size(cls, value):
         try:
-            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode(
+                "utf-8"
+            )
         except (TypeError, ValueError) as exc:
-            raise ValueError("structured_metrics must contain JSON-compatible values") from exc
+            raise ValueError(
+                "structured_metrics must contain JSON-compatible values"
+            ) from exc
         if len(encoded) > MAX_STRUCTURED_METRICS_BYTES:
             raise ValueError(
                 f"structured_metrics exceeds the {MAX_STRUCTURED_METRICS_BYTES:,}-byte limit"
@@ -114,7 +121,10 @@ class ExecutionPhaseInput(BaseModel):
         if "unsafe_side_effects" not in self.model_fields_set:
             return self
         alias_side_effects = "unsafe" if self.unsafe_side_effects else "none"
-        if "side_effects" in self.model_fields_set and self.side_effects != alias_side_effects:
+        if (
+            "side_effects" in self.model_fields_set
+            and self.side_effects != alias_side_effects
+        ):
             raise ValueError("side_effects and unsafe_side_effects must agree")
         self.side_effects = alias_side_effects
         return self
@@ -149,10 +159,15 @@ def _resolve_preflight_cwd(cwd: Optional[str]) -> dict[str, Any]:
     }
 
 
-def _resolve_preflight_executable(tokens: list[str], resolved_cwd: str) -> dict[str, Any]:
+def _resolve_preflight_executable(
+    tokens: list[str], resolved_cwd: str
+) -> dict[str, Any]:
     """Resolve only the first parsed token; shell expansion remains out of scope."""
     if not tokens:
-        return {"status": "unavailable", "reason": "command contains no parseable tokens"}
+        return {
+            "status": "unavailable",
+            "reason": "command contains no parseable tokens",
+        }
     token = tokens[0]
     if os.path.sep in token or (os.altsep and os.altsep in token):
         candidate = Path(token)
@@ -160,23 +175,39 @@ def _resolve_preflight_executable(tokens: list[str], resolved_cwd: str) -> dict[
             candidate = Path(resolved_cwd) / candidate
         candidate = candidate.resolve(strict=False)
         if candidate.exists() and candidate.is_file() and os.access(candidate, os.X_OK):
-            return {"status": "resolved", "requested": token, "resolved": str(candidate)}
-        return {"status": "unavailable", "requested": token, "reason": "path is not an executable file"}
+            return {
+                "status": "resolved",
+                "requested": token,
+                "resolved": str(candidate),
+            }
+        return {
+            "status": "unavailable",
+            "requested": token,
+            "reason": "path is not an executable file",
+        }
 
     search_path = os.environ.get("PATH", os.defpath)
     search_entries = [
-        entry if os.path.isabs(entry) else os.path.abspath(os.path.join(resolved_cwd, entry))
+        entry
+        if os.path.isabs(entry)
+        else os.path.abspath(os.path.join(resolved_cwd, entry))
         for entry in search_path.split(os.pathsep)
     ]
     resolved = shutil.which(token, path=os.pathsep.join(search_entries))
     if resolved:
-        return {"status": "resolved", "requested": token, "resolved": str(Path(resolved).resolve(strict=False))}
-    return {"status": "unavailable", "requested": token, "reason": "executable was not found on PATH"}
+        return {
+            "status": "resolved",
+            "requested": token,
+            "resolved": str(Path(resolved).resolve(strict=False)),
+        }
+    return {
+        "status": "unavailable",
+        "requested": token,
+        "reason": "executable was not found on PATH",
+    }
 
 
-@register_tool(
-    "preflight_command", "diagnostics", result_policy="legacy_text"
-)
+@register_tool("preflight_command", "diagnostics", result_policy="legacy_text")
 @_instrument_tool("preflight_command")
 def preflight_command(
     command: str,
@@ -200,7 +231,9 @@ def preflight_command(
             tokens = []
             parse_status = f"unavailable: {exc}"
 
-        executable = _resolve_preflight_executable(tokens, working_directory["resolved"])
+        executable = _resolve_preflight_executable(
+            tokens, working_directory["resolved"]
+        )
         repository: dict[str, Any] = {
             "status": "unavailable",
             "root": None,
@@ -209,18 +242,35 @@ def preflight_command(
         if working_directory["status"] == "ok":
             try:
                 result = subprocess.run(
-                    ["git", "-C", working_directory["resolved"], "rev-parse", "--show-toplevel"],
+                    [
+                        "git",
+                        "-C",
+                        working_directory["resolved"],
+                        "rev-parse",
+                        "--show-toplevel",
+                    ],
                     capture_output=True,
                     text=True,
                     check=False,
                     timeout=2,
                 )
                 if result.returncode == 0 and result.stdout.strip():
-                    repository = {"status": "detected", "root": str(Path(result.stdout.strip()).resolve())}
+                    repository = {
+                        "status": "detected",
+                        "root": str(Path(result.stdout.strip()).resolve()),
+                    }
                 else:
-                    repository = {"status": "not-detected", "root": None, "reason": "not inside a Git work tree"}
+                    repository = {
+                        "status": "not-detected",
+                        "root": None,
+                        "reason": "not inside a Git work tree",
+                    }
             except (OSError, subprocess.TimeoutExpired) as exc:
-                repository = {"status": "unavailable", "root": None, "reason": type(exc).__name__}
+                repository = {
+                    "status": "unavailable",
+                    "root": None,
+                    "reason": type(exc).__name__,
+                }
 
         return json.dumps(
             {
@@ -269,17 +319,24 @@ preflight_command.__signature__ = _preflight_command_signature.replace(
 )
 @_instrument_tool("start_execution")
 def start_execution(
-    phases: Annotated[List[ExecutionPhaseInput], Field(min_length=1, max_length=MAX_EXECUTION_PHASES)],
-    execution_id: Optional[Annotated[str, Field(
-        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}
-    )]] = None,
+    phases: Annotated[
+        List[ExecutionPhaseInput], Field(min_length=1, max_length=MAX_EXECUTION_PHASES)
+    ],
+    execution_id: Optional[
+        Annotated[
+            str,
+            Field(
+                min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}
+            ),
+        ]
+    ] = None,
     label: Annotated[str, Field(json_schema_extra={"maxUtf8Bytes": 1024})] = "",
     resume_policy: Literal["safe", "allow-unsafe"] = "safe",
-    cwd: Optional[Annotated[str, Field(json_schema_extra={"maxUtf8Bytes": 4096})]] = None,
-    timeout_seconds: Annotated[Optional[float], Field(gt=0)] = None,
-    max_output_bytes: Annotated[
-        Optional[int], Field(ge=512)
+    cwd: Optional[
+        Annotated[str, Field(json_schema_extra={"maxUtf8Bytes": 4096})]
     ] = None,
+    timeout_seconds: Annotated[Optional[float], Field(gt=0)] = None,
+    max_output_bytes: Annotated[Optional[int], Field(ge=512)] = None,
     __background: bool = False,
 ) -> str:
     """Start a sequential, durably checkpointed workflow.
@@ -304,15 +361,13 @@ def start_execution(
     process-private directory by default.
     """
     phase_payloads = [
-        phase.model_dump(exclude_none=True) if isinstance(phase, ExecutionPhaseInput) else phase
+        phase.model_dump(exclude_none=True)
+        if isinstance(phase, ExecutionPhaseInput)
+        else phase
         for phase in phases
     ]
     manager = _active_execution_manager()
-    start_method = (
-        manager.start_background
-        if __background
-        else manager.start
-    )
+    start_method = manager.start_background if __background else manager.start
     return _execution_json(
         lambda: _execution_public_payload(
             start_method(
@@ -358,9 +413,10 @@ start_execution = _hide_internal_background_parameter(start_execution)
 )
 @_instrument_tool("resume_execution")
 def resume_execution(
-    execution_id: Annotated[str, Field(
-        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}
-    )],
+    execution_id: Annotated[
+        str,
+        Field(min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}),
+    ],
     retry_failed: bool = False,
     confirm_unsafe: bool = False,
     __background: bool = False,
@@ -377,11 +433,7 @@ def resume_execution(
     confirm_unsafe=True unless the execution used the allow-unsafe policy.
     """
     manager = _active_execution_manager()
-    resume_method = (
-        manager.resume_background
-        if __background
-        else manager.resume
-    )
+    resume_method = manager.resume_background if __background else manager.resume
     return _execution_json(
         lambda: _execution_public_payload(
             resume_method(
@@ -409,9 +461,10 @@ resume_execution = _hide_internal_background_parameter(resume_execution)
 )
 @_instrument_tool("cancel_execution")
 def cancel_execution(
-    execution_id: Annotated[str, Field(
-        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}
-    )],
+    execution_id: Annotated[
+        str,
+        Field(min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}),
+    ],
 ) -> str:
     """Request cancellation of an active durable execution by its ID."""
     return _execution_json(
@@ -431,9 +484,10 @@ def cancel_execution(
 )
 @_instrument_tool("get_execution")
 def get_execution(
-    execution_id: Annotated[str, Field(
-        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}
-    )],
+    execution_id: Annotated[
+        str,
+        Field(min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}),
+    ],
     include_output: bool = False,
 ) -> str:
     """Return durable phase metadata and event history for one execution."""
@@ -456,16 +510,24 @@ def get_execution(
 )
 @_instrument_tool("get_execution_output")
 def get_execution_output(
-    execution_id: Annotated[str, Field(
-        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}
-    )],
-    phase_name: Optional[Annotated[str, Field(
-        min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_PHASE_NAME_BYTES}
-    )]] = None,
+    execution_id: Annotated[
+        str,
+        Field(min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_EXECUTION_ID_BYTES}),
+    ],
+    phase_name: Optional[
+        Annotated[
+            str,
+            Field(
+                min_length=1, json_schema_extra={"maxUtf8Bytes": MAX_PHASE_NAME_BYTES}
+            ),
+        ]
+    ] = None,
     offset: Annotated[
         int, Field(ge=0, description="UTF-8 byte offset when paging one phase")
     ] = 0,
-    max_bytes: Annotated[int, Field(ge=512, le=MAX_EXECUTION_OUTPUT_CHUNK_BYTES)] = MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
+    max_bytes: Annotated[
+        int, Field(ge=512, le=MAX_EXECUTION_OUTPUT_CHUNK_BYTES)
+    ] = MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
     __invocation_mode: str = "direct",
 ) -> str:
     """Retrieve bounded output; page one phase using UTF-8 byte offsets."""
@@ -577,7 +639,9 @@ def list_executions(
             "status": "ok",
             "limit": limit,
             "offset": offset,
-            "executions": _active_execution_manager().list_public(limit=limit, offset=offset),
+            "executions": _active_execution_manager().list_public(
+                limit=limit, offset=offset
+            ),
         },
         max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
     )
@@ -615,9 +679,9 @@ def retire_executions(
     execution_ids: Annotated[
         List[str], Field(min_length=1, max_length=MAX_EXECUTION_RETIRE_BATCH)
     ],
-    archive_path: Optional[Annotated[str, Field(
-        json_schema_extra={"maxUtf8Bytes": 4096}
-    )]] = None,
+    archive_path: Optional[
+        Annotated[str, Field(json_schema_extra={"maxUtf8Bytes": 4096})]
+    ] = None,
     dry_run: bool = True,
 ) -> str:
     """Preview selected durable records or archive and retire them.

@@ -17,7 +17,9 @@ class _FakeEmbedding:
     model_name = smoke.MODEL_NAME
 
     def embed(self, _texts):
-        vectors = np.zeros((len(smoke.EMBEDDING_INPUTS), smoke.EXPECTED_EMBEDDING_DIMENSIONS))
+        vectors = np.zeros(
+            (len(smoke.EMBEDDING_INPUTS), smoke.EXPECTED_EMBEDDING_DIMENSIONS)
+        )
         vectors[:, 0] = 1.0
         return vectors
 
@@ -67,7 +69,9 @@ class TestRealModelCompatibilitySmoke(unittest.TestCase):
                 return versions[distribution]
             raise smoke.importlib.metadata.PackageNotFoundError(distribution)
 
-        with patch.object(smoke.importlib.metadata, "version", side_effect=version) as lookup:
+        with patch.object(
+            smoke.importlib.metadata, "version", side_effect=version
+        ) as lookup:
             packages = smoke._new_report("package-version-test")["packages"]
 
         self.assertEqual(packages["ephemeral-buffer-mcp-core"], "0.11.0")
@@ -115,9 +119,15 @@ class TestRealModelCompatibilitySmoke(unittest.TestCase):
         self.assertEqual(report["model"]["revision"], smoke.MODEL_REVISION)
         self.assertTrue(report["checks"]["deterministic_embedding_guard"]["passed"])
         self.assertEqual(report["checks"]["embeddings"]["shape"], [3, 384])
-        self.assertEqual(report["checks"]["semantic_search"]["semantic_coverage"], "complete")
-        self.assertEqual(report["checks"]["semantic_search"]["semantic_index_state"], "ready")
-        self.assertEqual(report["packages"]["numpy"], smoke._package_versions()["numpy"])
+        self.assertEqual(
+            report["checks"]["semantic_search"]["semantic_coverage"], "complete"
+        )
+        self.assertEqual(
+            report["checks"]["semantic_search"]["semantic_index_state"], "ready"
+        )
+        self.assertEqual(
+            report["packages"]["numpy"], smoke._package_versions()["numpy"]
+        )
         self.assertEqual(engines[0].options["embedding_cache_path"], "/tmp/model-cache")
         self.assertTrue(engines[0].shutdown_called)
 
@@ -190,7 +200,9 @@ class TestRealModelCompatibilitySmoke(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertEqual(written["failure"]["message"], "expected failure")
 
-    def test_setup_failure_report_is_written_and_existing_smoke_report_is_preserved(self):
+    def test_setup_failure_report_is_written_and_existing_smoke_report_is_preserved(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "report.json"
             created = smoke.ensure_failure_report(

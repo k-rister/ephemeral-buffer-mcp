@@ -29,7 +29,7 @@ def _codex_profile_environment(root: Path, codex_home: Path) -> dict[str, str]:
         'model = "test-model"\nmodel_provider = "self_hosted"\n', encoding="utf-8"
     )
     (codex_home / "config.toml").write_text(
-        '[model_providers.self_hosted]\n'
+        "[model_providers.self_hosted]\n"
         'name = "Self-hosted"\n'
         'base_url = "https://models.example.invalid/v1"\n'
         'wire_api = "responses"\n'
@@ -118,7 +118,9 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
                 )
 
                 self.assertEqual(result.returncode, 2)
-                self.assertIn("--timeout must be a finite positive number", result.stderr)
+                self.assertIn(
+                    "--timeout must be a finite positive number", result.stderr
+                )
 
         for timeout in (math.nan, math.inf, -math.inf, 0, -1):
             with self.subTest(timeout=timeout):
@@ -135,24 +137,30 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
             os.kill(os.getpid(), signal.SIGTERM)
             return process
 
-        with patch.object(timeout_runner.subprocess, "Popen", side_effect=launch_then_signal), \
-                patch.object(timeout_runner, "_terminate_process_group", return_value=False) as terminate:
+        with (
+            patch.object(
+                timeout_runner.subprocess, "Popen", side_effect=launch_then_signal
+            ),
+            patch.object(
+                timeout_runner, "_terminate_process_group", return_value=False
+            ) as terminate,
+        ):
             result = timeout_runner.run(["ignored"], timeout_seconds=5)
 
         self.assertEqual(result, timeout_runner.CLEANUP_FAILURE_EXIT_CODE)
-        terminate.assert_called_once_with(
-            process, "runner received SIGTERM"
-        )
+        terminate.assert_called_once_with(process, "runner received SIGTERM")
 
     def test_permission_denial_falls_back_to_leader_termination(self):
         process = Mock(pid=4321)
-        with patch.object(timeout_runner.signal, "pthread_sigmask", return_value=set()), \
-                patch.object(timeout_runner.signal, "signal"), \
-                patch.object(
-                    timeout_runner.os,
-                    "killpg",
-                    side_effect=PermissionError("simulated denial"),
-                ):
+        with (
+            patch.object(timeout_runner.signal, "pthread_sigmask", return_value=set()),
+            patch.object(timeout_runner.signal, "signal"),
+            patch.object(
+                timeout_runner.os,
+                "killpg",
+                side_effect=PermissionError("simulated denial"),
+            ),
+        ):
             cleanup_confirmed = timeout_runner._terminate_process_group(
                 process,
                 "verification",
@@ -167,13 +175,15 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
     def test_cleanup_failure_returns_bounded_status(self):
         process = Mock(pid=4321)
         process.wait.side_effect = subprocess.TimeoutExpired("ignored", 0.01)
-        with patch.object(timeout_runner.subprocess, "Popen", return_value=process), \
-                patch.object(timeout_runner.signal, "signal"), \
-                patch.object(
-                    timeout_runner,
-                    "_terminate_process_group",
-                    return_value=False,
-                ):
+        with (
+            patch.object(timeout_runner.subprocess, "Popen", return_value=process),
+            patch.object(timeout_runner.signal, "signal"),
+            patch.object(
+                timeout_runner,
+                "_terminate_process_group",
+                return_value=False,
+            ),
+        ):
             result = timeout_runner.run(["ignored"], 0.01)
 
         self.assertEqual(result, timeout_runner.CLEANUP_FAILURE_EXIT_CODE)
@@ -222,14 +232,19 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
             while state not in (None, "Z") and time.monotonic() < deadline:
                 time.sleep(0.05)
                 state = _process_state(child_pid)
-            self.assertIn(state, (None, "Z"), f"child process {child_pid} is still running")
+            self.assertIn(
+                state, (None, "Z"), f"child process {child_pid} is still running"
+            )
 
     def test_cancellation_signals_clean_up_the_benchmark_process_group(self):
         for requested_signal, expected_return_code in (
             (signal.SIGINT, 128 + signal.SIGINT),
             (signal.SIGTERM, 128 + signal.SIGTERM),
         ):
-            with self.subTest(signal=requested_signal), tempfile.TemporaryDirectory() as temporary_directory:
+            with (
+                self.subTest(signal=requested_signal),
+                tempfile.TemporaryDirectory() as temporary_directory,
+            ):
                 root = Path(temporary_directory)
                 ready_file = root / "child-ready"
                 pid_file = root / "process-pids"
@@ -266,10 +281,18 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
                 process_ids: list[int] = []
                 try:
                     deadline = time.monotonic() + 5
-                    while not pid_file.exists() and helper.poll() is None and time.monotonic() < deadline:
+                    while (
+                        not pid_file.exists()
+                        and helper.poll() is None
+                        and time.monotonic() < deadline
+                    ):
                         time.sleep(0.02)
-                    self.assertTrue(pid_file.exists(), "benchmark did not report its process IDs")
-                    process_ids = [int(pid) for pid in pid_file.read_text(encoding="utf-8").split()]
+                    self.assertTrue(
+                        pid_file.exists(), "benchmark did not report its process IDs"
+                    )
+                    process_ids = [
+                        int(pid) for pid in pid_file.read_text(encoding="utf-8").split()
+                    ]
 
                     os.kill(helper.pid, requested_signal)
                     _stdout, stderr = helper.communicate(timeout=12)
@@ -280,7 +303,10 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
                     self.assertIn("sending SIGKILL", stderr)
                     deadline = time.monotonic() + 3
                     states = [_process_state(pid) for pid in process_ids]
-                    while any(state not in (None, "Z") for state in states) and time.monotonic() < deadline:
+                    while (
+                        any(state not in (None, "Z") for state in states)
+                        and time.monotonic() < deadline
+                    ):
                         time.sleep(0.05)
                         states = [_process_state(pid) for pid in process_ids]
                     self.assertTrue(
@@ -315,7 +341,13 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
                 "pathlib.Path(sys.argv[2]).write_text(f'{os.getpid()} {child.pid}', encoding='utf-8')\n"
                 "time.sleep(60)\n"
             )
-            command = [sys.executable, "-c", parent_program, str(ready_file), str(pid_file)]
+            command = [
+                sys.executable,
+                "-c",
+                parent_program,
+                str(ready_file),
+                str(pid_file),
+            ]
             original_popen = subprocess.Popen
             launched_processes: list[subprocess.Popen[str]] = []
 
@@ -323,27 +355,43 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
                 process = original_popen(*args, **kwargs)
                 launched_processes.append(process)
                 deadline = time.monotonic() + 5
-                while not pid_file.exists() and process.poll() is None and time.monotonic() < deadline:
+                while (
+                    not pid_file.exists()
+                    and process.poll() is None
+                    and time.monotonic() < deadline
+                ):
                     time.sleep(0.02)
                 if not pid_file.exists():
-                    raise AssertionError("benchmark process IDs were not reported during launch")
+                    raise AssertionError(
+                        "benchmark process IDs were not reported during launch"
+                    )
                 os.kill(os.getpid(), signal.SIGTERM)
                 return process
 
             process_ids: list[int] = []
             try:
-                with patch.object(timeout_runner.subprocess, "Popen", side_effect=launch_then_signal), patch(
-                    "sys.stderr", new_callable=io.StringIO
-                ) as stderr:
+                with (
+                    patch.object(
+                        timeout_runner.subprocess,
+                        "Popen",
+                        side_effect=launch_then_signal,
+                    ),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
                     return_code = timeout_runner.run(command, timeout_seconds=60)
 
                 self.assertEqual(return_code, 128 + signal.SIGTERM)
                 self.assertIn("runner received SIGTERM", stderr.getvalue())
                 self.assertIn("sending SIGKILL", stderr.getvalue())
-                process_ids = [int(pid) for pid in pid_file.read_text(encoding="utf-8").split()]
+                process_ids = [
+                    int(pid) for pid in pid_file.read_text(encoding="utf-8").split()
+                ]
                 deadline = time.monotonic() + 3
                 states = [_process_state(pid) for pid in process_ids]
-                while any(state not in (None, "Z") for state in states) and time.monotonic() < deadline:
+                while (
+                    any(state not in (None, "Z") for state in states)
+                    and time.monotonic() < deadline
+                ):
                     time.sleep(0.05)
                     states = [_process_state(pid) for pid in process_ids]
                 self.assertTrue(
@@ -363,15 +411,20 @@ class TestReleaseBenchmarkTimeoutRunner(unittest.TestCase):
 
 
 class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
-    def test_powered_release_option_rejects_both_count_overrides_before_collection(self):
+    def test_powered_release_option_rejects_both_count_overrides_before_collection(
+        self,
+    ):
         for option in ("--repetitions", "--agent-ab-repetitions"):
             with self.subTest(option=option):
                 result = subprocess.run(
                     [
-                        "bash", str(RELEASE_BENCHMARK_SCRIPT),
-                        "--baseline-ref", "unused-ref",
+                        "bash",
+                        str(RELEASE_BENCHMARK_SCRIPT),
+                        "--baseline-ref",
+                        "unused-ref",
                         "--agent-ab-powered",
-                        option, "2",
+                        option,
+                        "2",
                     ],
                     capture_output=True,
                     text=True,
@@ -389,7 +442,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             benchmarks = repository / "benchmarks"
             scripts.mkdir(parents=True)
             benchmarks.mkdir(parents=True)
-            shutil.copyfile(RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name)
+            shutil.copyfile(
+                RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name
+            )
             shutil.copyfile(CODEX_PROFILE_MODULE, benchmarks / "codex_profile.py")
             (benchmarks / "__init__.py").write_text("", encoding="utf-8")
             _git(repository, "init", "--quiet")
@@ -408,16 +463,23 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             fake_codex.chmod(0o700)
             output_directory = root / "bundle"
             environment = os.environ.copy()
-            environment.update({
-                "PYTHON_BIN": sys.executable,
-                "CODEX_HOME": str(codex_home),
-                "PATH": str(binary_directory) + os.pathsep + environment.get("PATH", ""),
-            })
+            environment.update(
+                {
+                    "PYTHON_BIN": sys.executable,
+                    "CODEX_HOME": str(codex_home),
+                    "PATH": str(binary_directory)
+                    + os.pathsep
+                    + environment.get("PATH", ""),
+                }
+            )
             result = subprocess.run(
                 [
-                    "bash", str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
-                    "--baseline-ref", baseline_revision,
-                    "--output-dir", str(output_directory),
+                    "bash",
+                    str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
+                    "--baseline-ref",
+                    baseline_revision,
+                    "--output-dir",
+                    str(output_directory),
                     "--agent-ab-only",
                 ],
                 cwd=repository,
@@ -432,7 +494,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             self.assertIn("AGENT_AB_CODEX_PROFILE", result.stderr)
             self.assertFalse(output_directory.exists())
 
-    def test_timeout_is_recorded_and_collection_continues_without_changing_agent_timeout(self):
+    def test_timeout_is_recorded_and_collection_continues_without_changing_agent_timeout(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             repository = root / "repository"
@@ -441,7 +505,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             data = benchmarks / "data"
             scripts.mkdir(parents=True)
             data.mkdir(parents=True)
-            shutil.copyfile(RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name)
+            shutil.copyfile(
+                RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name
+            )
             shutil.copyfile(TIMEOUT_RUNNER, scripts / TIMEOUT_RUNNER.name)
             shutil.copyfile(CODEX_PROFILE_MODULE, benchmarks / "codex_profile.py")
             (benchmarks / "__init__.py").write_text("", encoding="utf-8")
@@ -497,7 +563,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
                 {
                     "PYTHON_BIN": sys.executable,
                     "CODEX_HOME": str(codex_home),
-                    "PATH": str(binary_directory) + os.pathsep + environment.get("PATH", ""),
+                    "PATH": str(binary_directory)
+                    + os.pathsep
+                    + environment.get("PATH", ""),
                     "RELEASE_TEST_AGENT_ARGS_LOG": str(agent_args_log),
                     "RELEASE_TEST_SCHEDULE_ARGS_LOG": str(root / "schedule-args.jsonl"),
                     "RELEASE_TEST_ANALYZER_ARGS_LOG": str(root / "analyzer-args.jsonl"),
@@ -535,17 +603,39 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 1, result.stderr)
-            status_lines = (output_directory / "STATUS.tsv").read_text(encoding="utf-8").splitlines()
-            statuses = {line.split("\t")[1]: line.split("\t") for line in status_lines[1:]}
-            self.assertEqual(statuses["baseline-concurrency"][0:3], ["failed", "baseline-concurrency", "124"])
-            self.assertEqual(statuses["candidate-concurrency"][0:3], ["failed", "candidate-concurrency", "124"])
-            self.assertEqual(statuses["baseline-admission"][0:3], ["success", "baseline-admission", "0"])
-            self.assertEqual(statuses["candidate-admission"][0:3], ["success", "candidate-admission", "0"])
+            status_lines = (
+                (output_directory / "STATUS.tsv")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            )
+            statuses = {
+                line.split("\t")[1]: line.split("\t") for line in status_lines[1:]
+            }
+            self.assertEqual(
+                statuses["baseline-concurrency"][0:3],
+                ["failed", "baseline-concurrency", "124"],
+            )
+            self.assertEqual(
+                statuses["candidate-concurrency"][0:3],
+                ["failed", "candidate-concurrency", "124"],
+            )
+            self.assertEqual(
+                statuses["baseline-admission"][0:3],
+                ["success", "baseline-admission", "0"],
+            )
+            self.assertEqual(
+                statuses["candidate-admission"][0:3],
+                ["success", "candidate-admission", "0"],
+            )
             self.assertIn(
                 "command timed out after 1 seconds",
-                (output_directory / "logs" / "candidate-concurrency.log").read_text(encoding="utf-8"),
+                (output_directory / "logs" / "candidate-concurrency.log").read_text(
+                    encoding="utf-8"
+                ),
             )
-            manifest = json.loads((output_directory / "manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(
+                (output_directory / "manifest.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(manifest["configuration"]["benchmark_timeout_seconds"], 1)
             self.assertEqual(manifest["configuration"]["agent_timeout_seconds"], 37)
             report = (output_directory / "REPORT.md").read_text(encoding="utf-8")
@@ -553,14 +643,17 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             self.assertIn("privacy-review or remove those traces", report)
             schedule_calls = [
                 json.loads(line)
-                for line in (root / "schedule-args.jsonl").read_text(encoding="utf-8").splitlines()
+                for line in (root / "schedule-args.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
             ]
             for schedule_args in schedule_calls:
                 repetition_index = schedule_args.index("--repetitions")
                 self.assertEqual(schedule_args[repetition_index + 1], "2")
 
             agent_invocations = [
-                json.loads(line) for line in agent_args_log.read_text(encoding="utf-8").splitlines()
+                json.loads(line)
+                for line in agent_args_log.read_text(encoding="utf-8").splitlines()
             ]
             self.assertEqual(len(agent_invocations), 2)
             failure_artifact_paths = set()
@@ -572,12 +665,24 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             self.assertEqual(
                 failure_artifact_paths,
                 {
-                    str(output_directory.resolve() / "agent-ab" / "baseline" / "failure-traces"),
-                    str(output_directory.resolve() / "agent-ab" / "candidate" / "failure-traces"),
+                    str(
+                        output_directory.resolve()
+                        / "agent-ab"
+                        / "baseline"
+                        / "failure-traces"
+                    ),
+                    str(
+                        output_directory.resolve()
+                        / "agent-ab"
+                        / "candidate"
+                        / "failure-traces"
+                    ),
                 },
             )
 
-    def test_agent_ab_stages_continue_with_one_summary_and_stop_cleanly_without_summaries(self):
+    def test_agent_ab_stages_continue_with_one_summary_and_stop_cleanly_without_summaries(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             repository = root / "repository"
@@ -586,7 +691,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             data = benchmarks / "data"
             scripts.mkdir(parents=True)
             data.mkdir(parents=True)
-            shutil.copyfile(RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name)
+            shutil.copyfile(
+                RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name
+            )
             shutil.copyfile(TIMEOUT_RUNNER, scripts / TIMEOUT_RUNNER.name)
             shutil.copyfile(CODEX_PROFILE_MODULE, benchmarks / "codex_profile.py")
             shutil.copyfile(
@@ -660,24 +767,33 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             agent_args_log = root / "agent-args.jsonl"
             output_directory = root / "bundle"
             environment = os.environ.copy()
-            environment.update({
-                "PYTHON_BIN": sys.executable,
-                "CODEX_HOME": str(codex_home),
-                "PATH": str(binary_directory) + os.pathsep + environment.get("PATH", ""),
-                "RELEASE_TEST_AGENT_ARGS_LOG": str(agent_args_log),
-                "RELEASE_TEST_SCHEDULE_ARGS_LOG": str(root / "schedule-args.jsonl"),
-                "RELEASE_TEST_ANALYZER_ARGS_LOG": str(root / "analyzer-args.jsonl"),
-                **_codex_profile_environment(root, codex_home),
-            })
+            environment.update(
+                {
+                    "PYTHON_BIN": sys.executable,
+                    "CODEX_HOME": str(codex_home),
+                    "PATH": str(binary_directory)
+                    + os.pathsep
+                    + environment.get("PATH", ""),
+                    "RELEASE_TEST_AGENT_ARGS_LOG": str(agent_args_log),
+                    "RELEASE_TEST_SCHEDULE_ARGS_LOG": str(root / "schedule-args.jsonl"),
+                    "RELEASE_TEST_ANALYZER_ARGS_LOG": str(root / "analyzer-args.jsonl"),
+                    **_codex_profile_environment(root, codex_home),
+                }
+            )
             result = subprocess.run(
                 [
-                    "bash", str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
-                    "--baseline-ref", baseline_revision,
-                    "--output-dir", str(output_directory),
+                    "bash",
+                    str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
+                    "--baseline-ref",
+                    baseline_revision,
+                    "--output-dir",
+                    str(output_directory),
                     "--agent-ab-only",
                     "--agent-ab-powered",
-                    "--agent-timeout", "10",
-                    "--benchmark-timeout", "10",
+                    "--agent-timeout",
+                    "10",
+                    "--benchmark-timeout",
+                    "10",
                 ],
                 cwd=repository,
                 env=environment,
@@ -691,7 +807,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             self.assertNotIn("FileNotFoundError", result.stderr)
             analyzer_calls = [
                 json.loads(line)
-                for line in (root / "analyzer-args.jsonl").read_text(encoding="utf-8").splitlines()
+                for line in (root / "analyzer-args.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
             ]
             self.assertEqual(len(analyzer_calls), 3)
             expected_records = {
@@ -703,7 +821,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
                 for variant in ("baseline", "candidate")
             }
             expected_trace_dirs = {
-                str(output_directory.resolve() / "agent-ab" / variant / "failure-traces")
+                str(
+                    output_directory.resolve() / "agent-ab" / variant / "failure-traces"
+                )
                 for variant in ("baseline", "candidate")
             }
             self.assertTrue(
@@ -718,25 +838,52 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             )
             self.assertTrue(
                 all(
-                    (output_directory / "agent-ab" / variant / "failure-analysis.json").is_file()
-                    and (output_directory / "agent-ab" / variant / "failure-analysis.result.json").is_file()
+                    (
+                        output_directory
+                        / "agent-ab"
+                        / variant
+                        / "failure-analysis.json"
+                    ).is_file()
+                    and (
+                        output_directory
+                        / "agent-ab"
+                        / variant
+                        / "failure-analysis.result.json"
+                    ).is_file()
                     for variant in ("baseline", "candidate")
                 )
             )
             invocations = [
-                json.loads(line) for line in agent_args_log.read_text(encoding="utf-8").splitlines()
+                json.loads(line)
+                for line in agent_args_log.read_text(encoding="utf-8").splitlines()
             ]
             powered_invocations = [
-                item for item in invocations if str(output_directory.resolve()) in item["output"]
+                item
+                for item in invocations
+                if str(output_directory.resolve()) in item["output"]
             ]
             self.assertEqual(len(powered_invocations), 4)
-            self.assertTrue(all(item["profile"] == "local-eval" for item in powered_invocations))
-            self.assertTrue(all(item["key_env"] == "TEST_MODEL_API_KEY" for item in powered_invocations))
-            self.assertTrue(all(item["key_file_configured"] for item in powered_invocations))
+            self.assertTrue(
+                all(item["profile"] == "local-eval" for item in powered_invocations)
+            )
+            self.assertTrue(
+                all(
+                    item["key_env"] == "TEST_MODEL_API_KEY"
+                    for item in powered_invocations
+                )
+            )
+            self.assertTrue(
+                all(item["key_file_configured"] for item in powered_invocations)
+            )
             self.assertTrue(
                 all(
                     item["diagnostic_log_dir"]
-                    == str(output_directory.resolve() / "agent-ab" / item["variant"] / "lifecycle")
+                    == str(
+                        output_directory.resolve()
+                        / "agent-ab"
+                        / item["variant"]
+                        / "lifecycle"
+                    )
                     for item in powered_invocations
                 )
             )
@@ -745,13 +892,19 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
                 {item["variant"]: item["resume"] for item in stage_two},
                 {"baseline": False, "candidate": True},
             )
-            self.assertTrue((output_directory / "agent-ab/candidate/summary.json").is_file())
-            self.assertFalse((output_directory / "agent-ab/baseline/summary.stage-1.json").exists())
+            self.assertTrue(
+                (output_directory / "agent-ab/candidate/summary.json").is_file()
+            )
+            self.assertFalse(
+                (output_directory / "agent-ab/baseline/summary.stage-1.json").exists()
+            )
             statuses = (output_directory / "STATUS.tsv").read_text(encoding="utf-8")
             self.assertIn("summarize-agent-ab-baseline-stage-2", statuses)
             self.assertIn("summarize-agent-ab-candidate-stage-2", statuses)
             self.assertIn("validate-agent-ab-baseline-stage-2", statuses)
-            manifest = json.loads((output_directory / "manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(
+                (output_directory / "manifest.json").read_text(encoding="utf-8")
+            )
             self.assertTrue(manifest["configuration"]["agent_ab_powered"])
 
     def test_release_collector_defaults_to_five_exploratory_repetitions(self):
@@ -763,7 +916,9 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             data = benchmarks / "data"
             scripts.mkdir(parents=True)
             data.mkdir(parents=True)
-            shutil.copyfile(RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name)
+            shutil.copyfile(
+                RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name
+            )
             shutil.copyfile(TIMEOUT_RUNNER, scripts / TIMEOUT_RUNNER.name)
             shutil.copyfile(CODEX_PROFILE_MODULE, benchmarks / "codex_profile.py")
             (benchmarks / "__init__.py").write_text("", encoding="utf-8")
@@ -827,23 +982,32 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             agent_log = root / "agent-args.jsonl"
             output_directory = root / "bundle"
             environment = os.environ.copy()
-            environment.update({
-                "PYTHON_BIN": sys.executable,
-                "CODEX_HOME": str(codex_home),
-                "PATH": str(binary_directory) + os.pathsep + environment.get("PATH", ""),
-                "RELEASE_TEST_SCHEDULE_ARGS_LOG": str(schedule_log),
-                "RELEASE_TEST_AGENT_ARGS_LOG": str(agent_log),
-                "RELEASE_TEST_ANALYZER_ARGS_LOG": str(root / "analyzer-args.jsonl"),
-                **_codex_profile_environment(root, codex_home),
-            })
+            environment.update(
+                {
+                    "PYTHON_BIN": sys.executable,
+                    "CODEX_HOME": str(codex_home),
+                    "PATH": str(binary_directory)
+                    + os.pathsep
+                    + environment.get("PATH", ""),
+                    "RELEASE_TEST_SCHEDULE_ARGS_LOG": str(schedule_log),
+                    "RELEASE_TEST_AGENT_ARGS_LOG": str(agent_log),
+                    "RELEASE_TEST_ANALYZER_ARGS_LOG": str(root / "analyzer-args.jsonl"),
+                    **_codex_profile_environment(root, codex_home),
+                }
+            )
             result = subprocess.run(
                 [
-                    "bash", str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
-                    "--baseline-ref", baseline_revision,
-                    "--output-dir", str(output_directory),
+                    "bash",
+                    str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
+                    "--baseline-ref",
+                    baseline_revision,
+                    "--output-dir",
+                    str(output_directory),
                     "--agent-ab-only",
-                    "--agent-timeout", "10",
-                    "--benchmark-timeout", "10",
+                    "--agent-timeout",
+                    "10",
+                    "--benchmark-timeout",
+                    "10",
                 ],
                 cwd=repository,
                 env=environment,
@@ -854,20 +1018,39 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
-            schedule_args = json.loads(schedule_log.read_text(encoding="utf-8").splitlines()[0])
+            schedule_args = json.loads(
+                schedule_log.read_text(encoding="utf-8").splitlines()[0]
+            )
             self.assertNotIn("--powered", schedule_args)
             self.assertNotIn("--repetitions", schedule_args)
-            profile_argument = schedule_args[schedule_args.index("--codex-profile-json") + 1]
+            profile_argument = schedule_args[
+                schedule_args.index("--codex-profile-json") + 1
+            ]
             self.assertEqual(json.loads(profile_argument)["name"], "local-eval")
-            schedule = json.loads((output_directory / "agent-ab" / "schedule.json").read_text(encoding="utf-8"))
+            schedule = json.loads(
+                (output_directory / "agent-ab" / "schedule.json").read_text(
+                    encoding="utf-8"
+                )
+            )
             self.assertEqual(schedule["repetitions"], 5)
-            self.assertEqual(schedule["stage_schedule"], [{"percent": 100, "repetitions": 5}])
-            invocations = [json.loads(line) for line in agent_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(
+                schedule["stage_schedule"], [{"percent": 100, "repetitions": 5}]
+            )
+            invocations = [
+                json.loads(line)
+                for line in agent_log.read_text(encoding="utf-8").splitlines()
+            ]
             self.assertEqual([item["count"] for item in invocations], [5, 5])
-            self.assertTrue(all(item["profile"] == "local-eval" for item in invocations))
-            self.assertTrue(all(item["key_env"] == "TEST_MODEL_API_KEY" for item in invocations))
+            self.assertTrue(
+                all(item["profile"] == "local-eval" for item in invocations)
+            )
+            self.assertTrue(
+                all(item["key_env"] == "TEST_MODEL_API_KEY" for item in invocations)
+            )
             self.assertTrue(all(item["key_file_configured"] for item in invocations))
-            manifest = json.loads((output_directory / "manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(
+                (output_directory / "manifest.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(manifest["configuration"]["agent_ab_repetitions"], 5)
             self.assertFalse(manifest["configuration"]["agent_ab_powered"])
             self.assertEqual(
@@ -879,7 +1062,11 @@ class TestReleaseBenchmarkTimeoutCollection(unittest.TestCase):
                     "config_sha256": json.loads(profile_argument)["config_sha256"],
                 },
             )
-            persisted = "".join(path.read_text(encoding="utf-8") for path in output_directory.rglob("*.*") if path.is_file())
+            persisted = "".join(
+                path.read_text(encoding="utf-8")
+                for path in output_directory.rglob("*.*")
+                if path.is_file()
+            )
             self.assertNotIn(str(root / "api-key"), persisted)
             self.assertNotIn("test-model-key", persisted)
 

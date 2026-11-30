@@ -7,7 +7,7 @@ Usage:
 
   # Force unified-diff parsing when automatic detection is ambiguous:
   git diff HEAD~3 | ephbuf --label "feature diff" --type diff
-  
+
   # Or wrap a command execution:
   ephbuf --label "build" -- make all
 
@@ -61,7 +61,10 @@ def send_to_mcp(
             cleanup_confirmed=cleanup_confirmed,
         )
 
-    if SETTINGS.socket_require_isolation.value and not SETTINGS.identity.isolation_configured:
+    if (
+        SETTINGS.socket_require_isolation.value
+        and not SETTINGS.identity.isolation_configured
+    ):
         return error_response(
             "Socket isolation is required; set EPHEMERAL_SESSION_ID or EPHEMERAL_SOCKET_PATH"
         )
@@ -75,7 +78,7 @@ def send_to_mcp(
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(SETTINGS.socket_timeout_seconds.value)
         sock.connect(SOCKET_PATH)
-        
+
         request = {
             "label": label,
             "text": text,
@@ -129,11 +132,7 @@ def _attach_cli_command_outcome(
     if command_exit_code is None:
         return response
     command_status = (
-        "cancelled"
-        if command_cancelled
-        else "timed_out"
-        if timed_out
-        else "completed"
+        "cancelled" if command_cancelled else "timed_out" if timed_out else "completed"
     )
     outcome = {
         "command_status": command_status,
@@ -147,12 +146,19 @@ def _attach_cli_command_outcome(
         summary = response.get("summary")
         if isinstance(summary, dict):
             summary.update({**outcome, "capture_status": "captured"})
-    elif response.get("code") == "capture_failed" or response.get("capture_status") == "failed":
-        response.update({
-            **outcome,
-            "capture_status": "failed",
-            "capture_error": response.get("capture_error", response.get("message", "Capture failed.")),
-        })
+    elif (
+        response.get("code") == "capture_failed"
+        or response.get("capture_status") == "failed"
+    ):
+        response.update(
+            {
+                **outcome,
+                "capture_status": "failed",
+                "capture_error": response.get(
+                    "capture_error", response.get("message", "Capture failed.")
+                ),
+            }
+        )
     else:
         response.update(outcome)
     return response
@@ -211,7 +217,7 @@ def _send_large_frame_with_early_response(sock: socket.socket, frame: bytes) -> 
                             return response
                 if mask & selectors.EVENT_WRITE and sent < len(frame):
                     try:
-                        sent += sock.send(frame[sent:sent + 64 * 1024])
+                        sent += sock.send(frame[sent : sent + 64 * 1024])
                     except BlockingIOError:
                         pass
                     except OSError:
@@ -223,7 +229,9 @@ def _send_large_frame_with_early_response(sock: socket.socket, frame: bytes) -> 
                         selector.modify(sock, selectors.EVENT_READ)
 
 
-def _read_buffered_early_response(sock: socket.socket, received: bytearray) -> dict | None:
+def _read_buffered_early_response(
+    sock: socket.socket, received: bytearray
+) -> dict | None:
     """Read any already-arrived response after the peer closes an upload."""
     response = _decode_available_response(received)
     if response is not None:
@@ -262,7 +270,9 @@ def _report_success(response: dict) -> None:
     if isinstance(summary, dict):
         print(
             "[ephbuf] Summary: "
-            + json.dumps(summary, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            + json.dumps(
+                summary, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
             file=sys.stderr,
         )
 
@@ -271,8 +281,16 @@ def main():
     parser = argparse.ArgumentParser(
         description="Pipe output into Ephemeral Buffer MCP server for hybrid search and agent analysis."
     )
-    parser.add_argument("--label", "-l", default="", help="Optional descriptive label for this capture")
-    parser.add_argument("--type", "-t", choices=["auto", "diff", "log", "text"], default="auto", help="Optional content type hint (default: auto)")
+    parser.add_argument(
+        "--label", "-l", default="", help="Optional descriptive label for this capture"
+    )
+    parser.add_argument(
+        "--type",
+        "-t",
+        choices=["auto", "diff", "log", "text"],
+        default="auto",
+        help="Optional content type hint (default: auto)",
+    )
     parser.add_argument(
         "--max-output-bytes",
         type=int,
@@ -288,7 +306,11 @@ def main():
             "cleanup is confirmed or 125 when cleanup cannot be confirmed"
         ),
     )
-    parser.add_argument("command", nargs=argparse.REMAINDER, help="Optional command to execute and capture")
+    parser.add_argument(
+        "command",
+        nargs=argparse.REMAINDER,
+        help="Optional command to execute and capture",
+    )
 
     args = parser.parse_args()
     if args.max_output_bytes < 512:
@@ -299,11 +321,11 @@ def main():
         cmd_list = args.command
         if cmd_list and cmd_list[0] == "--":
             cmd_list = cmd_list[1:]
-            
+
         cmd_str = shlex.join(cmd_list)
         label = args.label or cmd_str
         print(f"[ephbuf] Executing: {cmd_str}", file=sys.stderr)
-        
+
         command_started = time.perf_counter()
         try:
             command_result = run_command_bounded(
@@ -323,7 +345,7 @@ def main():
         # Also print output locally so user can see it if desired
         sys.stdout.write(output)
         sys.stdout.flush()
-        
+
         res = send_to_mcp(
             output,
             label=label,
@@ -341,17 +363,25 @@ def main():
         else:
             print(f"\n[ephbuf] Warning: {res.get('message')}", file=sys.stderr)
         if timed_out:
-            print(f"\n[ephbuf] Command timed out after {args.timeout_seconds:g}s", file=sys.stderr)
+            print(
+                f"\n[ephbuf] Command timed out after {args.timeout_seconds:g}s",
+                file=sys.stderr,
+            )
         sys.exit(exit_code if res.get("status") == "ok" else max(exit_code, 1))
 
     # Otherwise read from stdin (piped input)
     if not sys.stdin.isatty():
         input_stream = getattr(sys.stdin, "buffer", sys.stdin)
         if input_stream is sys.stdin:
-            input_chunks = (chunk.encode("utf-8") for chunk in iter(lambda: sys.stdin.read(65536), ""))
+            input_chunks = (
+                chunk.encode("utf-8")
+                for chunk in iter(lambda: sys.stdin.read(65536), "")
+            )
         else:
             input_chunks = iter(lambda: input_stream.read(65536), b"")
-        input_text, truncated, original_byte_size = bound_chunks(input_chunks, args.max_output_bytes)
+        input_text, truncated, original_byte_size = bound_chunks(
+            input_chunks, args.max_output_bytes
+        )
         label = args.label or "Piped STDIN"
         res = send_to_mcp(
             input_text,

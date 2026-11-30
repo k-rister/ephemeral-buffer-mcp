@@ -17,7 +17,9 @@ COMPACT_MATCH_LIMIT = 5
 COMPACT_MATCH_SNIPPET_MAX_BYTES = 1024
 COMPACT_PREVIEW_MAX_BYTES = 1024
 COMPACT_SLICE_CONTENT_MAX_BYTES = 4096
-_QUERY_MARKER_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])")
+_QUERY_MARKER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])"
+)
 
 
 def _query_marker_line(query: Any, snippet: str) -> Optional[int]:
@@ -197,9 +199,7 @@ def compact_tool_text(envelope: ToolResponseEnvelope) -> str:
             value = json.dumps(value, ensure_ascii=False)
         parts.append(f"{key}={value}")
     if envelope.error is None and isinstance(data.get("message"), str):
-        message, _ = bounded_summary_text(
-            data["message"], 160, "... [truncated]"
-        )
+        message, _ = bounded_summary_text(data["message"], 160, "... [truncated]")
         parts.append(f"message={json.dumps(message, ensure_ascii=False)}")
 
     if envelope.truncated or data.get("truncated"):
@@ -226,12 +226,19 @@ def compact_tool_text(envelope: ToolResponseEnvelope) -> str:
             exact_lines = match.get("matched_line_numbers")
             if has_exact_lines:
                 valid_lines = (
-                    [line for line in exact_lines if isinstance(line, int) and not isinstance(line, bool) and line > 0]
+                    [
+                        line
+                        for line in exact_lines
+                        if isinstance(line, int)
+                        and not isinstance(line, bool)
+                        and line > 0
+                    ]
                     if isinstance(exact_lines, list)
                     else []
                 )
                 location = (
-                    "Exact lexical hit lines " + ", ".join(f"L{line}" for line in valid_lines)
+                    "Exact lexical hit lines "
+                    + ", ".join(f"L{line}" for line in valid_lines)
                     if valid_lines
                     else "Exact lexical hit lines unavailable"
                 )
@@ -334,9 +341,7 @@ def call_tool_result_bytes(
     text = compact_tool_text(envelope) if compact_text else (envelope.text or "")
     result = {
         "_meta": None,
-        "content": [
-            {"type": "text", "text": text, "annotations": None, "_meta": None}
-        ],
+        "content": [{"type": "text", "text": text, "annotations": None, "_meta": None}],
         "structuredContent": structured_content(envelope),
         "isError": envelope.status == "error",
         "resultType": "complete",

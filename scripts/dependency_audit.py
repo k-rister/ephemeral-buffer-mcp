@@ -76,12 +76,20 @@ def load_exceptions(path: Path) -> list[dict[str, Any]]:
         if (
             not isinstance(vulnerability_ids, list)
             or not vulnerability_ids
-            or any(not isinstance(item, str) or not item.strip() for item in vulnerability_ids)
+            or any(
+                not isinstance(item, str) or not item.strip()
+                for item in vulnerability_ids
+            )
         ):
             raise ValueError(f"Exception for {package} must list vulnerability IDs")
         if len(vulnerability_ids) != len(set(vulnerability_ids)):
-            raise ValueError(f"Exception for {package} contains duplicate vulnerability IDs")
-        if not isinstance(exception.get("issue"), str) or not exception["issue"].strip():
+            raise ValueError(
+                f"Exception for {package} contains duplicate vulnerability IDs"
+            )
+        if (
+            not isinstance(exception.get("issue"), str)
+            or not exception["issue"].strip()
+        ):
             raise ValueError(f"Exception for {package} must link a tracking issue")
 
     return exceptions
@@ -111,7 +119,9 @@ def validate_report(
     errors: list[str] = []
     observed_records: dict[str, int] = {name: 0 for name in exception_by_package}
     observed_ids: dict[str, set[str]] = {name: set() for name in exception_by_package}
-    observed_versions: dict[str, set[str]] = {name: set() for name in exception_by_package}
+    observed_versions: dict[str, set[str]] = {
+        name: set() for name in exception_by_package
+    }
     accepted_ids: dict[str, set[str]] = {name: set() for name in exception_by_package}
 
     for dependency in report["dependencies"]:
@@ -122,7 +132,11 @@ def validate_report(
         version = dependency.get("version")
         vulnerabilities = dependency.get("vulns")
         if "skip_reason" in dependency:
-            if dependency["skip_reason"] == EDITABLE_SKIP_REASON and isinstance(name, str) and name:
+            if (
+                dependency["skip_reason"] == EDITABLE_SKIP_REASON
+                and isinstance(name, str)
+                and name
+            ):
                 continue
             errors.append("pip-audit returned an unapproved skipped dependency record")
             continue
@@ -130,7 +144,9 @@ def validate_report(
             errors.append("pip-audit returned a dependency without a name and version")
             continue
         if not isinstance(vulnerabilities, list):
-            errors.append(f"pip-audit returned malformed vulnerabilities for {name}=={version}")
+            errors.append(
+                f"pip-audit returned malformed vulnerabilities for {name}=={version}"
+            )
             continue
 
         normalized_name = name.casefold()
@@ -138,11 +154,12 @@ def validate_report(
         if exception is not None:
             observed_records[normalized_name] += 1
         for vulnerability in vulnerabilities:
-            if (
-                not isinstance(vulnerability, dict)
-                or not isinstance(vulnerability.get("id"), str)
+            if not isinstance(vulnerability, dict) or not isinstance(
+                vulnerability.get("id"), str
             ):
-                errors.append(f"pip-audit returned a malformed vulnerability for {name}=={version}")
+                errors.append(
+                    f"pip-audit returned a malformed vulnerability for {name}=={version}"
+                )
                 continue
             vulnerability_id = vulnerability["id"]
             if exception is None:
@@ -220,7 +237,9 @@ def run_audit(
         command.extend(("--local", "--skip-editable"))
     else:
         if requirements is None:
-            raise ValueError("requirements is required unless installed mode is enabled")
+            raise ValueError(
+                "requirements is required unless installed mode is enabled"
+            )
         command.extend(("-r", str(requirements)))
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode not in (0, 1):

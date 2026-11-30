@@ -107,12 +107,16 @@ def validate_embeddings(vectors: Any, expected_count: int) -> dict[str, Any]:
     array = np.asarray(vectors, dtype=np.float32)
     expected_shape = (expected_count, EXPECTED_EMBEDDING_DIMENSIONS)
     if array.shape != expected_shape:
-        raise AssertionError(f"expected embedding shape {expected_shape}, got {array.shape}")
+        raise AssertionError(
+            f"expected embedding shape {expected_shape}, got {array.shape}"
+        )
     if not np.isfinite(array).all():
         raise AssertionError("embedding vectors contain non-finite values")
     norms = np.linalg.norm(array, axis=1)
     if not np.allclose(norms, 1.0, rtol=1e-4, atol=1e-4):
-        raise AssertionError(f"embedding vectors are not L2-normalized: norms={norms.tolist()}")
+        raise AssertionError(
+            f"embedding vectors are not L2-normalized: norms={norms.tolist()}"
+        )
     return {
         "passed": True,
         "shape": list(array.shape),
@@ -141,9 +145,13 @@ def _loaded_embedding_model(engine: Any) -> Any:
     """Return the model owned by the engine after its supported load operation."""
     model = engine._semantic_index.embedding_model
     if model is None:
-        raise RuntimeError("engine reported a successful model load but has no loaded embedding model")
+        raise RuntimeError(
+            "engine reported a successful model load but has no loaded embedding model"
+        )
     if type(model).__name__ == "_DeterministicTestEmbedding":
-        raise RuntimeError("the engine loaded deterministic test embeddings instead of the real model")
+        raise RuntimeError(
+            "the engine loaded deterministic test embeddings instead of the real model"
+        )
     if getattr(model, "model_name", None) != MODEL_NAME:
         raise RuntimeError(
             "the loaded embedding model does not match the expected real model "
@@ -200,7 +208,9 @@ def run_smoke(
 
         stage = "embedding_inference"
         vectors = list(model.embed(EMBEDDING_INPUTS))
-        report["checks"]["embeddings"] = validate_embeddings(vectors, len(EMBEDDING_INPUTS))
+        report["checks"]["embeddings"] = validate_embeddings(
+            vectors, len(EMBEDDING_INPUTS)
+        )
 
         stage = "semantic_search"
         capture = engine.ingest(CAPTURE_TEXT, label="real-model-compatibility-smoke")
@@ -252,7 +262,9 @@ def write_report(report: Mapping[str, Any], path: str | Path) -> None:
     """Write one indented JSON report, creating its parent directory if needed."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    target.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def ensure_failure_report(
@@ -268,7 +280,10 @@ def ensure_failure_report(
             existing = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             existing = None
-        if isinstance(existing, dict) and existing.get("status") in {"passed", "failed"}:
+        if isinstance(existing, dict) and existing.get("status") in {
+            "passed",
+            "failed",
+        }:
             return False
 
     report = _new_report(lane)
@@ -285,7 +300,9 @@ def ensure_failure_report(
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lane", default="local", help="dependency lane name for the report")
+    parser.add_argument(
+        "--lane", default="local", help="dependency lane name for the report"
+    )
     parser.add_argument(
         "--report",
         default="real-model-compatibility.json",

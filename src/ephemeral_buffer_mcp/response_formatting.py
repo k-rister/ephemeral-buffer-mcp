@@ -23,6 +23,7 @@ def bounded_summary_text(value: str, max_bytes: int, marker: str) -> tuple[str, 
 
 def bounded_json_text(value: str, max_bytes: int, marker: str) -> tuple[str, bool]:
     """Bound the escaped JSON representation of metadata strings."""
+
     def escaped_bytes(text: str) -> int:
         return len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2
 
@@ -44,9 +45,7 @@ def bounded_json_text(value: str, max_bytes: int, marker: str) -> tuple[str, boo
     return "".join(prefix) + marker, True
 
 
-def truncate_utf8_with_marker(
-    value: str, max_bytes: int, marker: str
-) -> Optional[str]:
+def truncate_utf8_with_marker(value: str, max_bytes: int, marker: str) -> Optional[str]:
     """Truncate UTF-8 text to a byte limit while retaining a visible marker."""
     marker_bytes = marker.encode("utf-8")
     if max_bytes < len(marker_bytes):

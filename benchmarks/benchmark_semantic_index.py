@@ -63,8 +63,18 @@ _LINE_TEMPLATES = (
     "INFO  {ts} linking target {mod} with {d} objects",
 )
 _MODULES = (
-    "parser", "lexer", "router", "storage", "auth", "metrics", "socket",
-    "scheduler", "renderer", "codegen", "planner", "cache",
+    "parser",
+    "lexer",
+    "router",
+    "storage",
+    "auth",
+    "metrics",
+    "socket",
+    "scheduler",
+    "renderer",
+    "codegen",
+    "planner",
+    "cache",
 )
 
 
@@ -92,7 +102,9 @@ def build_fixture(line_count: int, seed: int = 1) -> str:
     Lines are varied in vocabulary and length so embedding cost resembles real
     build or test output rather than a repeated short sentence.
     """
-    positions = {line_number: index for index, line_number in needle_positions(line_count)}
+    positions = {
+        line_number: index for index, line_number in needle_positions(line_count)
+    }
     rng = random.Random(seed)
     lines = []
     for index in range(line_count):
@@ -150,13 +162,17 @@ def measure_once(
 
     timing = {"semantic_index_seconds": 0.0}
     first_index, first_line = positions[0]
+
     def record_indexing_duration(elapsed_seconds: float) -> None:
         timing["semantic_index_seconds"] += elapsed_seconds
 
     with engine.observe_semantic_indexing(record_indexing_duration):
         started = time.perf_counter()
         first = engine.search(
-            NEEDLES[first_index]["query"], mode=mode, capture_id=capture.capture_id, top_k=top_k
+            NEEDLES[first_index]["query"],
+            mode=mode,
+            capture_id=capture.capture_id,
+            top_k=top_k,
         )
         first_search_seconds = time.perf_counter() - started
         index_state = engine.wait_for_capture_index(capture.capture_id)
@@ -168,7 +184,10 @@ def measure_once(
     for needle_index, line_number in positions:
         started = time.perf_counter()
         result = engine.search(
-            NEEDLES[needle_index]["query"], mode=mode, capture_id=capture.capture_id, top_k=top_k
+            NEEDLES[needle_index]["query"],
+            mode=mode,
+            capture_id=capture.capture_id,
+            top_k=top_k,
         )
         subsequent_times.append(time.perf_counter() - started)
         needle_ranks[NEEDLES[needle_index]["id"]] = _needle_rank(result, line_number)
@@ -223,18 +242,24 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "samples": len(samples),
         "needle_ranks": [sample["needle_ranks"] for sample in samples],
         "needle_hit_at_1": sum(1 for rank in ranks if rank == 1) / len(ranks),
-        "needle_mrr": sum(1.0 / rank for rank in ranks if rank is not None) / len(ranks),
+        "needle_mrr": sum(1.0 / rank for rank in ranks if rank is not None)
+        / len(ranks),
         "first_search_semantic_coverage": [
             sample["first_search_semantic_coverage"] for sample in samples
         ],
         "first_search_pending_rate": sum(
-            1 for sample in samples if sample["first_search_semantic_coverage"] == "pending"
-        ) / len(samples),
+            1
+            for sample in samples
+            if sample["first_search_semantic_coverage"] == "pending"
+        )
+        / len(samples),
         "first_search_needle_ranks": first_ranks,
-        "first_search_needle_hit_at_1": sum(1 for rank in first_ranks if rank == 1) / len(first_ranks),
+        "first_search_needle_hit_at_1": sum(1 for rank in first_ranks if rank == 1)
+        / len(first_ranks),
         "first_search_needle_mrr": sum(
             1.0 / rank for rank in first_ranks if rank is not None
-        ) / len(first_ranks),
+        )
+        / len(first_ranks),
     }
     for phase in PHASES:
         values = [float(sample[phase]) for sample in samples]
@@ -272,7 +297,9 @@ def run_benchmark(
     engine = EphemeralEngine(**options)
     try:
         started = time.perf_counter()
-        warmup = engine.ingest("semantic index benchmark warmup", label="semantic-index-warmup")
+        warmup = engine.ingest(
+            "semantic index benchmark warmup", label="semantic-index-warmup"
+        )
         if engine.index_capture(warmup.capture_id) != "ready":
             raise RuntimeError("semantic index warmup did not become ready")
         model_load_seconds = time.perf_counter() - started
@@ -302,7 +329,9 @@ def run_benchmark(
             "overlap": engine_stats["semantic_chunk_overlap"],
         },
         "test_embeddings": os.environ.get("EPHEMERAL_TEST_EMBEDDINGS") == "1",
-        "engine_options": {key: value for key, value in options.items() if key != "max_captures"},
+        "engine_options": {
+            key: value for key, value in options.items() if key != "max_captures"
+        },
         "mode": mode,
         "samples": samples,
         "semantic_wait_seconds": engine_stats["semantic_wait_seconds"],
@@ -340,56 +369,82 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
     ]
     for measurement in result["measurements"]:
         samples = measurement["samples"]
-        runs.append(wr.run(
-            f"lines-{measurement['line_count']}",
-            labels={"line_count": measurement["line_count"], "mode": result["mode"], "cache_state": "warm"},
-            measurements={
-                "output_bytes": wr.measurement("bytes", value=measurement["output_bytes"]),
-                "chunk_count": wr.measurement("count", value=measurement["chunk_count"]),
-                "semantic_chunk_count": wr.measurement("count", value=measurement["semantic_chunk_count"]),
-                "throughput_per_second": wr.measurement(
-                    "per_second",
-                    median=measurement["semantic_chunks_per_second_median"],
-                    samples=samples,
-                    note="semantic chunks embedded per second",
-                ),
-                "first_search_pending_rate": wr.measurement(
-                    "ratio", value=measurement["first_search_pending_rate"], samples=samples
-                ),
-                "first_search_needle_hit_at_1": wr.measurement(
-                    "score", value=measurement["first_search_needle_hit_at_1"], samples=samples
-                ),
-                "first_search_needle_mrr": wr.measurement(
-                    "score", value=measurement["first_search_needle_mrr"], samples=samples
-                ),
-                "needle_hit_at_1": wr.measurement("score", value=measurement["needle_hit_at_1"], samples=samples),
-                "needle_mrr": wr.measurement("score", value=measurement["needle_mrr"], samples=samples),
-            },
-            phases=[
-                wr.phase(
-                    field.removesuffix("_seconds"),
-                    median=measurement[f"{field}_median"],
-                    p95=measurement[f"{field}_p95"],
-                    samples=samples,
-                )
-                for field in PHASES
-            ],
-        ))
+        runs.append(
+            wr.run(
+                f"lines-{measurement['line_count']}",
+                labels={
+                    "line_count": measurement["line_count"],
+                    "mode": result["mode"],
+                    "cache_state": "warm",
+                },
+                measurements={
+                    "output_bytes": wr.measurement(
+                        "bytes", value=measurement["output_bytes"]
+                    ),
+                    "chunk_count": wr.measurement(
+                        "count", value=measurement["chunk_count"]
+                    ),
+                    "semantic_chunk_count": wr.measurement(
+                        "count", value=measurement["semantic_chunk_count"]
+                    ),
+                    "throughput_per_second": wr.measurement(
+                        "per_second",
+                        median=measurement["semantic_chunks_per_second_median"],
+                        samples=samples,
+                        note="semantic chunks embedded per second",
+                    ),
+                    "first_search_pending_rate": wr.measurement(
+                        "ratio",
+                        value=measurement["first_search_pending_rate"],
+                        samples=samples,
+                    ),
+                    "first_search_needle_hit_at_1": wr.measurement(
+                        "score",
+                        value=measurement["first_search_needle_hit_at_1"],
+                        samples=samples,
+                    ),
+                    "first_search_needle_mrr": wr.measurement(
+                        "score",
+                        value=measurement["first_search_needle_mrr"],
+                        samples=samples,
+                    ),
+                    "needle_hit_at_1": wr.measurement(
+                        "score", value=measurement["needle_hit_at_1"], samples=samples
+                    ),
+                    "needle_mrr": wr.measurement(
+                        "score", value=measurement["needle_mrr"], samples=samples
+                    ),
+                },
+                phases=[
+                    wr.phase(
+                        field.removesuffix("_seconds"),
+                        median=measurement[f"{field}_median"],
+                        p95=measurement[f"{field}_p95"],
+                        samples=samples,
+                    )
+                    for field in PHASES
+                ],
+            )
+        )
     return wr.build_result(
         workload="semantic-index",
         kind="benchmark",
         producer="benchmark_semantic_index.py",
         producer_schema_version=result["schema_version"],
         fixture_version=result["fixture_version"],
-        parameters=_json_safe({
-            "line_counts": [measurement["line_count"] for measurement in result["measurements"]],
-            "samples": result["samples"],
-            "mode": result["mode"],
-            "semantic_wait_seconds": result["semantic_wait_seconds"],
-            "semantic_chunking": result["semantic_chunking"],
-            "engine_options": result["engine_options"],
-            "test_embeddings": result["test_embeddings"],
-        }),
+        parameters=_json_safe(
+            {
+                "line_counts": [
+                    measurement["line_count"] for measurement in result["measurements"]
+                ],
+                "samples": result["samples"],
+                "mode": result["mode"],
+                "semantic_wait_seconds": result["semantic_wait_seconds"],
+                "semantic_chunking": result["semantic_chunking"],
+                "engine_options": result["engine_options"],
+                "test_embeddings": result["test_embeddings"],
+            }
+        ),
         environment_desc=wr.environment(
             embedding_model=result["embedding_model"],
             embedding_threads=result["embedding_threads"],
@@ -428,8 +483,12 @@ def main() -> None:
         default=DEFAULT_LINE_COUNTS,
         help="Capture sizes to measure (default: 16 256 2048 8192)",
     )
-    parser.add_argument("--samples", type=int, default=3, help="Fresh captures per size")
-    parser.add_argument("--mode", choices=SEARCH_MODES, default="hybrid", help="Search mode to time")
+    parser.add_argument(
+        "--samples", type=int, default=3, help="Fresh captures per size"
+    )
+    parser.add_argument(
+        "--mode", choices=SEARCH_MODES, default="hybrid", help="Search mode to time"
+    )
     parser.add_argument(
         "--embedding-model",
         help="Hugging Face ONNX model ID to measure (default: EPHEMERAL_EMBEDDING_MODEL or the engine default)",
@@ -439,9 +498,15 @@ def main() -> None:
         type=int,
         help="ONNX Runtime thread count (default: EPHEMERAL_EMBEDDING_THREADS or the runtime default)",
     )
-    parser.add_argument("--semantic-chunk-lines", type=int, help="Maximum lines per semantic window")
-    parser.add_argument("--semantic-chunk-bytes", type=int, help="UTF-8 byte cap per semantic window")
-    parser.add_argument("--semantic-chunk-overlap", type=int, help="Lines shared by consecutive windows")
+    parser.add_argument(
+        "--semantic-chunk-lines", type=int, help="Maximum lines per semantic window"
+    )
+    parser.add_argument(
+        "--semantic-chunk-bytes", type=int, help="UTF-8 byte cap per semantic window"
+    )
+    parser.add_argument(
+        "--semantic-chunk-overlap", type=int, help="Lines shared by consecutive windows"
+    )
     parser.add_argument(
         "--semantic-wait-seconds",
         type=float,
@@ -469,7 +534,10 @@ def main() -> None:
             engine_options[option] = value
     try:
         result = run_benchmark(
-            tuple(args.line_counts), args.samples, mode=args.mode, engine_options=engine_options
+            tuple(args.line_counts),
+            args.samples,
+            mode=args.mode,
+            engine_options=engine_options,
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -493,7 +561,11 @@ def main() -> None:
             encoding="utf-8",
         )
     if args.result:
-        wr.write_result(workload_result(result), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(result),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
 
 
 if __name__ == "__main__":

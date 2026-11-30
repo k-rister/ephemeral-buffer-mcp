@@ -12,7 +12,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from benchmarks.benchmark_agent_ab import TASK_FIXTURE_VERSION
-from benchmarks.benchmark_agent_ab_repository_fixture import PROFILE, build_manifest, create_fixture
+from benchmarks.benchmark_agent_ab_repository_fixture import (
+    PROFILE,
+    build_manifest,
+    create_fixture,
+)
 from tests.paths import REPOSITORY_ROOT
 
 
@@ -24,7 +28,12 @@ class TestRepositoryFixture(unittest.TestCase):
         self.assertEqual(manifest["profile"], PROFILE)
         self.assertIn("synthetic", manifest["privacy"])
         self.assertEqual(len(manifest["tasks"]), 4)
-        self.assertTrue(all("repository_checks.py" in task["prompt"] for task in manifest["tasks"].values()))
+        self.assertTrue(
+            all(
+                "repository_checks.py" in task["prompt"]
+                for task in manifest["tasks"].values()
+            )
+        )
         for task in manifest["tasks"].values():
             criteria = task["success_criteria"]
             self.assertTrue(criteria["description"])
@@ -40,7 +49,10 @@ class TestRepositoryFixture(unittest.TestCase):
             targeted["required_phrases"],
             ["TARGETED_SIGNAL", "src/packet_parser/parser.py"],
         )
-        self.assertEqual(targeted["required_source_locations"], [{"path": "src/packet_parser/parser.py", "line": 12}])
+        self.assertEqual(
+            targeted["required_source_locations"],
+            [{"path": "src/packet_parser/parser.py", "line": 12}],
+        )
         self.assertEqual(targeted["required_line_numbers"], [32])
         self.assertIn(
             "source location in the format `<path>:<source-line>`",
@@ -53,8 +65,12 @@ class TestRepositoryFixture(unittest.TestCase):
         self.assertIn("correct source location", targeted["description"])
         self.assertIn("correct command-output line number", targeted["description"])
         build = manifest["tasks"]["build-log-search"]["success_criteria"]
-        self.assertEqual(build["required_phrases"], ["BUILD_FAILURE_SIGNAL", "src/parser.c"])
-        self.assertEqual(build["required_source_locations"], [{"path": "src/parser.c", "line": 917}])
+        self.assertEqual(
+            build["required_phrases"], ["BUILD_FAILURE_SIGNAL", "src/parser.c"]
+        )
+        self.assertEqual(
+            build["required_source_locations"], [{"path": "src/parser.c", "line": 917}]
+        )
 
     def test_fixture_has_layout_and_deterministic_workflow_output(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -65,12 +81,16 @@ class TestRepositoryFixture(unittest.TestCase):
             self.assertTrue((destination / "tests/test_parser.py").is_file())
             checks = destination / "tools/repository_checks.py"
             self.assertTrue(checks.stat().st_mode & 0o111)
-            output = subprocess.check_output(["python3", str(checks), "targeted"], text=True)
+            output = subprocess.check_output(
+                ["python3", str(checks), "targeted"], text=True
+            )
             self.assertIn("TARGETED_SIGNAL in src/packet_parser/parser.py", output)
             self.assertIn(":12", output)
             output_lines = output.splitlines()
             self.assertEqual(len(output_lines), 32)
-            self.assertTrue(output_lines[31].startswith("inspection result: TARGETED_SIGNAL"))
+            self.assertTrue(
+                output_lines[31].startswith("inspection result: TARGETED_SIGNAL")
+            )
 
     def test_fixture_rejects_nonempty_destination(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -86,16 +106,24 @@ class TestRepositoryFixture(unittest.TestCase):
             manifest = Path(directory) / "output" / "manifest.json"
             arguments = [
                 "benchmark_agent_ab_repository_fixture.py",
-                "--fixture-output", str(fixture),
-                "--manifest-output", str(manifest),
+                "--fixture-output",
+                str(fixture),
+                "--manifest-output",
+                str(manifest),
             ]
             output = io.StringIO()
-            script = REPOSITORY_ROOT / "benchmarks" / "benchmark_agent_ab_repository_fixture.py"
+            script = (
+                REPOSITORY_ROOT
+                / "benchmarks"
+                / "benchmark_agent_ab_repository_fixture.py"
+            )
             with patch.object(sys, "argv", arguments), redirect_stdout(output):
                 runpy.run_path(str(script), run_name="__main__")
 
             self.assertTrue((fixture / "tools/repository_checks.py").is_file())
-            self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), build_manifest())
+            self.assertEqual(
+                json.loads(manifest.read_text(encoding="utf-8")), build_manifest()
+            )
             self.assertEqual(json.loads(output.getvalue())["manifest"], str(manifest))
 
 

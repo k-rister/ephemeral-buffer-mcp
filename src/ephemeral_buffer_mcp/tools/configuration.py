@@ -28,7 +28,9 @@ def set_semantic_index_budget(
             return _execution_error_json("index_budget_disabled", message)
         return f"Error: {message}"
     try:
-        return json.dumps(_active_engine().set_max_indexed_chunks(max_indexed_chunks), sort_keys=True)
+        return json.dumps(
+            _active_engine().set_max_indexed_chunks(max_indexed_chunks), sort_keys=True
+        )
     except (TypeError, ValueError) as exc:
         if __invocation_mode == "mcp":
             return _execution_error_json("invalid_index_budget", str(exc))

@@ -207,7 +207,9 @@ async def _verify_bound_socket_path(bound_socket, path):
         not stat.S_ISSOCK(path_stat_after.st_mode)
         or path_identity_before != path_identity_after
     ):
-        raise RuntimeError(f"Socket path changed while verifying the bound listener: {path}")
+        raise RuntimeError(
+            f"Socket path changed while verifying the bound listener: {path}"
+        )
     return path_identity_after
 
 
@@ -308,7 +310,9 @@ def _require_socket_ready():
     if not _SOCKET_STARTUP_EVENT.wait(timeout=SOCKET_STARTUP_TIMEOUT_SECONDS):
         if _allow_stdio_without_socket():
             log_event(
-                LOGGER, logging.WARNING, "socket_unavailable_stdio_continues",
+                LOGGER,
+                logging.WARNING,
+                "socket_unavailable_stdio_continues",
                 reason="startup timeout",
             )
             return
@@ -319,7 +323,9 @@ def _require_socket_ready():
     if socket_state == "failed":
         if _allow_stdio_without_socket():
             log_event(
-                LOGGER, logging.WARNING, "socket_unavailable_stdio_continues",
+                LOGGER,
+                logging.WARNING,
+                "socket_unavailable_stdio_continues",
                 reason=socket_failure,
             )
             return
@@ -357,7 +363,9 @@ async def _read_socket_payload(reader: asyncio.StreamReader, read_limit: int) ->
             payload_bytes=payload_length,
             max_payload_bytes=read_limit,
         )
-        raise ValueError(f"CLI payload exceeds the {read_limit:,}-byte socket payload limit")
+        raise ValueError(
+            f"CLI payload exceeds the {read_limit:,}-byte socket payload limit"
+        )
     return await _read_exact(reader, payload_length, "socket_request_bytes")
 
 
@@ -479,9 +487,7 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                     return None
                 if not data:
                     return None
-                request = decode_socket_request(
-                    data, allow_legacy_missing_text=True
-                )
+                request = decode_socket_request(data, allow_legacy_missing_text=True)
                 try:
                     args, kwargs = request_adapter(request)
                 except (TypeError, ValueError) as exc:
@@ -612,10 +618,20 @@ def run_socket_server():
             except FileNotFoundError:
                 pass
             except OSError as exc:
-                log_event(LOGGER, logging.ERROR, "socket_probe_failed", socket_path=SOCKET_PATH, error_type=type(exc).__name__)
-                raise RuntimeError(f"Unable to verify existing socket {SOCKET_PATH}: {exc}") from exc
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "socket_probe_failed",
+                    socket_path=SOCKET_PATH,
+                    error_type=type(exc).__name__,
+                )
+                raise RuntimeError(
+                    f"Unable to verify existing socket {SOCKET_PATH}: {exc}"
+                ) from exc
             else:
-                log_event(LOGGER, logging.ERROR, "socket_conflict", socket_path=SOCKET_PATH)
+                log_event(
+                    LOGGER, logging.ERROR, "socket_conflict", socket_path=SOCKET_PATH
+                )
                 raise RuntimeError(f"Socket already in use at {SOCKET_PATH}")
             finally:
                 probe.close()
@@ -623,9 +639,7 @@ def run_socket_server():
         async def _main():
             nonlocal bound_socket_identity
             global _SOCKET_STARTUP_GATED
-            socket_backlog = (
-                MAX_ACTIVE_SOCKET_CLIENTS + MAX_QUEUED_SOCKET_CLIENTS
-            )
+            socket_backlog = MAX_ACTIVE_SOCKET_CLIENTS + MAX_QUEUED_SOCKET_CLIENTS
             _SOCKET_STARTUP_GATED = True
             server = await asyncio.start_unix_server(
                 handle_socket_client,
@@ -635,7 +649,9 @@ def run_socket_server():
             async with server:
                 bound_sockets = server.sockets or ()
                 if not bound_sockets:
-                    raise RuntimeError("Unix socket listener has no bound socket descriptor")
+                    raise RuntimeError(
+                        "Unix socket listener has no bound socket descriptor"
+                    )
                 bound_socket_identity = await _verify_bound_socket_path(
                     bound_sockets[0], SOCKET_PATH
                 )
@@ -648,7 +664,9 @@ def run_socket_server():
     except Exception as e:
         failure = f"{type(e).__name__}: {e}"
         _set_socket_state("failed", failure)
-        log_event(LOGGER, logging.ERROR, "socket_server_failed", error_type=type(e).__name__)
+        log_event(
+            LOGGER, logging.ERROR, "socket_server_failed", error_type=type(e).__name__
+        )
         LOGGER.exception("socket_server_exception")
         # Preserve the established stderr diagnostic for callers and tests
         # that capture the server's direct error stream.

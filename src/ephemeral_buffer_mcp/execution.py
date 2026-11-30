@@ -45,7 +45,14 @@ except ImportError:  # pragma: no cover - durable execution requires Linux.
 
 EXECUTION_SCHEMA_VERSION = 2
 LEGACY_EXECUTION_SCHEMA_VERSION = 1
-PHASE_STATUSES = ("pending", "started", "completed", "failed", "interrupted", "timed_out")
+PHASE_STATUSES = (
+    "pending",
+    "started",
+    "completed",
+    "failed",
+    "interrupted",
+    "timed_out",
+)
 RESUME_POLICIES = ("safe", "allow-unsafe")
 MAX_EXECUTION_ID_BYTES = 256
 MAX_PHASE_NAME_BYTES = 256
@@ -64,7 +71,9 @@ MAX_EXECUTION_OUTPUT_CHUNK_BYTES = 8 * 1024
 MAX_EXECUTION_RECORD_PREVIEW_BYTES = 8 * 1024
 MAX_EXECUTION_RETIRE_BATCH = 20
 JSON_OUTPUT_EXPANSION_BOUND = 6
-CommandRunner = Callable[[str, Optional[str], int, Optional[float]], Tuple[str, int, bool, int, bool]]
+CommandRunner = Callable[
+    [str, Optional[str], int, Optional[float]], Tuple[str, int, bool, int, bool]
+]
 ProcessCleanup = Callable[[], None]
 OutputHandler = Callable[[Dict[str, Any], str, Dict[str, Any]], Optional[str]]
 
@@ -98,8 +107,6 @@ class ExecutionRecordError(ValueError):
         super().__init__(message)
         self.reason_code = reason_code
         self.schema_version = schema_version
-
-
 
 
 class ExecutionListDiagnostic(dict):
@@ -199,14 +206,28 @@ def _normalize_v1_record(record: Dict[str, Any]) -> Dict[str, Any]:
             )
             item.setdefault("timeout_seconds", None)
             for key in (
-                "structured_metrics", "events", "attempt_results", "output",
-                "result", "error", "process_id", "process_group_id",
-                "process_start_time", "process_boot_id", "process_launch_token",
+                "structured_metrics",
+                "events",
+                "attempt_results",
+                "output",
+                "result",
+                "error",
+                "process_id",
+                "process_group_id",
+                "process_start_time",
+                "process_boot_id",
+                "process_launch_token",
                 "process_containment",
             ):
-                default = {} if key == "structured_metrics" else [] if key in {
-                    "events", "attempt_results"
-                } else "" if key == "output" else None
+                default = (
+                    {}
+                    if key == "structured_metrics"
+                    else []
+                    if key in {"events", "attempt_results"}
+                    else ""
+                    if key == "output"
+                    else None
+                )
                 item.setdefault(key, default)
             item.setdefault(
                 "process_fence_pending",
@@ -245,13 +266,17 @@ def _validate_execution_record(
 
     def require_text(value: Any, field: str, max_bytes: int) -> None:
         if not isinstance(value, str) or not value:
-            raise _record_error(execution_id, f"{field} must be a bounded non-empty string")
+            raise _record_error(
+                execution_id, f"{field} must be a bounded non-empty string"
+            )
         try:
             too_long = len(value.encode("utf-8")) > max_bytes
         except UnicodeEncodeError:
             too_long = True
         if too_long:
-            raise _record_error(execution_id, f"{field} must be a bounded non-empty string")
+            raise _record_error(
+                execution_id, f"{field} must be a bounded non-empty string"
+            )
 
     if record.get("execution_id") != execution_id:
         raise _record_error(execution_id, "execution_id does not match its record path")
@@ -262,7 +287,11 @@ def _validate_execution_record(
     require_text(record.get("created_at"), "created_at", 64)
     require_text(record.get("updated_at"), "updated_at", 64)
     if record.get("execution_status") not in (
-        "pending", "running", "completed", "partial", "interrupted"
+        "pending",
+        "running",
+        "completed",
+        "partial",
+        "interrupted",
     ):
         raise _record_error(execution_id, "execution_status is invalid")
     if not isinstance(record.get("partial"), bool):
@@ -296,17 +325,23 @@ def _validate_execution_record(
         ):
             raise _record_error(execution_id, f"{prefix}.attempts is invalid")
         if not isinstance(phase.get("process_fence_pending"), bool):
-            raise _record_error(execution_id, f"{prefix}.process_fence_pending must be a boolean")
+            raise _record_error(
+                execution_id, f"{prefix}.process_fence_pending must be a boolean"
+            )
         if phase.get("side_effects") not in ("none", "unsafe"):
             raise _record_error(execution_id, f"{prefix}.side_effects is invalid")
         if not isinstance(phase.get("unsafe_side_effects"), bool):
-            raise _record_error(execution_id, f"{prefix}.unsafe_side_effects must be a boolean")
+            raise _record_error(
+                execution_id, f"{prefix}.unsafe_side_effects must be a boolean"
+            )
         if phase["unsafe_side_effects"] != (phase["side_effects"] == "unsafe"):
             raise _record_error(execution_id, f"{prefix} side-effect fields disagree")
         if not isinstance(phase.get("events"), list) or not all(
             isinstance(event, dict) for event in phase["events"]
         ):
-            raise _record_error(execution_id, f"{prefix}.events must be a list of objects")
+            raise _record_error(
+                execution_id, f"{prefix}.events must be a list of objects"
+            )
         if not isinstance(phase.get("attempt_results"), list) or not all(
             isinstance(result, dict) for result in phase["attempt_results"]
         ):
@@ -314,14 +349,24 @@ def _validate_execution_record(
                 execution_id,
                 f"{prefix}.attempt_results must be a list of objects",
             )
-        if phase.get("result") is not None and not isinstance(phase.get("result"), dict):
-            raise _record_error(execution_id, f"{prefix}.result must be an object or null")
+        if phase.get("result") is not None and not isinstance(
+            phase.get("result"), dict
+        ):
+            raise _record_error(
+                execution_id, f"{prefix}.result must be an object or null"
+            )
         if phase.get("output") is not None and not isinstance(phase.get("output"), str):
-            raise _record_error(execution_id, f"{prefix}.output must be a string or null")
+            raise _record_error(
+                execution_id, f"{prefix}.output must be a string or null"
+            )
         if phase.get("error") is not None and not isinstance(phase.get("error"), str):
-            raise _record_error(execution_id, f"{prefix}.error must be a string or null")
+            raise _record_error(
+                execution_id, f"{prefix}.error must be a string or null"
+            )
         if not isinstance(phase.get("structured_metrics"), dict):
-            raise _record_error(execution_id, f"{prefix}.structured_metrics must be an object")
+            raise _record_error(
+                execution_id, f"{prefix}.structured_metrics must be an object"
+            )
         try:
             _json_copy(phase["structured_metrics"], f"{prefix}.structured_metrics")
         except ValueError as exc:
@@ -332,9 +377,13 @@ def _validate_execution_record(
         try:
             if "timeout_seconds" not in phase:
                 raise ValueError("timeout_seconds is missing")
-            _validate_positive_number(phase["timeout_seconds"], f"{prefix}.timeout_seconds")
+            _validate_positive_number(
+                phase["timeout_seconds"], f"{prefix}.timeout_seconds"
+            )
         except ValueError as exc:
-            raise _record_error(execution_id, f"{prefix}.timeout_seconds is invalid") from exc
+            raise _record_error(
+                execution_id, f"{prefix}.timeout_seconds is invalid"
+            ) from exc
         max_output_bytes = phase.get("max_output_bytes")
         if (
             isinstance(max_output_bytes, bool)
@@ -345,7 +394,9 @@ def _validate_execution_record(
             raise _record_error(execution_id, f"{prefix}.max_output_bytes is invalid")
         idempotency_key = phase.get("idempotency_key")
         if idempotency_key is not None:
-            require_text(idempotency_key, f"{prefix}.idempotency_key", MAX_PHASE_NAME_BYTES)
+            require_text(
+                idempotency_key, f"{prefix}.idempotency_key", MAX_PHASE_NAME_BYTES
+            )
         for key in ("process_id", "process_group_id"):
             value = phase.get(key)
             if value is not None and (
@@ -381,7 +432,9 @@ def _validate_execution_record(
             allow_nan=False,
         ).encode("utf-8")
     except (TypeError, ValueError, UnicodeError) as exc:
-        raise _record_error(execution_id, "record contains invalid JSON values") from exc
+        raise _record_error(
+            execution_id, "record contains invalid JSON values"
+        ) from exc
     if len(encoded) > MAX_EXECUTION_STATE_BYTES:
         raise _record_error(execution_id, "record exceeds the size limit")
     return record
@@ -434,11 +487,15 @@ def _validate_max_output(value: Any, field_name: str, limit: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 512:
         raise ValueError(f"{field_name} must be an integer of at least 512 bytes")
     if value > limit:
-        raise ValueError(f"{field_name} cannot exceed the configured {limit:,}-byte limit")
+        raise ValueError(
+            f"{field_name} cannot exceed the configured {limit:,}-byte limit"
+        )
     return value
 
 
-def _validate_text(value: Any, field_name: str, max_bytes: int, allow_empty: bool = False) -> str:
+def _validate_text(
+    value: Any, field_name: str, max_bytes: int, allow_empty: bool = False
+) -> str:
     if not isinstance(value, str) or (not allow_empty and not value):
         expected = "a non-empty string" if not allow_empty else "a string"
         raise ValueError(f"{field_name} must be {expected}")
@@ -469,8 +526,6 @@ class _DigestingReader:
     def hexdigest(self) -> str:
         """Return the SHA-256 digest of all bytes read so far."""
         return self.digest.hexdigest()
-
-
 
 
 class ExecutionStore:
@@ -508,7 +563,9 @@ class ExecutionStore:
                 f"{MAX_EXECUTION_STATE_BYTES:,} bytes"
             )
         if self.checkpoint_reserve_bytes >= self.quota_bytes:
-            raise ValueError("execution checkpoint reserve must be smaller than the quota")
+            raise ValueError(
+                "execution checkpoint reserve must be smaller than the quota"
+            )
         self._lock = threading.RLock()
 
     @staticmethod
@@ -542,8 +599,14 @@ class ExecutionStore:
         compact = {
             key: record.get(key)
             for key in (
-                "schema_version", "execution_id", "label", "created_at",
-                "updated_at", "execution_status", "partial", "resume_policy",
+                "schema_version",
+                "execution_id",
+                "label",
+                "created_at",
+                "updated_at",
+                "execution_status",
+                "partial",
+                "resume_policy",
             )
         }
         if record.get("background_error") is not None:
@@ -552,8 +615,13 @@ class ExecutionStore:
             {
                 key: phase.get(key)
                 for key in (
-                    "name", "status", "side_effects", "unsafe_side_effects",
-                    "attempts", "error", "process_fence_pending",
+                    "name",
+                    "status",
+                    "side_effects",
+                    "unsafe_side_effects",
+                    "attempts",
+                    "error",
+                    "process_fence_pending",
                     "blocked_reason_code",
                 )
             }
@@ -698,20 +766,30 @@ class ExecutionStore:
                     or reserved_bytes < 0
                 ):
                     raise ValueError("invalid checkpoint reservation")
-            except (OSError, json.JSONDecodeError, UnicodeError, AttributeError, ValueError):
-                entries.append({
-                    "path": path,
-                    "execution_id": None,
-                    "reserved_bytes": 0,
-                    "invalid": True,
-                })
+            except (
+                OSError,
+                json.JSONDecodeError,
+                UnicodeError,
+                AttributeError,
+                ValueError,
+            ):
+                entries.append(
+                    {
+                        "path": path,
+                        "execution_id": None,
+                        "reserved_bytes": 0,
+                        "invalid": True,
+                    }
+                )
                 continue
-            entries.append({
-                "path": path,
-                "execution_id": execution_id,
-                "reserved_bytes": reserved_bytes,
-                "invalid": False,
-            })
+            entries.append(
+                {
+                    "path": path,
+                    "execution_id": execution_id,
+                    "reserved_bytes": reserved_bytes,
+                    "invalid": False,
+                }
+            )
         return entries
 
     def _reserved_checkpoint_bytes_locked(
@@ -746,7 +824,9 @@ class ExecutionStore:
         ).encode("utf-8")
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(mode="wb", dir=self.state_dir, delete=False) as stream:
+            with tempfile.NamedTemporaryFile(
+                mode="wb", dir=self.state_dir, delete=False
+            ) as stream:
                 temporary = Path(stream.name)
                 stream.write(encoded)
                 stream.flush()
@@ -759,15 +839,23 @@ class ExecutionStore:
 
     def reserve_checkpoint(self, execution_id: str, reserved_bytes: int) -> None:
         """Reserve bounded record growth before starting a durable phase."""
-        if isinstance(reserved_bytes, bool) or not isinstance(reserved_bytes, int) or reserved_bytes < 0:
+        if (
+            isinstance(reserved_bytes, bool)
+            or not isinstance(reserved_bytes, int)
+            or reserved_bytes < 0
+        ):
             raise ValueError("checkpoint reservation must be a non-negative integer")
         with self._lock:
             with self._record_lease():
                 self._ensure_state_dir()
                 if not self.is_locked(execution_id):
-                    raise RuntimeError("checkpoint reservations require the execution lease")
+                    raise RuntimeError(
+                        "checkpoint reservations require the execution lease"
+                    )
                 self._cleanup_temporary_files_locked()
-                record_bytes, summary_bytes, _, temporary_bytes = self._managed_file_sizes()
+                record_bytes, summary_bytes, _, temporary_bytes = (
+                    self._managed_file_sizes()
+                )
                 other_reserved = self._reserved_checkpoint_bytes_locked(
                     exclude_execution_id=execution_id,
                     clean_stale=True,
@@ -822,16 +910,24 @@ class ExecutionStore:
         self._reject_symlink(self.state_dir, "state directory")
         if not self.state_dir.exists():
             if require_exists:
-                raise ValueError(f"execution state directory does not exist: {self.state_dir}")
+                raise ValueError(
+                    f"execution state directory does not exist: {self.state_dir}"
+                )
             return False
         if not self.state_dir.is_dir():
-            raise ValueError(f"execution state directory is not a private directory: {self.state_dir}")
+            raise ValueError(
+                f"execution state directory is not a private directory: {self.state_dir}"
+            )
         state_stat = self.state_dir.stat()
         current_uid = getattr(os, "getuid", lambda: None)()
         if current_uid is not None and state_stat.st_uid != current_uid:
-            raise ValueError(f"execution state directory is not owned by the current user: {self.state_dir}")
+            raise ValueError(
+                f"execution state directory is not owned by the current user: {self.state_dir}"
+            )
         if require_private_mode and stat.S_IMODE(state_stat.st_mode) & 0o077:
-            raise ValueError(f"execution state directory is not private: {self.state_dir}")
+            raise ValueError(
+                f"execution state directory is not private: {self.state_dir}"
+            )
         return True
 
     @staticmethod
@@ -878,7 +974,9 @@ class ExecutionStore:
         if not sys.platform.startswith("linux"):
             raise RuntimeError("durable execution leases require a Linux platform")
         if fcntl is None:
-            raise RuntimeError("durable execution leases require Linux file-locking support")
+            raise RuntimeError(
+                "durable execution leases require Linux file-locking support"
+            )
         self._ensure_state_dir()
         lock_path = self._lock_path(execution_id)
         self._reject_symlink(lock_path, "lock file")
@@ -888,7 +986,8 @@ class ExecutionStore:
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except (BlockingIOError, OSError) as exc:
                 if isinstance(exc, BlockingIOError) or getattr(exc, "errno", None) in {
-                    errno.EACCES, errno.EAGAIN,
+                    errno.EACCES,
+                    errno.EAGAIN,
                 }:
                     raise ExecutionBusyError(
                         f"Execution '{execution_id}' is already running"
@@ -917,7 +1016,8 @@ class ExecutionStore:
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except (BlockingIOError, OSError) as exc:
                 if isinstance(exc, BlockingIOError) or getattr(exc, "errno", None) in {
-                    errno.EACCES, errno.EAGAIN,
+                    errno.EACCES,
+                    errno.EAGAIN,
                 }:
                     return True
                 raise
@@ -963,8 +1063,13 @@ class ExecutionStore:
                     {
                         key: phase.get(key)
                         for key in (
-                            "name", "status", "side_effects", "unsafe_side_effects",
-                            "attempts", "error", "process_fence_pending",
+                            "name",
+                            "status",
+                            "side_effects",
+                            "unsafe_side_effects",
+                            "attempts",
+                            "error",
+                            "process_fence_pending",
                             "blocked_reason_code",
                         )
                     }
@@ -974,7 +1079,9 @@ class ExecutionStore:
                     summary_record, ensure_ascii=False, sort_keys=True
                 ).encode("utf-8")
                 previous_record_bytes = path.stat().st_size if path.exists() else 0
-                previous_summary_bytes = summary_path.stat().st_size if summary_path.exists() else 0
+                previous_summary_bytes = (
+                    summary_path.stat().st_size if summary_path.exists() else 0
+                )
                 current_accounted_bytes = record_bytes + summary_bytes + temporary_bytes
                 projected_accounted_bytes = (
                     current_accounted_bytes
@@ -987,7 +1094,8 @@ class ExecutionStore:
                 own_reservation = sum(
                     entry["reserved_bytes"]
                     for entry in reservation_entries
-                    if not entry["invalid"] and entry["execution_id"] == record["execution_id"]
+                    if not entry["invalid"]
+                    and entry["execution_id"] == record["execution_id"]
                 )
                 if own_reservation and not self.is_locked(record["execution_id"]):
                     own_reservation = 0
@@ -995,7 +1103,9 @@ class ExecutionStore:
                     exclude_execution_id=record["execution_id"],
                     clean_stale=True,
                 )
-                committed_growth = max(0, projected_accounted_bytes - current_accounted_bytes)
+                committed_growth = max(
+                    0, projected_accounted_bytes - current_accounted_bytes
+                )
                 if own_reservation and committed_growth > own_reservation:
                     raise ValueError(
                         "execution checkpoint exceeded its reserved growth; "
@@ -1089,7 +1199,9 @@ class ExecutionStore:
                             temporary_file_bytes += info.st_size
                         continue
                     if path.name.startswith("."):
-                        if path.name in {".records.lock"} or path.name.endswith(".lock"):
+                        if path.name in {".records.lock"} or path.name.endswith(
+                            ".lock"
+                        ):
                             continue
                         if path.name.startswith(".checkpoint-"):
                             continue
@@ -1100,7 +1212,9 @@ class ExecutionStore:
                         temporary_file_bytes += info.st_size
                         continue
                     if path.name.endswith(".summary.json"):
-                        summary_paths[path.name.removesuffix(".summary.json") + ".json"] = path
+                        summary_paths[
+                            path.name.removesuffix(".summary.json") + ".json"
+                        ] = path
                         summary_bytes += info.st_size
                     elif path.name.endswith(".json"):
                         record_paths[path.name] = path
@@ -1113,12 +1227,16 @@ class ExecutionStore:
                 try:
                     with path.open("r", encoding="utf-8") as stream:
                         record = json.load(stream)
-                    execution_id = record.get("execution_id") if isinstance(record, dict) else None
+                    execution_id = (
+                        record.get("execution_id") if isinstance(record, dict) else None
+                    )
                     if (
                         not isinstance(execution_id, str)
                         or self._filename(execution_id) != name
                         or not isinstance(record.get("phases"), list)
-                        or not all(isinstance(phase, dict) for phase in record["phases"])
+                        or not all(
+                            isinstance(phase, dict) for phase in record["phases"]
+                        )
                     ):
                         invalid_record_count += 1
                         continue
@@ -1163,7 +1281,10 @@ class ExecutionStore:
             paired_count = len(main_names & summary_names)
             try:
                 filesystem_path = self.state_dir
-                while not filesystem_path.exists() and filesystem_path != filesystem_path.parent:
+                while (
+                    not filesystem_path.exists()
+                    and filesystem_path != filesystem_path.parent
+                ):
                     filesystem_path = filesystem_path.parent
                 disk = shutil.disk_usage(filesystem_path)
                 filesystem = {
@@ -1174,7 +1295,9 @@ class ExecutionStore:
                 filesystem = {"total_bytes": None, "free_bytes": None}
 
             record_storage_limit = self.quota_bytes - self.checkpoint_reserve_bytes
-            capacity_confident = invalid_reservation_count == 0 and uncertain_lock_count == 0
+            capacity_confident = (
+                invalid_reservation_count == 0 and uncertain_lock_count == 0
+            )
             available = (
                 max(
                     0,
@@ -1224,7 +1347,9 @@ class ExecutionStore:
         execution_id: str,
         *,
         ignore_active_lease: bool = False,
-    ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], Optional[Path], Optional[Path]]:
+    ) -> Tuple[
+        Dict[str, Any], Optional[Dict[str, Any]], Optional[Path], Optional[Path]
+    ]:
         record_path = self._path(execution_id)
         summary_path = self._summary_path(execution_id)
         item: Dict[str, Any] = {
@@ -1253,7 +1378,9 @@ class ExecutionStore:
             item["reason"] = "record or matching summary is missing"
             return item, None, None, None
         except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            error_type = "ValueError" if isinstance(exc, ValueError) else type(exc).__name__
+            error_type = (
+                "ValueError" if isinstance(exc, ValueError) else type(exc).__name__
+            )
             item["reason"] = f"record pair is unreadable: {error_type}"
             return item, None, None, None
 
@@ -1266,24 +1393,29 @@ class ExecutionStore:
             "execution_status": status,
             "updated_at": updated_at,
         }
-        item.update({
-            "label": label,
-            "execution_status": status,
-            "updated_at": updated_at,
-            "record_bytes": record_size,
-            "summary_bytes": summary_size,
-            "projected_reclaimed_bytes": record_size + summary_size,
-        })
+        item.update(
+            {
+                "label": label,
+                "execution_status": status,
+                "updated_at": updated_at,
+                "record_bytes": record_size,
+                "summary_bytes": summary_size,
+                "projected_reclaimed_bytes": record_size + summary_size,
+            }
+        )
         if not ignore_active_lease:
             try:
                 if self.is_locked(execution_id):
                     item["reason"] = "execution has an active lease"
                     return item, record_metadata, record_path, summary_path
             except (OSError, ValueError) as exc:
-                item["reason"] = f"execution lease state is uncertain: {type(exc).__name__}"
+                item["reason"] = (
+                    f"execution lease state is uncertain: {type(exc).__name__}"
+                )
                 return item, record_metadata, record_path, summary_path
         if record.get("execution_status") == "running" or any(
-            phase.get("status") == "started" or phase.get("process_fence_pending") is True
+            phase.get("status") == "started"
+            or phase.get("process_fence_pending") is True
             for phase in record["phases"]
         ):
             item["reason"] = "execution is started or fence-pending"
@@ -1305,16 +1437,22 @@ class ExecutionStore:
         parent_stat = parent.stat()
         current_uid = getattr(os, "getuid", lambda: None)()
         if current_uid is not None and parent_stat.st_uid != current_uid:
-            raise ValueError("archive_path parent directory must be owned by the current user")
+            raise ValueError(
+                "archive_path parent directory must be owned by the current user"
+            )
         if stat.S_IMODE(parent_stat.st_mode) & 0o022:
-            raise ValueError("archive_path parent directory must not be group/world writable")
+            raise ValueError(
+                "archive_path parent directory must not be group/world writable"
+            )
         self._reject_symlink(target, "archive file")
         try:
             target.relative_to(self.state_dir)
         except ValueError:
             pass
         else:
-            raise ValueError("archive_path must be outside the execution state directory")
+            raise ValueError(
+                "archive_path must be outside the execution state directory"
+            )
         if target.exists():
             raise ValueError("archive_path already exists")
         if not os.access(parent, os.W_OK):
@@ -1360,7 +1498,11 @@ class ExecutionStore:
                         digest = self._filename(record_metadata["execution_id"])
                         for member_name, source_path, size_key in (
                             (f"records/{digest}", record_path, "record_bytes"),
-                            (f"records/{digest[:-5]}.summary.json", summary_path, "summary_bytes"),
+                            (
+                                f"records/{digest[:-5]}.summary.json",
+                                summary_path,
+                                "summary_bytes",
+                            ),
                         ):
                             size = item[size_key]
                             info = tarfile.TarInfo(member_name)
@@ -1370,17 +1512,21 @@ class ExecutionStore:
                             with source_path.open("rb") as source:
                                 digesting_source = _DigestingReader(source)
                                 archive.addfile(info, digesting_source)
-                                source_digests[member_name] = digesting_source.hexdigest()
-                        manifest.append({
-                            "execution_id": record_metadata["execution_id"],
-                            "label": record_metadata.get("label", ""),
-                            "execution_status": record_metadata.get(
-                                "execution_status", "unknown"
-                            ),
-                            "record": f"records/{digest}",
-                            "summary": f"records/{digest[:-5]}.summary.json",
-                            "source_bytes": item["projected_reclaimed_bytes"],
-                        })
+                                source_digests[member_name] = (
+                                    digesting_source.hexdigest()
+                                )
+                        manifest.append(
+                            {
+                                "execution_id": record_metadata["execution_id"],
+                                "label": record_metadata.get("label", ""),
+                                "execution_status": record_metadata.get(
+                                    "execution_status", "unknown"
+                                ),
+                                "record": f"records/{digest}",
+                                "summary": f"records/{digest[:-5]}.summary.json",
+                                "source_bytes": item["projected_reclaimed_bytes"],
+                            }
+                        )
                     manifest_bytes = json.dumps(
                         {"schema_version": 1, "executions": manifest},
                         ensure_ascii=False,
@@ -1413,7 +1559,9 @@ class ExecutionStore:
         if not isinstance(execution_ids, list) or not execution_ids:
             raise ValueError("execution_ids must be a non-empty list")
         if len(execution_ids) > MAX_EXECUTION_RETIRE_BATCH:
-            raise ValueError(f"execution_ids may contain at most {MAX_EXECUTION_RETIRE_BATCH} items")
+            raise ValueError(
+                f"execution_ids may contain at most {MAX_EXECUTION_RETIRE_BATCH} items"
+            )
         normalized_ids = []
         for execution_id in execution_ids:
             normalized_ids.append(
@@ -1424,10 +1572,14 @@ class ExecutionStore:
         if not isinstance(dry_run, bool):
             raise ValueError("dry_run must be a boolean")
 
-        initial = [self._retirement_snapshot(execution_id) for execution_id in normalized_ids]
+        initial = [
+            self._retirement_snapshot(execution_id) for execution_id in normalized_ids
+        ]
         initial_items = [entry[0] for entry in initial]
         projected = sum(
-            item["projected_reclaimed_bytes"] for item in initial_items if item["eligible"]
+            item["projected_reclaimed_bytes"]
+            for item in initial_items
+            if item["eligible"]
         )
         if dry_run:
             return {
@@ -1476,7 +1628,9 @@ class ExecutionStore:
                     self._retirement_snapshot(execution_id, ignore_active_lease=True)
                     for execution_id in normalized_ids
                 ]
-                blocked_items = [entry[0] for entry in refreshed if not entry[0]["eligible"]]
+                blocked_items = [
+                    entry[0] for entry in refreshed if not entry[0]["eligible"]
+                ]
                 if blocked_items:
                     return {
                         "status": "refused",
@@ -1508,12 +1662,18 @@ class ExecutionStore:
                         record_member = f"records/{record_path.name}"
                         summary_member = f"records/{summary_path.name}"
                         if (
-                            record_path.stat(follow_symlinks=False).st_size != item["record_bytes"]
-                            or summary_path.stat(follow_symlinks=False).st_size != item["summary_bytes"]
-                            or archive_digests.get(record_member) != self._file_digest(record_path)
-                            or archive_digests.get(summary_member) != self._file_digest(summary_path)
+                            record_path.stat(follow_symlinks=False).st_size
+                            != item["record_bytes"]
+                            or summary_path.stat(follow_symlinks=False).st_size
+                            != item["summary_bytes"]
+                            or archive_digests.get(record_member)
+                            != self._file_digest(record_path)
+                            or archive_digests.get(summary_member)
+                            != self._file_digest(summary_path)
                         ):
-                            raise ValueError("selected execution state changed during retirement")
+                            raise ValueError(
+                                "selected execution state changed during retirement"
+                            )
                         reservation = self._reservation_path(item["execution_id"])
                         self._reject_symlink(reservation, "checkpoint reservation")
                         try:
@@ -1536,10 +1696,12 @@ class ExecutionStore:
                             summary_path.unlink()
                             record_path.unlink()
                         except (OSError, ValueError) as exc:
-                            removal_errors.append({
-                                "execution_id": item["execution_id"],
-                                "error": type(exc).__name__,
-                            })
+                            removal_errors.append(
+                                {
+                                    "execution_id": item["execution_id"],
+                                    "error": type(exc).__name__,
+                                }
+                            )
                             continue
                         retired.append(item)
                         reservation = self._reservation_path(item["execution_id"])
@@ -1550,14 +1712,18 @@ class ExecutionStore:
                             except FileNotFoundError:
                                 pass
                         except (OSError, ValueError) as exc:
-                            removal_errors.append({
-                                "execution_id": item["execution_id"],
-                                "error": type(exc).__name__,
-                            })
+                            removal_errors.append(
+                                {
+                                    "execution_id": item["execution_id"],
+                                    "error": type(exc).__name__,
+                                }
+                            )
                     try:
                         self._fsync_directory(self.state_dir)
                     except OSError as exc:
-                        removal_errors.append({"execution_id": None, "error": type(exc).__name__})
+                        removal_errors.append(
+                            {"execution_id": None, "error": type(exc).__name__}
+                        )
                 return {
                     "status": "partial" if removal_errors else "ok",
                     "dry_run": False,
@@ -1630,7 +1796,9 @@ class ExecutionStore:
             except FileNotFoundError as exc:
                 raise KeyError(f"Execution '{execution_id}' was not found") from exc
             except OSError as exc:
-                raise ValueError(f"Execution '{execution_id}' has unreadable state") from exc
+                raise ValueError(
+                    f"Execution '{execution_id}' has unreadable state"
+                ) from exc
             truncated = len(raw_preview) > MAX_EXECUTION_RECORD_PREVIEW_BYTES
             raw_preview = raw_preview[:MAX_EXECUTION_RECORD_PREVIEW_BYTES]
             preview_text = "[preview omitted because it could not be safely sanitized]"
@@ -1666,15 +1834,19 @@ class ExecutionStore:
                         elif "side_effects" in value:
                             preview_redacted = True
                         for key in (
-                            "unsafe_side_effects", "process_fence_pending",
+                            "unsafe_side_effects",
+                            "process_fence_pending",
                         ):
                             if isinstance(value.get(key), bool):
                                 safe_phase[key] = value[key]
                             elif key in value:
                                 preview_redacted = True
                         if set(value) - {
-                            "status", "attempts", "side_effects",
-                            "unsafe_side_effects", "process_fence_pending",
+                            "status",
+                            "attempts",
+                            "side_effects",
+                            "unsafe_side_effects",
+                            "process_fence_pending",
                         }:
                             preview_redacted = True
                         return safe_phase
@@ -1688,7 +1860,11 @@ class ExecutionStore:
                             preview_redacted = True
                         status = parsed_preview.get("execution_status")
                         if status in (
-                            "pending", "running", "completed", "partial", "interrupted"
+                            "pending",
+                            "running",
+                            "completed",
+                            "partial",
+                            "interrupted",
                         ):
                             safe_preview["execution_status"] = status
                         elif "execution_status" in parsed_preview:
@@ -1703,12 +1879,16 @@ class ExecutionStore:
                             safe_preview["phases"] = [
                                 phase_preview
                                 for phase in phases
-                                if (phase_preview := allowlisted_phase(phase)) is not None
+                                if (phase_preview := allowlisted_phase(phase))
+                                is not None
                             ]
                         elif "phases" in parsed_preview:
                             preview_redacted = True
                         if set(parsed_preview) - {
-                            "schema_version", "execution_status", "partial", "phases",
+                            "schema_version",
+                            "execution_status",
+                            "partial",
+                            "phases",
                         }:
                             preview_redacted = True
                     else:
@@ -1728,13 +1908,14 @@ class ExecutionStore:
             schema_version = error.schema_version
             if (
                 not isinstance(schema_version, (str, int, float, bool))
-                or isinstance(schema_version, float) and not math.isfinite(schema_version)
+                or isinstance(schema_version, float)
+                and not math.isfinite(schema_version)
             ):
                 schema_version = None
             if isinstance(schema_version, str):
-                schema_version = schema_version.encode("utf-8", errors="replace")[:64].decode(
-                    "utf-8", errors="ignore"
-                )
+                schema_version = schema_version.encode("utf-8", errors="replace")[
+                    :64
+                ].decode("utf-8", errors="ignore")
             return {
                 "status": (
                     "unsupported_record"
@@ -1751,9 +1932,7 @@ class ExecutionStore:
                 "record_preview_sanitized": True,
                 "record_preview_redacted": preview_redacted,
                 "record_preview_truncated": (
-                    truncated
-                    or info.st_size > len(raw_preview)
-                    or preview_omitted
+                    truncated or info.st_size > len(raw_preview) or preview_omitted
                 ),
             }
 
@@ -1792,19 +1971,15 @@ class ExecutionStore:
                 phase.get("blocked_reason_code"),
             )
             already_pending = (
-                status == "interrupted"
-                and phase.get("process_fence_pending") is True
+                status == "interrupted" and phase.get("process_fence_pending") is True
             )
             previous_reason_code = phase.get("blocked_reason_code")
             outcome = process_control._terminate_stale_process_outcome(phase)
             blocked_reason_code = outcome.blocked_reason_code
-            if (
-                not outcome.confirmed
-                and previous_reason_code in {
-                    "CLEANUP_HOOK_UNAVAILABLE",
-                    "CLEANUP_HOOK_FAILED",
-                }
-            ):
+            if not outcome.confirmed and previous_reason_code in {
+                "CLEANUP_HOOK_UNAVAILABLE",
+                "CLEANUP_HOOK_FAILED",
+            }:
                 # The runner's cleanup hook is the actionable blocker for an
                 # injected runner; generic process inspection cannot replace it.
                 blocked_reason_code = previous_reason_code
@@ -1827,7 +2002,9 @@ class ExecutionStore:
                     changed = True
             elif previous_reason_code != blocked_reason_code:
                 if not outcome.confirmed and not phase.get("error"):
-                    phase["error"] = "process termination is pending before the phase can resume"
+                    phase["error"] = (
+                        "process termination is pending before the phase can resume"
+                    )
                 elif outcome.confirmed and phase.get("error") == (
                     "process termination is pending before the phase can resume"
                 ):
@@ -1892,9 +2069,7 @@ class ExecutionStore:
                 path.name.removesuffix(".summary.json") + ".json": path
                 for path in self.state_dir.glob("*.summary.json")
                 if (
-                    self._is_record_digest(
-                        path.name.removesuffix(".summary.json")
-                    )
+                    self._is_record_digest(path.name.removesuffix(".summary.json"))
                     and is_not_symlink(path)
                 )
             }
@@ -1935,9 +2110,7 @@ class ExecutionStore:
                     if (
                         isinstance(parsed, dict)
                         and isinstance(parsed.get("execution_id"), str)
-                        and self._matches_record_filename(
-                            parsed["execution_id"], name
-                        )
+                        and self._matches_record_filename(parsed["execution_id"], name)
                     ):
                         discovered = parsed
                         break
@@ -1945,15 +2118,17 @@ class ExecutionStore:
                 if discovered is not None:
                     execution_id = discovered["execution_id"]
                     updated_at = discovered.get("updated_at")
-                    entries.append((
-                        updated_at
-                        if isinstance(updated_at, str)
-                        else self._listing_file_sort_time(
-                            main_path or summary_path
-                        ),
-                        name,
-                        {"execution_id": execution_id},
-                    ))
+                    entries.append(
+                        (
+                            updated_at
+                            if isinstance(updated_at, str)
+                            else self._listing_file_sort_time(
+                                main_path or summary_path
+                            ),
+                            name,
+                            {"execution_id": execution_id},
+                        )
+                    )
                     continue
 
                 # The full record is the authoritative source. If it cannot be
@@ -1972,10 +2147,9 @@ class ExecutionStore:
                             if isinstance(summary, dict)
                             else None
                         )
-                        if (
-                            isinstance(candidate_id, str)
-                            and self._matches_record_filename(candidate_id, name)
-                        ):
+                        if isinstance(
+                            candidate_id, str
+                        ) and self._matches_record_filename(candidate_id, name):
                             execution_id = candidate_id
                             candidate_updated_at = summary.get("updated_at")
                             if isinstance(candidate_updated_at, str):
@@ -2002,7 +2176,7 @@ class ExecutionStore:
             else:
                 entries.sort(key=lambda item: (item[0], item[1]), reverse=True)
             if limit is not None:
-                entries = entries[offset:offset + limit]
+                entries = entries[offset : offset + limit]
             elif offset:
                 entries = entries[offset:]
             selected = []
@@ -2094,8 +2268,12 @@ class PhaseExecutionManager:
     ) -> Dict[str, Any]:
         if not isinstance(raw_phase, dict):
             raise ValueError(f"phases[{index}] must be an object")
-        name = _validate_text(raw_phase.get("name"), f"phases[{index}].name", MAX_PHASE_NAME_BYTES)
-        command = _validate_text(raw_phase.get("command"), f"phases[{index}].command", 16 * 1024)
+        name = _validate_text(
+            raw_phase.get("name"), f"phases[{index}].name", MAX_PHASE_NAME_BYTES
+        )
+        command = _validate_text(
+            raw_phase.get("command"), f"phases[{index}].command", 16 * 1024
+        )
         cwd = raw_phase.get("cwd") or default_cwd
         cwd = _validate_text(cwd, f"phases[{index}].cwd", 4096)
         cwd = str(Path(cwd).expanduser().resolve(strict=False))
@@ -2110,7 +2288,9 @@ class PhaseExecutionManager:
         if "unsafe_side_effects" in raw_phase:
             unsafe_side_effects = raw_phase["unsafe_side_effects"]
             if not isinstance(unsafe_side_effects, bool):
-                raise ValueError(f"phases[{index}].unsafe_side_effects must be a boolean")
+                raise ValueError(
+                    f"phases[{index}].unsafe_side_effects must be a boolean"
+                )
             alias_side_effects = "unsafe" if unsafe_side_effects else "none"
             if "side_effects" in raw_phase and side_effects != alias_side_effects:
                 raise ValueError(
@@ -2122,9 +2302,14 @@ class PhaseExecutionManager:
         idempotency_key = raw_phase.get("idempotency_key")
         if idempotency_key is not None:
             idempotency_key = _validate_text(
-                idempotency_key, f"phases[{index}].idempotency_key", MAX_PHASE_NAME_BYTES
+                idempotency_key,
+                f"phases[{index}].idempotency_key",
+                MAX_PHASE_NAME_BYTES,
             )
-        metrics = _json_copy(raw_phase.get("structured_metrics", {}), f"phases[{index}].structured_metrics")
+        metrics = _json_copy(
+            raw_phase.get("structured_metrics", {}),
+            f"phases[{index}].structured_metrics",
+        )
         if not isinstance(metrics, dict):
             raise ValueError(f"phases[{index}].structured_metrics must be an object")
         return {
@@ -2166,23 +2351,31 @@ class PhaseExecutionManager:
     ) -> Dict[str, Any]:
         if execution_id is None:
             execution_id = f"exec_{uuid.uuid4().hex}"
-        execution_id = _validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES)
+        execution_id = _validate_text(
+            execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
+        )
         if resume_policy not in RESUME_POLICIES:
             raise ValueError("resume_policy must be 'safe' or 'allow-unsafe'")
         label = _validate_text(label or execution_id, "label", 1024)
         default_cwd = _validate_text(cwd or os.getcwd(), "cwd", 4096)
         default_timeout = _validate_positive_number(timeout_seconds, "timeout_seconds")
-        default_output = _validate_max_output(max_output_bytes, "max_output_bytes", self.max_output_bytes)
+        default_output = _validate_max_output(
+            max_output_bytes, "max_output_bytes", self.max_output_bytes
+        )
         if not isinstance(phases, list) or not phases:
             raise ValueError("phases must be a non-empty list")
         if len(phases) > MAX_EXECUTION_PHASES:
-            raise ValueError(f"phases must contain at most {MAX_EXECUTION_PHASES} items")
+            raise ValueError(
+                f"phases must contain at most {MAX_EXECUTION_PHASES} items"
+            )
         phase_output_limit = min(
             default_output,
             _max_phase_output_bytes(len(phases)),
         )
         normalized = [
-            self._validate_phase(item, index, default_cwd, default_timeout, phase_output_limit)
+            self._validate_phase(
+                item, index, default_cwd, default_timeout, phase_output_limit
+            )
             for index, item in enumerate(phases)
         ]
         names = [phase["name"] for phase in normalized]
@@ -2201,7 +2394,9 @@ class PhaseExecutionManager:
         }
 
     def _load(self, execution_id: str) -> Dict[str, Any]:
-        return self.store.load(_validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES))
+        return self.store.load(
+            _validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES)
+        )
 
     def _public(
         self,
@@ -2214,21 +2409,34 @@ class PhaseExecutionManager:
         for phase in record["phases"]:
             keys = (
                 (
-                    "name", "status", "side_effects", "unsafe_side_effects",
-                    "attempts", "error", "blocked_reason_code",
+                    "name",
+                    "status",
+                    "side_effects",
+                    "unsafe_side_effects",
+                    "attempts",
+                    "error",
+                    "blocked_reason_code",
                 )
                 if compact
                 else (
-                    "name", "status", "cwd", "timeout_seconds", "max_output_bytes",
-                    "side_effects", "unsafe_side_effects", "idempotency_key",
-                    "structured_metrics", "attempts", "events", "attempt_results",
-                    "result", "error", "blocked_reason_code",
+                    "name",
+                    "status",
+                    "cwd",
+                    "timeout_seconds",
+                    "max_output_bytes",
+                    "side_effects",
+                    "unsafe_side_effects",
+                    "idempotency_key",
+                    "structured_metrics",
+                    "attempts",
+                    "events",
+                    "attempt_results",
+                    "result",
+                    "error",
+                    "blocked_reason_code",
                 )
             )
-            item = {
-                key: phase.get(key)
-                for key in keys
-            }
+            item = {key: phase.get(key) for key in keys}
             blocked_code = (
                 phase.get("blocked_reason_code")
                 if phase.get("process_fence_pending") is True
@@ -2249,7 +2457,11 @@ class PhaseExecutionManager:
             phases.append(item)
         completed = sum(phase["status"] == "completed" for phase in record["phases"])
         next_phase = next(
-            (phase["name"] for phase in record["phases"] if phase["status"] != "completed"),
+            (
+                phase["name"]
+                for phase in record["phases"]
+                if phase["status"] != "completed"
+            ),
             None,
         )
         next_record = next(
@@ -2261,8 +2473,7 @@ class PhaseExecutionManager:
                 phase["status"] == "started" for phase in record["phases"]
             )
         attempt_limit_reached = bool(
-            next_record
-            and next_record.get("attempts", 0) >= MAX_PHASE_ATTEMPTS
+            next_record and next_record.get("attempts", 0) >= MAX_PHASE_ATTEMPTS
         )
         retry_required = bool(
             next_record
@@ -2304,7 +2515,9 @@ class PhaseExecutionManager:
                     next_phase is not None
                     and not attempt_limit_reached
                     and not execution_in_progress
-                    and not bool(next_record and next_record.get("process_fence_pending"))
+                    and not bool(
+                        next_record and next_record.get("process_fence_pending")
+                    )
                 ),
                 "retry_required": retry_required,
                 "unsafe_confirmation_required": confirmation_required,
@@ -2336,8 +2549,13 @@ class PhaseExecutionManager:
         """Validate and persist a new execution without running its phases."""
         with self._lock:
             with self._create_and_lease(
-                phases, execution_id, label, resume_policy, cwd,
-                timeout_seconds, max_output_bytes,
+                phases,
+                execution_id,
+                label,
+                resume_policy,
+                cwd,
+                timeout_seconds,
+                max_output_bytes,
             ) as record:
                 return record
 
@@ -2357,8 +2575,13 @@ class PhaseExecutionManager:
         """Create a record and retain its lease through the caller's work."""
         self._ensure_runner_capabilities()
         record = self._new_record(
-            phases, execution_id, label, resume_policy, cwd,
-            timeout_seconds, max_output_bytes,
+            phases,
+            execution_id,
+            label,
+            resume_policy,
+            cwd,
+            timeout_seconds,
+            max_output_bytes,
         )
         with self.store.lease(record["execution_id"]):
             try:
@@ -2380,14 +2603,20 @@ class PhaseExecutionManager:
             raise ValueError(f"Execution '{record['execution_id']}' already exists")
 
     def _ensure_runner_capabilities(self) -> None:
-        if self.command_runner is run_command_bounded and not process_control._process_recovery_supported():
+        if (
+            self.command_runner is run_command_bounded
+            and not process_control._process_recovery_supported()
+        ):
             raise RuntimeError(
                 "built-in durable execution requires Linux /proc, pidfd, and selector support"
             )
 
     @staticmethod
     def _first_incomplete(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        return next((phase for phase in record["phases"] if phase["status"] != "completed"), None)
+        return next(
+            (phase for phase in record["phases"] if phase["status"] != "completed"),
+            None,
+        )
 
     @staticmethod
     def _checkpoint_reservation_size(phase: Dict[str, Any]) -> int:
@@ -2417,7 +2646,9 @@ class PhaseExecutionManager:
         phase["process_fence_pending"] = True
         record["updated_at"] = _now()
         self.store.save(record)
-        phase["process_start_time"], phase["process_boot_id"] = process_control._proc_identity(process_id)
+        phase["process_start_time"], phase["process_boot_id"] = (
+            process_control._proc_identity(process_id)
+        )
         phase["process_fence_pending"] = False
         record["updated_at"] = _now()
         self.store.save(record)
@@ -2457,7 +2688,9 @@ class PhaseExecutionManager:
             return (
                 process_control.CleanupOutcome(True)
                 if cleanup_confirmed is True
-                else process_control.CleanupOutcome(False, "PROCESS_CLEANUP_UNCONFIRMED")
+                else process_control.CleanupOutcome(
+                    False, "PROCESS_CLEANUP_UNCONFIRMED"
+                )
             )
         return self._cleanup_injected_runner()
 
@@ -2484,7 +2717,8 @@ class PhaseExecutionManager:
                 else:
                     cleanup_outcome = process_control.CleanupOutcome(
                         False,
-                        phase.get("blocked_reason_code") or "PROCESS_STATE_UNVERIFIABLE",
+                        phase.get("blocked_reason_code")
+                        or "PROCESS_STATE_UNVERIFIABLE",
                     )
                 if cleanup_outcome.confirmed:
                     self._clear_process_identity(phase)
@@ -2495,7 +2729,9 @@ class PhaseExecutionManager:
                         cleanup_outcome.blocked_reason_code
                         or "PROCESS_STATE_UNVERIFIABLE"
                     )
-                    phase["error"] = "process termination is pending before the phase can resume"
+                    phase["error"] = (
+                        "process termination is pending before the phase can resume"
+                    )
                     if previous_reason_code != phase["blocked_reason_code"]:
                         _phase_event(
                             phase,
@@ -2527,7 +2763,9 @@ class PhaseExecutionManager:
             if phase["attempts"] >= MAX_PHASE_ATTEMPTS:
                 if (phase.get("result") or {}).get("error_type") == "attempt_limit":
                     return record
-                phase["error"] = f"phase exceeded the {MAX_PHASE_ATTEMPTS}-attempt limit"
+                phase["error"] = (
+                    f"phase exceeded the {MAX_PHASE_ATTEMPTS}-attempt limit"
+                )
                 phase["result"] = {"error_type": "attempt_limit"}
                 _phase_event(phase, "failed", error_type="attempt_limit")
                 self._refresh_overall_status(record)
@@ -2549,7 +2787,9 @@ class PhaseExecutionManager:
                 return record
 
             checkpoint_reservation = self._checkpoint_reservation_size(phase)
-            self.store.reserve_checkpoint(record["execution_id"], checkpoint_reservation)
+            self.store.reserve_checkpoint(
+                record["execution_id"], checkpoint_reservation
+            )
             phase["attempts"] += 1
             phase["status"] = "started"
             phase["error"] = None
@@ -2564,7 +2804,9 @@ class PhaseExecutionManager:
                 uuid.uuid4().hex if self.command_runner is run_command_bounded else None
             )
             phase["process_containment"] = (
-                process_control.PROCESS_CONTAINMENT_SUBREAPER if self.command_runner is run_command_bounded else None
+                process_control.PROCESS_CONTAINMENT_SUBREAPER
+                if self.command_runner is run_command_bounded
+                else None
             )
             phase["process_fence_pending"] = True
             _phase_event(phase, "started")
@@ -2589,7 +2831,8 @@ class PhaseExecutionManager:
                         phase["cwd"],
                         phase["max_output_bytes"],
                         phase["timeout_seconds"],
-                        process_started=lambda process_id, process_group_id: self._record_process_identity(
+                        process_started=lambda process_id,
+                        process_group_id: self._record_process_identity(
                             record, phase, process_id, process_group_id
                         ),
                         process_marker=phase["process_launch_token"],
@@ -2602,16 +2845,22 @@ class PhaseExecutionManager:
                         phase["max_output_bytes"],
                         phase["timeout_seconds"],
                     )
-                output, exit_code, truncated, original_byte_size, timed_out = command_result
+                output, exit_code, truncated, original_byte_size, timed_out = (
+                    command_result
+                )
                 command_cancelled = bool(getattr(command_result, "cancelled", False))
-                runner_cleanup_confirmed = getattr(command_result, "cleanup_confirmed", True)
+                runner_cleanup_confirmed = getattr(
+                    command_result, "cleanup_confirmed", True
+                )
                 if timed_out and self.command_runner is not run_command_bounded:
                     cleanup_outcome = self._cleanup_injected_runner()
                 else:
                     cleanup_outcome = (
                         process_control.CleanupOutcome(True)
                         if runner_cleanup_confirmed is True
-                        else process_control.CleanupOutcome(False, "PROCESS_CLEANUP_UNCONFIRMED")
+                        else process_control.CleanupOutcome(
+                            False, "PROCESS_CLEANUP_UNCONFIRMED"
+                        )
                     )
             except (KeyboardInterrupt, SystemExit) as exc:
                 runner_cleanup_confirmed = getattr(exc, "cleanup_confirmed", None)
@@ -2644,7 +2893,9 @@ class PhaseExecutionManager:
                     cleanup_outcome = (
                         process_control.CleanupOutcome(True)
                         if runner_cleanup_confirmed is True
-                        else process_control.CleanupOutcome(False, "PROCESS_CLEANUP_UNCONFIRMED")
+                        else process_control.CleanupOutcome(
+                            False, "PROCESS_CLEANUP_UNCONFIRMED"
+                        )
                     )
                 else:
                     cleanup_outcome = self._cleanup_injected_runner()
@@ -2742,8 +2993,14 @@ class PhaseExecutionManager:
     ) -> Dict[str, Any]:
         """Create an execution and run phases until they complete or block."""
         with self._create_and_lease(
-            phases, execution_id, label, resume_policy, cwd,
-            timeout_seconds, max_output_bytes, reserve_first_phase=True,
+            phases,
+            execution_id,
+            label,
+            resume_policy,
+            cwd,
+            timeout_seconds,
+            max_output_bytes,
+            reserve_first_phase=True,
         ) as record:
             record = self.store.load(record["execution_id"], recover=False)
             completed = self._run(
@@ -2762,12 +3019,16 @@ class PhaseExecutionManager:
         options: Dict[str, Any],
     ) -> str:
         """Schedule one durable execution and return its ID promptly."""
-        execution_id = _validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES)
+        execution_id = _validate_text(
+            execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
+        )
         with self._active_lock:
             if self._closing:
                 raise RuntimeError("durable execution manager is shutting down")
             if execution_id in self._active_cancellations:
-                raise ExecutionBusyError(f"Execution '{execution_id}' is already active")
+                raise ExecutionBusyError(
+                    f"Execution '{execution_id}' is already active"
+                )
             if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
                 raise ExecutionBusyError(
                     f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
@@ -2806,7 +3067,9 @@ class PhaseExecutionManager:
                 raise
             self._background_futures[execution_id] = future
             future.add_done_callback(
-                lambda done, active_id=execution_id, active_future=future,
+                lambda done,
+                active_id=execution_id,
+                active_future=future,
                 active_cancellation=cancellation_event: self._finish_background(
                     active_id, active_future, active_cancellation
                 )
@@ -2896,8 +3159,14 @@ class PhaseExecutionManager:
                     f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
                 )
             with self._create_and_lease(
-                phases, execution_id, label, resume_policy, cwd,
-                timeout_seconds, max_output_bytes, reserve_first_phase=True,
+                phases,
+                execution_id,
+                label,
+                resume_policy,
+                cwd,
+                timeout_seconds,
+                max_output_bytes,
+                reserve_first_phase=True,
             ) as record:
                 normalized_id = record["execution_id"]
             normalized_id = self._submit_background(
@@ -2916,7 +3185,9 @@ class PhaseExecutionManager:
         output_handler: Optional[OutputHandler] = None,
     ) -> Dict[str, Any]:
         """Schedule resume work and return its current persisted state promptly."""
-        execution_id = _validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES)
+        execution_id = _validate_text(
+            execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
+        )
         self.store.load(execution_id, recover=False)
         with self._active_lock:
             if self._closing:
@@ -2934,7 +3205,9 @@ class PhaseExecutionManager:
 
     def request_cancel(self, execution_id: str) -> Dict[str, Any]:
         """Request cancellation of one active execution without blocking on its lease."""
-        execution_id = _validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES)
+        execution_id = _validate_text(
+            execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
+        )
         with self._active_lock:
             cancellation_event = self._active_cancellations.get(execution_id)
             active = cancellation_event is not None
@@ -2979,7 +3252,9 @@ class PhaseExecutionManager:
         output_handler: Optional[OutputHandler] = None,
     ) -> Dict[str, Any]:
         """Continue an execution while honoring retry and unsafe-side-effect gates."""
-        execution_id = _validate_text(execution_id, "execution_id", MAX_EXECUTION_ID_BYTES)
+        execution_id = _validate_text(
+            execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
+        )
         # Avoid creating a durable lease file for a request that cannot resolve
         # to an execution record. The second read under the lease closes the
         # normal create/resume race without leaking files for typos.
@@ -3002,7 +3277,9 @@ class PhaseExecutionManager:
         with self._lock:
             return self._load(execution_id)
 
-    def public(self, execution_id: str, *, include_output: bool = False) -> Dict[str, Any]:
+    def public(
+        self, execution_id: str, *, include_output: bool = False
+    ) -> Dict[str, Any]:
         """Return a sanitized public view with current activity diagnostics."""
         with self._lock:
             execution_id = _validate_text(
@@ -3056,7 +3333,9 @@ class PhaseExecutionManager:
             record = self._load(execution_id)
             phases = record["phases"]
             if phase_name is not None:
-                phase_name = _validate_text(phase_name, "phase_name", MAX_PHASE_NAME_BYTES)
+                phase_name = _validate_text(
+                    phase_name, "phase_name", MAX_PHASE_NAME_BYTES
+                )
                 matches = [phase for phase in phases if phase["name"] == phase_name]
                 if not matches:
                     raise ExecutionPhaseNotFoundError(
@@ -3079,23 +3358,25 @@ class PhaseExecutionManager:
                     and (full_output_bytes[phase_offset] & 0xC0) == 0x80
                 ):
                     phase_offset += 1
-                retained = full_output_bytes[phase_offset:phase_offset + remaining]
+                retained = full_output_bytes[phase_offset : phase_offset + remaining]
                 output = retained.decode("utf-8", errors="ignore")
                 output_byte_size = len(full_output_bytes)
                 output_bytes = len(output.encode("utf-8"))
                 next_offset = phase_offset + output_bytes
                 result = dict(phase.get("result") or {})
                 result.pop("structured_metrics", None)
-                output_phases.append({
-                    "name": phase["name"],
-                    "status": phase["status"],
-                    "output": output,
-                    "output_byte_size": output_byte_size,
-                    "offset": phase_offset,
-                    "next_offset": next_offset,
-                    "truncated": next_offset < output_byte_size,
-                    "result": result,
-                })
+                output_phases.append(
+                    {
+                        "name": phase["name"],
+                        "status": phase["status"],
+                        "output": output,
+                        "output_byte_size": output_byte_size,
+                        "offset": phase_offset,
+                        "next_offset": next_offset,
+                        "truncated": next_offset < output_byte_size,
+                        "result": result,
+                    }
+                )
                 remaining -= output_bytes
                 if remaining <= 0:
                     remaining = 0
@@ -3159,7 +3440,9 @@ class PhaseExecutionManager:
         capacity.update(
             {
                 "background_execution_limit": MAX_BACKGROUND_EXECUTIONS,
-                "background_execution_active": sum(future.running() for future in futures),
+                "background_execution_active": sum(
+                    future.running() for future in futures
+                ),
                 "background_execution_queued": sum(
                     not future.running() and not future.done() for future in futures
                 ),

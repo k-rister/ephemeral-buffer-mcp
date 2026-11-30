@@ -25,15 +25,21 @@ def _validate_tolerances(tolerances: dict[str, Any]) -> None:
     """Reject unknown, negative, or non-finite relevance tolerances."""
     for metric, value in tolerances.items():
         if metric not in METRICS:
-            raise ValueError(f"relevance baseline has unknown tolerance metric {metric!r}")
+            raise ValueError(
+                f"relevance baseline has unknown tolerance metric {metric!r}"
+            )
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"relevance baseline tolerance {metric} must be finite and nonnegative")
+            raise ValueError(
+                f"relevance baseline tolerance {metric} must be finite and nonnegative"
+            )
         try:
             numeric = float(value)
         except (OverflowError, ValueError):
             numeric = math.inf
         if not math.isfinite(numeric) or numeric < 0:
-            raise ValueError(f"relevance baseline tolerance {metric} must be finite and nonnegative")
+            raise ValueError(
+                f"relevance baseline tolerance {metric} must be finite and nonnegative"
+            )
 
 
 def relevance_cases() -> list[dict[str, Any]]:
@@ -71,28 +77,44 @@ def relevance_cases() -> list[dict[str, Any]]:
             "ERROR database connection refused",
             [
                 [
-                    "INFO telemetry exporter started", "INFO scrape cycle completed",
-                    "WARN storage watermark near threshold", "INFO metrics archive rotated",
-                    "DETAIL counter shard four active", "INFO exporter flush successful",
-                    "INFO dashboard cache refreshed", "INFO telemetry cycle complete",
+                    "INFO telemetry exporter started",
+                    "INFO scrape cycle completed",
+                    "WARN storage watermark near threshold",
+                    "INFO metrics archive rotated",
+                    "DETAIL counter shard four active",
+                    "INFO exporter flush successful",
+                    "INFO dashboard cache refreshed",
+                    "INFO telemetry cycle complete",
                 ],
                 [
-                    "INFO database client initialized", "INFO connection pool warmed",
-                    "ERROR database connection refused retryable=true", "WARN reconnect backoff selected",
-                    "INFO service retained request", "DETAIL retry budget remains",
-                    "INFO health probe passed", "INFO diagnostic bundle ready",
+                    "INFO database client initialized",
+                    "INFO connection pool warmed",
+                    "ERROR database connection refused retryable=true",
+                    "WARN reconnect backoff selected",
+                    "INFO service retained request",
+                    "DETAIL retry budget remains",
+                    "INFO health probe passed",
+                    "INFO diagnostic bundle ready",
                 ],
                 [
-                    "INFO climate controller booted", "INFO thermostat reports stable",
-                    "WARN ventilation threshold adjusted", "INFO cooling cycle entered idle",
-                    "DETAIL ambient reading twenty one", "INFO fan speed returned to nominal",
-                    "INFO climate record archived", "INFO thermal loop ready",
+                    "INFO climate controller booted",
+                    "INFO thermostat reports stable",
+                    "WARN ventilation threshold adjusted",
+                    "INFO cooling cycle entered idle",
+                    "DETAIL ambient reading twenty one",
+                    "INFO fan speed returned to nominal",
+                    "INFO climate record archived",
+                    "INFO thermal loop ready",
                 ],
                 [
-                    "INFO batch compactor started", "INFO segment manifest loaded",
-                    "DETAIL shard count remains constant", "INFO checksum verification passed",
-                    "WARN archival queue reached half capacity", "INFO object store sync completed",
-                    "INFO compaction checkpoint written", "INFO maintenance cycle complete",
+                    "INFO batch compactor started",
+                    "INFO segment manifest loaded",
+                    "DETAIL shard count remains constant",
+                    "INFO checksum verification passed",
+                    "WARN archival queue reached half capacity",
+                    "INFO object store sync completed",
+                    "INFO compaction checkpoint written",
+                    "INFO maintenance cycle complete",
                 ],
             ],
             relevant_candidate=1,
@@ -104,28 +126,44 @@ def relevance_cases() -> list[dict[str, Any]]:
             "ECONNREFUSED: endpoint unavailable",
             [
                 [
-                    "INFO image cache mounted", "INFO thumbnail worker ready",
-                    "WARN cache refresh delayed", "INFO local asset served",
-                    "DETAIL image dimensions validated", "INFO cache entry retained",
-                    "INFO thumbnail queue drained", "INFO image pipeline idle",
+                    "INFO image cache mounted",
+                    "INFO thumbnail worker ready",
+                    "WARN cache refresh delayed",
+                    "INFO local asset served",
+                    "DETAIL image dimensions validated",
+                    "INFO cache entry retained",
+                    "INFO thumbnail queue drained",
+                    "INFO image pipeline idle",
                 ],
                 [
-                    "INFO credential verifier initialized", "INFO token signature accepted",
-                    "DETAIL account policy loaded", "INFO access scope evaluated",
-                    "INFO audit record appended", "WARN session expires soon",
-                    "INFO authentication response sent", "INFO identity check complete",
+                    "INFO credential verifier initialized",
+                    "INFO token signature accepted",
+                    "DETAIL account policy loaded",
+                    "INFO access scope evaluated",
+                    "INFO audit record appended",
+                    "WARN session expires soon",
+                    "INFO authentication response sent",
+                    "INFO identity check complete",
                 ],
                 [
-                    "INFO outbound endpoint probe started", "DETAIL socket descriptor opened",
-                    "ERROR ECONNREFUSED: endpoint unavailable", "INFO retry delay selected",
-                    "WARN alternate endpoint configured", "INFO fallback path enabled",
-                    "DETAIL request remains queued", "INFO endpoint probe complete",
+                    "INFO outbound endpoint probe started",
+                    "DETAIL socket descriptor opened",
+                    "ERROR ECONNREFUSED: endpoint unavailable",
+                    "INFO retry delay selected",
+                    "WARN alternate endpoint configured",
+                    "INFO fallback path enabled",
+                    "DETAIL request remains queued",
+                    "INFO endpoint probe complete",
                 ],
                 [
-                    "INFO scheduler heartbeat received", "INFO worker lease renewed",
-                    "DETAIL queue depth measured", "INFO background task resumed",
-                    "WARN worker utilization increased", "INFO task checkpoint persisted",
-                    "INFO scheduler cycle complete", "INFO lease monitor idle",
+                    "INFO scheduler heartbeat received",
+                    "INFO worker lease renewed",
+                    "DETAIL queue depth measured",
+                    "INFO background task resumed",
+                    "WARN worker utilization increased",
+                    "INFO task checkpoint persisted",
+                    "INFO scheduler cycle complete",
+                    "INFO lease monitor idle",
                 ],
             ],
             relevant_candidate=2,
@@ -137,28 +175,44 @@ def relevance_cases() -> list[dict[str, Any]]:
             "remote host closed TCP connection",
             [
                 [
-                    "INFO audio mixer initialized", "INFO channel levels normalized",
-                    "DETAIL equalizer profile selected", "INFO playback buffer filled",
-                    "WARN output volume adjusted", "INFO stereo stream active",
-                    "INFO audio frame rendered", "INFO mixer cycle complete",
+                    "INFO audio mixer initialized",
+                    "INFO channel levels normalized",
+                    "DETAIL equalizer profile selected",
+                    "INFO playback buffer filled",
+                    "WARN output volume adjusted",
+                    "INFO stereo stream active",
+                    "INFO audio frame rendered",
+                    "INFO mixer cycle complete",
                 ],
                 [
-                    "INFO thermal sensor sampled", "DETAIL cooling fan remains steady",
-                    "INFO voltage regulator checked", "WARN battery threshold updated",
-                    "INFO power profile applied", "DETAIL temperature within range",
-                    "INFO energy report stored", "INFO sensor cycle complete",
+                    "INFO thermal sensor sampled",
+                    "DETAIL cooling fan remains steady",
+                    "INFO voltage regulator checked",
+                    "WARN battery threshold updated",
+                    "INFO power profile applied",
+                    "DETAIL temperature within range",
+                    "INFO energy report stored",
+                    "INFO sensor cycle complete",
                 ],
                 [
-                    "INFO document renderer started", "INFO page layout selected",
-                    "DETAIL font cache loaded", "INFO vector layer rasterized",
-                    "WARN output scale rounded", "INFO preview image written",
-                    "INFO render queue drained", "INFO document task complete",
+                    "INFO document renderer started",
+                    "INFO page layout selected",
+                    "DETAIL font cache loaded",
+                    "INFO vector layer rasterized",
+                    "WARN output scale rounded",
+                    "INFO preview image written",
+                    "INFO render queue drained",
+                    "INFO document task complete",
                 ],
                 [
-                    "INFO replica synchronization started", "INFO primary node remained healthy",
-                    "WARN IO stream unexpectedly terminated", "DETAIL remote host closed TCP connection",
-                    "INFO fallback replica selected", "INFO replication resumed from checkpoint",
-                    "DETAIL pending segment count recovered", "INFO synchronization cycle complete",
+                    "INFO replica synchronization started",
+                    "INFO primary node remained healthy",
+                    "WARN IO stream unexpectedly terminated",
+                    "DETAIL remote host closed TCP connection",
+                    "INFO fallback replica selected",
+                    "INFO replication resumed from checkpoint",
+                    "DETAIL pending segment count recovered",
+                    "INFO synchronization cycle complete",
                 ],
             ],
             relevant_candidate=3,
@@ -170,28 +224,44 @@ def relevance_cases() -> list[dict[str, Any]]:
             "PaymentGateway: received 402 Payment Required",
             [
                 [
-                    "INFO renderer started", "INFO frame palette loaded",
-                    "DETAIL canvas dimensions accepted", "INFO texture atlas prepared",
-                    "WARN animation frame skipped", "INFO scene graph updated",
-                    "INFO display refresh completed", "INFO renderer idle",
+                    "INFO renderer started",
+                    "INFO frame palette loaded",
+                    "DETAIL canvas dimensions accepted",
+                    "INFO texture atlas prepared",
+                    "WARN animation frame skipped",
+                    "INFO scene graph updated",
+                    "INFO display refresh completed",
+                    "INFO renderer idle",
                 ],
                 [
-                    "INFO catalog snapshot loaded", "DETAIL product index verified",
-                    "INFO inventory cache refreshed", "WARN catalog page took longer",
-                    "INFO search index checkpointed", "DETAIL stock record normalized",
-                    "INFO catalog response assembled", "INFO inventory task complete",
+                    "INFO catalog snapshot loaded",
+                    "DETAIL product index verified",
+                    "INFO inventory cache refreshed",
+                    "WARN catalog page took longer",
+                    "INFO search index checkpointed",
+                    "DETAIL stock record normalized",
+                    "INFO catalog response assembled",
+                    "INFO inventory task complete",
                 ],
                 [
-                    "INFO integration suite started", "INFO authorization request dispatched",
-                    "DETAIL issuer response received", "FAIL PaymentGateway: received 402 Payment Required",
-                    "DETAIL card declined by issuing bank", "INFO retry disabled by policy",
-                    "INFO failure summary recorded", "INFO integration task complete",
+                    "INFO integration suite started",
+                    "INFO authorization request dispatched",
+                    "DETAIL issuer response received",
+                    "FAIL PaymentGateway: received 402 Payment Required",
+                    "DETAIL card declined by issuing bank",
+                    "INFO retry disabled by policy",
+                    "INFO failure summary recorded",
+                    "INFO integration task complete",
                 ],
                 [
-                    "INFO media transcoder started", "INFO source track inspected",
-                    "DETAIL codec profile selected", "WARN bitrate target adjusted",
-                    "INFO segment encoder warmed", "INFO output container opened",
-                    "INFO media manifest written", "INFO transcoding task complete",
+                    "INFO media transcoder started",
+                    "INFO source track inspected",
+                    "DETAIL codec profile selected",
+                    "WARN bitrate target adjusted",
+                    "INFO segment encoder warmed",
+                    "INFO output container opened",
+                    "INFO media manifest written",
+                    "INFO transcoding task complete",
                 ],
             ],
             relevant_candidate=2,
@@ -234,29 +304,36 @@ def run_relevance_benchmark(top_k: int = 3) -> dict[str, Any]:
     records = []
     try:
         captures = {
-            case["id"]: engine.ingest("\n".join(case["lines"]), label=f"relevance-{case['id']}")
+            case["id"]: engine.ingest(
+                "\n".join(case["lines"]), label=f"relevance-{case['id']}"
+            )
             for case in cases
         }
         for mode in MODES:
             for case in cases:
                 result = engine.search(
-                    case["query"], mode=mode, capture_id=captures[case["id"]].capture_id,
-                    top_k=top_k, context_lines=0,
+                    case["query"],
+                    mode=mode,
+                    capture_id=captures[case["id"]].capture_id,
+                    top_k=top_k,
+                    context_lines=0,
                 )
                 rank = _expected_range_rank(
                     result.get("matches", []), case["expected_range"]
                 )
-                records.append({
-                    "case": case["id"],
-                    "mode": mode,
-                    "query": case["query"],
-                    "expected_marker": case["expected_marker"],
-                    "expected_range": case["expected_range"],
-                    "rank": rank,
-                    "hit_at_1": rank == 1,
-                    "hit_at_k": rank is not None and rank <= top_k,
-                    "reciprocal_rank": 1.0 / rank if rank is not None else 0.0,
-                })
+                records.append(
+                    {
+                        "case": case["id"],
+                        "mode": mode,
+                        "query": case["query"],
+                        "expected_marker": case["expected_marker"],
+                        "expected_range": case["expected_range"],
+                        "rank": rank,
+                        "hit_at_1": rank == 1,
+                        "hit_at_k": rank is not None and rank <= top_k,
+                        "reciprocal_rank": 1.0 / rank if rank is not None else 0.0,
+                    }
+                )
     finally:
         # Background index work must not outlive the run and delay process exit.
         engine.shutdown()
@@ -266,9 +343,12 @@ def run_relevance_benchmark(top_k: int = 3) -> dict[str, Any]:
         mode_records = [record for record in records if record["mode"] == mode]
         summaries[mode] = {
             "queries": len(mode_records),
-            "hit_at_1": sum(record["hit_at_1"] for record in mode_records) / len(mode_records),
-            "hit_at_k": sum(record["hit_at_k"] for record in mode_records) / len(mode_records),
-            "mrr": sum(record["reciprocal_rank"] for record in mode_records) / len(mode_records),
+            "hit_at_1": sum(record["hit_at_1"] for record in mode_records)
+            / len(mode_records),
+            "hit_at_k": sum(record["hit_at_k"] for record in mode_records)
+            / len(mode_records),
+            "mrr": sum(record["reciprocal_rank"] for record in mode_records)
+            / len(mode_records),
         }
 
     return {
@@ -276,7 +356,9 @@ def run_relevance_benchmark(top_k: int = 3) -> dict[str, Any]:
         "fixture_version": FIXTURE_VERSION,
         "benchmark": "search-relevance",
         "evaluation": "deterministic-synthetic-corpus",
-        "embedding_mode": "deterministic-test" if os.environ.get("EPHEMERAL_TEST_EMBEDDINGS") == "1" else "configured-model",
+        "embedding_mode": "deterministic-test"
+        if os.environ.get("EPHEMERAL_TEST_EMBEDDINGS") == "1"
+        else "configured-model",
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "top_k": top_k,
@@ -310,15 +392,21 @@ def load_baseline(path: Path) -> dict[str, Any]:
         raise ValueError("relevance baseline summaries are missing")
     for mode in MODES:
         summary = baseline["summaries"].get(mode)
-        if not isinstance(summary, dict) or any(metric not in summary for metric in METRICS):
+        if not isinstance(summary, dict) or any(
+            metric not in summary for metric in METRICS
+        ):
             raise ValueError(f"relevance baseline is missing metrics for {mode}")
         for metric in METRICS:
             if not isinstance(summary[metric], (int, float)):
-                raise ValueError(f"relevance baseline metric {mode}.{metric} is not numeric")
+                raise ValueError(
+                    f"relevance baseline metric {mode}.{metric} is not numeric"
+                )
     return baseline
 
 
-def compare_relevance(result: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+def compare_relevance(
+    result: dict[str, Any], baseline: dict[str, Any]
+) -> dict[str, Any]:
     """Compare deterministic relevance scores and report material regressions."""
     regressions = []
     comparisons: dict[str, dict[str, Any]] = {}
@@ -386,18 +474,26 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for mode, summary in result["summaries"].items():
         errors = mode_regressions[mode]
-        runs.append(wr.run(
-            mode,
-            labels={"mode": mode, "top_k": result["top_k"]},
-            status="failure" if errors else "success",
-            measurements={
-                "queries": wr.measurement("count", value=summary["queries"]),
-                "hit_at_1": wr.measurement("score", value=summary["hit_at_1"], samples=summary["queries"]),
-                "hit_at_k": wr.measurement("score", value=summary["hit_at_k"], samples=summary["queries"]),
-                "mrr": wr.measurement("score", value=summary["mrr"], samples=summary["queries"]),
-            },
-            errors=errors,
-        ))
+        runs.append(
+            wr.run(
+                mode,
+                labels={"mode": mode, "top_k": result["top_k"]},
+                status="failure" if errors else "success",
+                measurements={
+                    "queries": wr.measurement("count", value=summary["queries"]),
+                    "hit_at_1": wr.measurement(
+                        "score", value=summary["hit_at_1"], samples=summary["queries"]
+                    ),
+                    "hit_at_k": wr.measurement(
+                        "score", value=summary["hit_at_k"], samples=summary["queries"]
+                    ),
+                    "mrr": wr.measurement(
+                        "score", value=summary["mrr"], samples=summary["queries"]
+                    ),
+                },
+                errors=errors,
+            )
+        )
     return wr.build_result(
         workload="search-relevance",
         kind="evaluation",
@@ -424,7 +520,9 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--output", type=Path)
     wr.add_result_argument(parser)
-    parser.add_argument("--baseline", type=Path, help="Optional checked-in relevance baseline JSON")
+    parser.add_argument(
+        "--baseline", type=Path, help="Optional checked-in relevance baseline JSON"
+    )
     parser.add_argument(
         "--fail-on-regression",
         action="store_true",
@@ -444,10 +542,18 @@ def main() -> None:
         result["baseline_comparison"] = comparison
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2, sort_keys=True), file=wr.report_stream(args.result))
+        args.output.write_text(
+            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    print(
+        json.dumps(result, indent=2, sort_keys=True), file=wr.report_stream(args.result)
+    )
     if args.result:
-        wr.write_result(workload_result(result), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(result),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
     if args.fail_on_regression and comparison and not comparison["passed"]:
         raise SystemExit(1)
 

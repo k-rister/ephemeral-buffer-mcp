@@ -13,19 +13,20 @@ from benchmarks.codex_profile import (
 
 
 class TestCodexProfile(unittest.TestCase):
-    def _write_configuration(self, home: Path, *, env_key: str = "RUNNER_API_KEY", openai_auth: bool = False) -> None:
+    def _write_configuration(
+        self, home: Path, *, env_key: str = "RUNNER_API_KEY", openai_auth: bool = False
+    ) -> None:
         (home / "config.toml").write_text(
-            '[model_providers.self_hosted]\n'
+            "[model_providers.self_hosted]\n"
             'name = "Self-hosted"\n'
             'base_url = "https://models.example.invalid/v1"\n'
             'wire_api = "responses"\n'
             f'env_key = "{env_key}"\n'
-            f'requires_openai_auth = {str(openai_auth).lower()}\n',
+            f"requires_openai_auth = {str(openai_auth).lower()}\n",
             encoding="utf-8",
         )
         (home / "local-eval.config.toml").write_text(
-            'model = "custom-model-v1"\n'
-            'model_provider = "self_hosted"\n',
+            'model = "custom-model-v1"\nmodel_provider = "self_hosted"\n',
             encoding="utf-8",
         )
 
@@ -34,7 +35,9 @@ class TestCodexProfile(unittest.TestCase):
         path.write_text(value, encoding="utf-8")
         return path
 
-    def _validate(self, home: Path, key_file: Path, *, env: str = "RUNNER_API_KEY") -> dict[str, str]:
+    def _validate(
+        self, home: Path, key_file: Path, *, env: str = "RUNNER_API_KEY"
+    ) -> dict[str, str]:
         return validate_codex_profile(
             codex_home=str(home),
             profile_name="local-eval",
@@ -42,7 +45,9 @@ class TestCodexProfile(unittest.TestCase):
             api_key_env=env,
         )
 
-    def test_returns_only_profile_identity_and_hashes_base_and_profile_configuration(self):
+    def test_returns_only_profile_identity_and_hashes_base_and_profile_configuration(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             home = root / "codex-home"
@@ -61,11 +66,14 @@ class TestCodexProfile(unittest.TestCase):
 
             first_hash = identity["config_sha256"]
             (home / "config.toml").write_text(
-                (home / "config.toml").read_text(encoding="utf-8")
+                (home / "config.toml")
+                .read_text(encoding="utf-8")
                 .replace("example.invalid", "changed.invalid"),
                 encoding="utf-8",
             )
-            self.assertNotEqual(first_hash, self._validate(home, key_file)["config_sha256"])
+            self.assertNotEqual(
+                first_hash, self._validate(home, key_file)["config_sha256"]
+            )
 
     def test_rejects_missing_empty_and_unreadable_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -119,7 +127,9 @@ class TestCodexProfile(unittest.TestCase):
                 read_api_key(str(root / "missing"))
             self.assertNotIn(str(root), str(caught.exception))
 
-    def test_profile_validation_returns_merged_mcp_server_names_without_persisting_them(self):
+    def test_profile_validation_returns_merged_mcp_server_names_without_persisting_them(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             home = root / "codex-home"
@@ -128,8 +138,12 @@ class TestCodexProfile(unittest.TestCase):
             with (home / "config.toml").open("a", encoding="utf-8") as config:
                 config.write('\n[mcp_servers.base_only]\ncommand = "base"\n')
                 config.write('\n[mcp_servers."vendor.mcp"]\ncommand = "vendor"\n')
-            with (home / "local-eval.config.toml").open("a", encoding="utf-8") as profile:
-                profile.write('\n[mcp_servers."ephemeral-buffer"]\ncommand = "profile"\n')
+            with (home / "local-eval.config.toml").open(
+                "a", encoding="utf-8"
+            ) as profile:
+                profile.write(
+                    '\n[mcp_servers."ephemeral-buffer"]\ncommand = "profile"\n'
+                )
                 profile.write('\n[mcp_servers.profile_only]\ncommand = "profile"\n')
             key_file = self._key_file(root)
 
@@ -144,7 +158,9 @@ class TestCodexProfile(unittest.TestCase):
                 server_names,
                 ("base_only", "ephemeral-buffer", "profile_only", "vendor.mcp"),
             )
-            self.assertEqual(set(identity), {"name", "model_id", "provider_id", "config_sha256"})
+            self.assertEqual(
+                set(identity), {"name", "model_id", "provider_id", "config_sha256"}
+            )
             self.assertNotIn("vendor.mcp", json.dumps(identity))
 
     def test_profile_validation_rejects_malformed_mcp_server_configuration(self):
@@ -153,7 +169,9 @@ class TestCodexProfile(unittest.TestCase):
             home = root / "codex-home"
             home.mkdir()
             self._write_configuration(home)
-            with (home / "local-eval.config.toml").open("a", encoding="utf-8") as profile:
+            with (home / "local-eval.config.toml").open(
+                "a", encoding="utf-8"
+            ) as profile:
                 profile.write('\nmcp_servers = "invalid"\n')
             key_file = self._key_file(root)
 

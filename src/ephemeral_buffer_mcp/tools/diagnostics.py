@@ -90,8 +90,16 @@ def _process_admission_limits(stats):
     for setting_name, stat_name, scope in (
         ("max_active_tool_work", "admission_max_active_tool_work", "process-wide"),
         ("max_queued_tool_work", "admission_max_queued_tool_work", "per event loop"),
-        ("max_active_socket_clients", "admission_max_active_socket_clients", "process-wide"),
-        ("max_queued_socket_clients", "admission_max_queued_socket_clients", "per event loop"),
+        (
+            "max_active_socket_clients",
+            "admission_max_active_socket_clients",
+            "process-wide",
+        ),
+        (
+            "max_queued_socket_clients",
+            "admission_max_queued_socket_clients",
+            "per event loop",
+        ),
     ):
         setting = getattr(settings, setting_name)
         limits[setting_name] = {
@@ -119,7 +127,9 @@ def _runtime_package_version() -> str:
         source_text = pyproject.read_text(encoding="utf-8")
     except OSError:
         source_text = ""
-    match = re.search(r'^version\s*=\s*["\']([^"\']+)["\']\s*$', source_text, re.MULTILINE)
+    match = re.search(
+        r'^version\s*=\s*["\']([^"\']+)["\']\s*$', source_text, re.MULTILINE
+    )
     if match:
         return match.group(1)
     for distribution in (
@@ -135,7 +145,9 @@ def _runtime_package_version() -> str:
 
 
 def _socket_lifecycle():
-    return importlib.import_module("..socket_transport", __package__)._socket_lifecycle()
+    return importlib.import_module(
+        "..socket_transport", __package__
+    )._socket_lifecycle()
 
 
 def _mcpserver_compatibility_diagnostics():
@@ -155,7 +167,9 @@ def get_buffer_stats() -> str:
     stats = _active_engine().get_buffer_stats()
     rss = stats["process_rss_bytes"]
     unaccounted = stats["unaccounted_rss_bytes"]
-    rss_line = "Process RSS: unavailable" if rss is None else f"Process RSS: {rss:,} bytes"
+    rss_line = (
+        "Process RSS: unavailable" if rss is None else f"Process RSS: {rss:,} bytes"
+    )
     unaccounted_line = (
         "Unaccounted RSS bytes: unavailable"
         if unaccounted is None
@@ -172,8 +186,7 @@ def get_buffer_stats() -> str:
     retry_after = stats.get("embedding_model_retry_after_seconds", 0.0)
     if load_failure and retry_after > 0:
         load_backoff_line = (
-            f"Embedding model load backoff: {load_failure} "
-            f"(retry in {retry_after:g}s)"
+            f"Embedding model load backoff: {load_failure} (retry in {retry_after:g}s)"
         )
     elif load_failure:
         load_backoff_line = f"Embedding model load retry: available ({load_failure})"
@@ -256,9 +269,7 @@ def get_buffer_stats() -> str:
     return result
 
 
-@register_tool(
-    "get_runtime_diagnostics", "diagnostics", result_policy="legacy_text"
-)
+@register_tool("get_runtime_diagnostics", "diagnostics", result_policy="legacy_text")
 @_instrument_tool("get_runtime_diagnostics")
 def get_runtime_diagnostics() -> str:
     """Returns opt-in runtime metadata without exposing captured content."""
@@ -277,7 +288,11 @@ def get_runtime_diagnostics() -> str:
     uptime_seconds = max(0, int(time.time() - _server_started_at()))
     socket_state, socket_failure = _socket_lifecycle()
     file_handler = next(
-        (handler for handler in LOGGER.handlers if isinstance(handler, logging.FileHandler)),
+        (
+            handler
+            for handler in LOGGER.handlers
+            if isinstance(handler, logging.FileHandler)
+        ),
         None,
     )
     configured_log_file = os.environ.get("EPHEMERAL_LOG_FILE", "").strip()
@@ -300,7 +315,7 @@ def get_runtime_diagnostics() -> str:
         f"Socket path: {identity.socket_path}",
         f"Socket identity source: {identity.socket_source}",
         f"Socket lifecycle: {socket_state}",
-        *( [f"Socket failure: {socket_failure}"] if socket_failure else [] ),
+        *([f"Socket failure: {socket_failure}"] if socket_failure else []),
         f"Log file: {log_file}",
         f"Log level: {log_level}",
         f"Session ID configured: {'yes' if identity.session_id is not None else 'no'}",
@@ -329,9 +344,17 @@ def get_runtime_diagnostics() -> str:
         f"Content bytes: {stats['total_bytes']:,}/{stats['max_buffer_bytes']:,}",
         f"Embedding model: {stats['embedding_model']} ({'loaded' if stats['embedding_model_loaded'] else 'not loaded'})",
         "Semantic backend: "
-        + ("available" if stats.get("semantic_backend_available", True) else "unavailable"),
+        + (
+            "available"
+            if stats.get("semantic_backend_available", True)
+            else "unavailable"
+        ),
         f"Embedding warm-up: {stats.get('embedding_warmup_state', 'not-started')}"
-        + (f" ({stats['embedding_warmup_failure']})" if stats.get("embedding_warmup_failure") else ""),
+        + (
+            f" ({stats['embedding_warmup_failure']})"
+            if stats.get("embedding_warmup_failure")
+            else ""
+        ),
         f"Lexical search backend: {stats['lexical_backend']}",
         f"Embedding cache: {stats['embedding_cache_dir'] or 'default'}",
         f"Semantic index budget adjustment: {json.dumps(stats.get('last_index_budget_adjustment', {}), sort_keys=True)}",
@@ -368,7 +391,9 @@ def get_runtime_diagnostics() -> str:
         )
     if _active_metrics().enabled:
         snapshot = _metrics_snapshot()
-        lines.append(f"Data-path bytes: {json.dumps(snapshot['bytes'], sort_keys=True)}")
+        lines.append(
+            f"Data-path bytes: {json.dumps(snapshot['bytes'], sort_keys=True)}"
+        )
         lines.append(f"Metrics summary: {json.dumps(snapshot, sort_keys=True)}")
     return "\n".join(lines)
 

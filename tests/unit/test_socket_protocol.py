@@ -44,7 +44,9 @@ class TestSocketProtocol(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "too large"):
                 encode_frame(b"1234")
 
-    def test_socket_request_round_trip_applies_defaults_and_ignores_unknown_fields(self):
+    def test_socket_request_round_trip_applies_defaults_and_ignores_unknown_fields(
+        self,
+    ):
         payload = {
             "text": "captured output",
             "content_type": "log",
@@ -96,7 +98,9 @@ class TestSocketProtocol(unittest.TestCase):
                 with self.assertRaises(SocketPayloadError):
                     decode_socket_request(json.dumps(payload).encode("utf-8"))
 
-        with self.assertRaisesRegex(SocketPayloadError, "missing required field 'text'"):
+        with self.assertRaisesRegex(
+            SocketPayloadError, "missing required field 'text'"
+        ):
             encode_socket_request({})
 
     def test_malformed_request_payloads_keep_plain_text_fallback(self):
@@ -157,13 +161,42 @@ class TestSocketProtocol(unittest.TestCase):
             {"status": "error", "message": "failed"},
             {"status": "error", "code": "", "message": "failed"},
             {"status": "error", "code": "failed"},
-            {"status": "error", "code": "failed", "message": "failed", "cleanup_confirmed": "yes"},
-            {"status": "error", "code": "failed", "message": "failed", "duration_ms": math.nan},
+            {
+                "status": "error",
+                "code": "failed",
+                "message": "failed",
+                "cleanup_confirmed": "yes",
+            },
+            {
+                "status": "error",
+                "code": "failed",
+                "message": "failed",
+                "duration_ms": math.nan,
+            },
             {"status": "ok", "label": "build", "line_count": 1, "byte_size": 1},
             {"status": "ok", "capture_id": "cap", "line_count": 1, "byte_size": 1},
-            {"status": "ok", "capture_id": "cap", "label": "build", "line_count": True, "byte_size": 1},
-            {"status": "ok", "capture_id": "cap", "label": "build", "line_count": 1, "byte_size": -1},
-            {"status": "ok", "capture_id": "cap", "label": "build", "line_count": 1, "byte_size": 1, "summary": []},
+            {
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "build",
+                "line_count": True,
+                "byte_size": 1,
+            },
+            {
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "build",
+                "line_count": 1,
+                "byte_size": -1,
+            },
+            {
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "build",
+                "line_count": 1,
+                "byte_size": 1,
+                "summary": [],
+            },
         ]
         for response in invalid_responses:
             with self.subTest(response=response):
@@ -175,10 +208,16 @@ class TestSocketProtocol(unittest.TestCase):
                 with self.assertRaisesRegex(SocketPayloadError, "valid UTF-8 JSON"):
                     decode_socket_response(payload)
 
-    def test_socket_error_outcome_field_validation_handles_nullable_and_invalid_values(self):
+    def test_socket_error_outcome_field_validation_handles_nullable_and_invalid_values(
+        self,
+    ):
         self.assertTrue(socket_protocol._valid_error_outcome_field("duration_ms", None))
-        self.assertFalse(socket_protocol._valid_error_outcome_field("duration_ms", True))
-        self.assertFalse(socket_protocol._valid_error_outcome_field("duration_ms", 10**400))
+        self.assertFalse(
+            socket_protocol._valid_error_outcome_field("duration_ms", True)
+        )
+        self.assertFalse(
+            socket_protocol._valid_error_outcome_field("duration_ms", 10**400)
+        )
         self.assertFalse(socket_protocol._valid_error_outcome_field("unknown", "value"))
 
 

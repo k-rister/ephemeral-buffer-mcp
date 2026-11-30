@@ -13,16 +13,22 @@ from typing import Any, Sequence
 _NORMAL = NormalDist()
 
 
-def _wilson_interval(successes: int, count: int, confidence: float) -> tuple[float, float]:
+def _wilson_interval(
+    successes: int, count: int, confidence: float
+) -> tuple[float, float]:
     if count <= 0:
         return (0.0, 1.0)
     z = _NORMAL.inv_cdf(0.5 + confidence / 2.0)
     proportion = successes / count
     denominator = 1.0 + z * z / count
     center = (proportion + z * z / (2.0 * count)) / denominator
-    half_width = z * math.sqrt(
-        proportion * (1.0 - proportion) / count + z * z / (4.0 * count * count)
-    ) / denominator
+    half_width = (
+        z
+        * math.sqrt(
+            proportion * (1.0 - proportion) / count + z * z / (4.0 * count * count)
+        )
+        / denominator
+    )
     return (max(0.0, center - half_width), min(1.0, center + half_width))
 
 
@@ -154,7 +160,9 @@ def newcombe_paired_score_interval(
     if any(isinstance(value, bool) or not isinstance(value, int) for value in cells):
         raise ValueError("paired score interval counts must be integers")
     if count < 1 or min(both_successes, mcp_only_successes, control_only_successes) < 0:
-        raise ValueError("paired score interval counts must be nonnegative and count positive")
+        raise ValueError(
+            "paired score interval counts must be nonnegative and count positive"
+        )
     if both_successes + mcp_only_successes + control_only_successes > count:
         raise ValueError("paired score interval cells exceed the pair count")
     if not 0.0 < confidence < 1.0:
@@ -184,14 +192,22 @@ def newcombe_paired_score_interval(
     mcp_up = max(0.0, mcp_high - mcp_rate)
     control_down = max(0.0, control_rate - control_low)
     control_up = max(0.0, control_high - control_rate)
-    lower_distance = math.sqrt(max(
-        0.0,
-        mcp_down * mcp_down - 2.0 * phi * mcp_down * control_up + control_up * control_up,
-    ))
-    upper_distance = math.sqrt(max(
-        0.0,
-        mcp_up * mcp_up - 2.0 * phi * mcp_up * control_down + control_down * control_down,
-    ))
+    lower_distance = math.sqrt(
+        max(
+            0.0,
+            mcp_down * mcp_down
+            - 2.0 * phi * mcp_down * control_up
+            + control_up * control_up,
+        )
+    )
+    upper_distance = math.sqrt(
+        max(
+            0.0,
+            mcp_up * mcp_up
+            - 2.0 * phi * mcp_up * control_down
+            + control_down * control_down,
+        )
+    )
     return {
         "estimate": estimate,
         "lower": max(-1.0, estimate - lower_distance),
@@ -233,7 +249,9 @@ def holm_adjust(p_values: Sequence[float | None]) -> list[float | None]:
         for index, value in enumerate(p_values)
         if value is not None
     ]
-    if any(not math.isfinite(value) or value < 0.0 or value > 1.0 for _, value in present):
+    if any(
+        not math.isfinite(value) or value < 0.0 or value > 1.0 for _, value in present
+    ):
         raise ValueError("p-values must be finite values between zero and one")
     present.sort(key=lambda pair: pair[1])
     adjusted: list[float | None] = [None] * len(p_values)
@@ -288,7 +306,9 @@ def simulate_paired_mcnemar_power(
         raise ValueError("alpha must be between zero and one")
     for rate in discordance_rates:
         if not 0.0 <= rate <= 1.0 or rate + 1e-12 < abs(effect):
-            raise ValueError("discordance rates must be at least the absolute effect and at most one")
+            raise ValueError(
+                "discordance rates must be at least the absolute effect and at most one"
+            )
     if baseline_success_rates is None:
         baseline_success_rates = [0.5] * len(discordance_rates)
     if len(baseline_success_rates) != len(discordance_rates):
@@ -322,7 +342,12 @@ def simulate_paired_mcnemar_power(
                     both_successes += 1
                 elif draw < both_success_probability + mcp_only_probability:
                     mcp_only += 1
-                elif draw < both_success_probability + mcp_only_probability + control_only_probability:
+                elif (
+                    draw
+                    < both_success_probability
+                    + mcp_only_probability
+                    + control_only_probability
+                ):
                     control_only += 1
             p_values.append(exact_mcnemar_pvalue(mcp_only, control_only))
             paired_counts.append((both_successes, mcp_only, control_only))
@@ -340,13 +365,17 @@ def simulate_paired_mcnemar_power(
                 confidence=interval_confidence,
             )
             interval_excludes_zero = interval["lower"] > 0.0 or interval["upper"] < 0.0
-            detected = rejected and interval_excludes_zero and interval["estimate"] != 0.0
+            detected = (
+                rejected and interval_excludes_zero and interval["estimate"] != 0.0
+            )
             detected_counts[index] += int(detected)
             any_detected = any_detected or detected
         any_detected_count += int(any_detected)
 
     powers = [count / simulations for count in detected_counts]
-    intervals = [_wilson_interval(count, simulations, 0.95) for count in detected_counts]
+    intervals = [
+        _wilson_interval(count, simulations, 0.95) for count in detected_counts
+    ]
     holm_powers = [count / simulations for count in rejected_counts]
     return {
         "repetitions": repetitions,
@@ -497,7 +526,9 @@ def estimate_pair_probabilities(
         "both_failure": both_failure,
     }
     if min(probabilities.values()) < -1e-12:
-        raise ValueError("baseline, effect, and discordance do not define feasible paired outcomes")
+        raise ValueError(
+            "baseline, effect, and discordance do not define feasible paired outcomes"
+        )
     return {key: max(0.0, value) for key, value in probabilities.items()}
 
 
@@ -531,7 +562,9 @@ def normal_approximate_repetitions(
     required = []
     for discordance in discordance_rates:
         if discordance + 1e-12 < abs(effect) or discordance > 1.0:
-            raise ValueError("discordance rates must be at least the absolute effect and at most one")
+            raise ValueError(
+                "discordance rates must be at least the absolute effect and at most one"
+            )
         variance = max(0.0, discordance - effect * effect)
         required.append(((z_alpha + z_power) ** 2) * variance / denominator)
     return max(1, math.ceil(max(required)))
@@ -565,7 +598,9 @@ def select_simulated_repetitions(
         raise ValueError("at least one task discordance rate is required")
     for rate in discordance_rates:
         if not 0.0 <= rate <= 1.0 or rate + 1e-12 < abs(effect):
-            raise ValueError("discordance rates must be at least the absolute effect and at most one")
+            raise ValueError(
+                "discordance rates must be at least the absolute effect and at most one"
+            )
     if not 0.0 < family_alpha < 1.0:
         raise ValueError("family alpha must be between zero and one")
 
@@ -576,12 +611,14 @@ def select_simulated_repetitions(
             if baseline_success_rates is not None
             else [0.5] * task_count
         )
-        model_cases = [{
-            "name": "primary",
-            "effect": effect,
-            "baseline_success_rates": baselines,
-            "discordance_rates": list(discordance_rates),
-        }]
+        model_cases = [
+            {
+                "name": "primary",
+                "effect": effect,
+                "baseline_success_rates": baselines,
+                "discordance_rates": list(discordance_rates),
+            }
+        ]
     if not model_cases:
         raise ValueError("at least one paired power model case is required")
     normalized_cases = []
@@ -591,8 +628,13 @@ def select_simulated_repetitions(
         case_effect = case.get("effect")
         case_baselines = case.get("baseline_success_rates")
         case_discordances = case.get("discordance_rates")
-        if not isinstance(case_effect, (int, float)) or abs(abs(case_effect) - abs(effect)) > 1e-12:
-            raise ValueError("paired power model cases must match the target effect magnitude")
+        if (
+            not isinstance(case_effect, (int, float))
+            or abs(abs(case_effect) - abs(effect)) > 1e-12
+        ):
+            raise ValueError(
+                "paired power model cases must match the target effect magnitude"
+            )
         if (
             not isinstance(case_baselines, (list, tuple))
             or len(case_baselines) != task_count
@@ -601,14 +643,18 @@ def select_simulated_repetitions(
         ):
             raise ValueError("paired power model case values must match the task count")
         for baseline, discordance in zip(case_baselines, case_discordances):
-            estimate_pair_probabilities(float(baseline), float(case_effect), float(discordance))
-        normalized_cases.append({
-            "name": str(case.get("name", f"case-{case_index + 1}")),
-            "effect": float(case_effect),
-            "baseline_success_rates": [float(value) for value in case_baselines],
-            "discordance_rates": [float(value) for value in case_discordances],
-            "baseline_source_by_task": case.get("baseline_source_by_task"),
-        })
+            estimate_pair_probabilities(
+                float(baseline), float(case_effect), float(discordance)
+            )
+        normalized_cases.append(
+            {
+                "name": str(case.get("name", f"case-{case_index + 1}")),
+                "effect": float(case_effect),
+                "baseline_success_rates": [float(value) for value in case_baselines],
+                "discordance_rates": [float(value) for value in case_discordances],
+                "baseline_source_by_task": case.get("baseline_source_by_task"),
+            }
+        )
 
     # A normal approximation is only a starting candidate; no evidence claim
     # uses its result or assumed variance.
@@ -637,7 +683,9 @@ def select_simulated_repetitions(
         # For all successes, the exact lower bound is alpha**(1/n). Increase
         # simulations when retry spending would otherwise make the requested
         # power impossible to certify, even with a perfect validation stream.
-        minimum_simulations = math.ceil(math.log(per_bound_alpha) / math.log(target_power))
+        minimum_simulations = math.ceil(
+            math.log(per_bound_alpha) / math.log(target_power)
+        )
         attempt_simulations = max(simulations, minimum_simulations)
         case_results = []
         for case_index, case in enumerate(normalized_cases):
@@ -658,21 +706,29 @@ def select_simulated_repetitions(
                 clopper_pearson_lower_bound(count, attempt_simulations, confidence)
                 for count in validation["direction_detection_counts_by_task"]
             ]
-            case_results.append({
-                "name": case["name"],
-                "effect": case["effect"],
-                "interval_confidence": validation["interval_confidence"],
-                "simulations": attempt_simulations,
-                "baseline_success_rates": case["baseline_success_rates"],
-                "discordance_rates": case["discordance_rates"],
-                "baseline_source_by_task": case["baseline_source_by_task"],
-                "seed": validation_seed,
-                "power_by_task": validation["power_by_task"],
-                "power_lower_bound_by_task": lower_bounds,
-                "direction_detection_counts_by_task": validation["direction_detection_counts_by_task"],
-                "holm_rejection_power_by_task": validation["holm_rejection_power_by_task"],
-                "familywise_rejection_rate": validation["familywise_rejection_rate"],
-            })
+            case_results.append(
+                {
+                    "name": case["name"],
+                    "effect": case["effect"],
+                    "interval_confidence": validation["interval_confidence"],
+                    "simulations": attempt_simulations,
+                    "baseline_success_rates": case["baseline_success_rates"],
+                    "discordance_rates": case["discordance_rates"],
+                    "baseline_source_by_task": case["baseline_source_by_task"],
+                    "seed": validation_seed,
+                    "power_by_task": validation["power_by_task"],
+                    "power_lower_bound_by_task": lower_bounds,
+                    "direction_detection_counts_by_task": validation[
+                        "direction_detection_counts_by_task"
+                    ],
+                    "holm_rejection_power_by_task": validation[
+                        "holm_rejection_power_by_task"
+                    ],
+                    "familywise_rejection_rate": validation[
+                        "familywise_rejection_rate"
+                    ],
+                }
+            )
         lower_bounds_by_task = [
             min(case["power_lower_bound_by_task"][task_index] for case in case_results)
             for task_index in range(task_count)
@@ -692,10 +748,12 @@ def select_simulated_repetitions(
                 "power_definition": "Holm exact McNemar rejection and simultaneous Newcombe interval excludes zero",
                 "power_by_task": powers_by_task,
                 "power_by_task_by_case": {
-                    case["name"]: dict(zip(
-                        [str(index) for index in range(task_count)],
-                        case["power_by_task"],
-                    ))
+                    case["name"]: dict(
+                        zip(
+                            [str(index) for index in range(task_count)],
+                            case["power_by_task"],
+                        )
+                    )
                     for case in case_results
                 },
                 "power_lower_bound_by_task": lower_bounds_by_task,
@@ -729,6 +787,8 @@ def select_simulated_repetitions(
                 ),
             }
         if candidate >= 100000:
-            raise ValueError("power target could not be independently validated within 100000 repetitions")
+            raise ValueError(
+                "power target could not be independently validated within 100000 repetitions"
+            )
         candidate = min(100000, max(candidate + 1, math.ceil(candidate * 1.05)))
         attempt += 1

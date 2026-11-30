@@ -57,26 +57,43 @@ class TestTransportDecomposition(unittest.TestCase):
     def test_legacy_server_aliases_resolve_to_their_owners(self):
         aliases = {
             "mcp_transport": (
-                "mcp", "MCP_TOOL_LIST_CACHE_HINTS", "MCP_TOOL_LIST_CACHE_TTL_MS",
+                "mcp",
+                "MCP_TOOL_LIST_CACHE_HINTS",
+                "MCP_TOOL_LIST_CACHE_TTL_MS",
             ),
             "socket_transport": ("handle_socket_client",),
             "tools.execution": (
-                "ExecutionPhaseInput", "cancel_execution", "get_execution",
-                "get_execution_capacity", "get_execution_output", "list_executions",
-                "preflight_command", "resume_execution", "retire_executions",
-                "start_execution", "subprocess",
+                "ExecutionPhaseInput",
+                "cancel_execution",
+                "get_execution",
+                "get_execution_capacity",
+                "get_execution_output",
+                "list_executions",
+                "preflight_command",
+                "resume_execution",
+                "retire_executions",
+                "start_execution",
+                "subprocess",
             ),
             "tools.capture": (
-                "_consolidated_jsonl", "capture_file", "capture_text",
-                "consolidate_captures", "execute_and_capture",
+                "_consolidated_jsonl",
+                "capture_file",
+                "capture_text",
+                "consolidate_captures",
+                "execute_and_capture",
             ),
             "tools.search": ("search_capture", "search_capture_result"),
             "tools.retrieval": (
-                "clear_captures", "get_capture_slice", "get_capture_slice_result",
-                "get_capture_summary", "list_captures",
+                "clear_captures",
+                "get_capture_slice",
+                "get_capture_slice_result",
+                "get_capture_summary",
+                "list_captures",
             ),
             "tools.diagnostics": (
-                "get_buffer_stats", "get_runtime_diagnostics", "get_usage_metrics",
+                "get_buffer_stats",
+                "get_runtime_diagnostics",
+                "get_usage_metrics",
             ),
             "tools.configuration": ("set_semantic_index_budget",),
         }
@@ -88,18 +105,36 @@ class TestTransportDecomposition(unittest.TestCase):
 
     def test_unknown_server_names_do_not_load_or_search_modules(self):
         names = (
-            "__unknown__", "missing_legacy_name", "_MCP_unknown", "_mcp_unknown",
-            "_REGISTERED_MCP_UNKNOWN", "MCP_TOOL_LIST_UNKNOWN",
-            "MCP_TOOL_CATEGORY_UNKNOWN", "_register_mcpserver_unknown",
-            "_call_tool_result_unknown", "_compact_tool_text_unknown",
-            "_legacy_tool_envelope_unknown", "_fit_tool_envelope_unknown",
-            "SOCKET_UNKNOWN", "_SOCKET_UNKNOWN", "socket_unknown", "_socket_unknown",
-            "start_socket_unknown", "run_socket_unknown", "handle_socket_unknown",
-            "_read_socket_unknown", "_write_socket_unknown", "_require_socket_unknown",
-            "_unlink_socket_unknown", "_bind_socket_unknown", "_connect_socket_unknown",
+            "__unknown__",
+            "missing_legacy_name",
+            "_MCP_unknown",
+            "_mcp_unknown",
+            "_REGISTERED_MCP_UNKNOWN",
+            "MCP_TOOL_LIST_UNKNOWN",
+            "MCP_TOOL_CATEGORY_UNKNOWN",
+            "_register_mcpserver_unknown",
+            "_call_tool_result_unknown",
+            "_compact_tool_text_unknown",
+            "_legacy_tool_envelope_unknown",
+            "_fit_tool_envelope_unknown",
+            "SOCKET_UNKNOWN",
+            "_SOCKET_UNKNOWN",
+            "socket_unknown",
+            "_socket_unknown",
+            "start_socket_unknown",
+            "run_socket_unknown",
+            "handle_socket_unknown",
+            "_read_socket_unknown",
+            "_write_socket_unknown",
+            "_require_socket_unknown",
+            "_unlink_socket_unknown",
+            "_bind_socket_unknown",
+            "_connect_socket_unknown",
             "_verify_bound_socket_unknown",
             # These exist in the owning modules but are not compatibility aliases.
-            "_mcp_metrics_scope_key", "_read_socket_payload", "_render_search_text",
+            "_mcp_metrics_scope_key",
+            "_read_socket_payload",
+            "_render_search_text",
             "BaseModel",
         )
         with patch.object(server, "import_module") as importer:
@@ -112,12 +147,16 @@ class TestTransportDecomposition(unittest.TestCase):
     def test_mcp_response_byte_metrics_ignore_non_text_content(self):
         record_bytes = Mock()
         metrics = SimpleNamespace(record_bytes=record_bytes)
-        _record_tool_response_bytes(SimpleNamespace(metrics=metrics), "capture_text", None)
+        _record_tool_response_bytes(
+            SimpleNamespace(metrics=metrics), "capture_text", None
+        )
 
         record_bytes.assert_not_called()
 
     def test_tool_modules_use_only_the_named_server_context_bridge(self):
-        tools_root = Path(__file__).parents[2] / "src" / "ephemeral_buffer_mcp" / "tools"
+        tools_root = (
+            Path(__file__).parents[2] / "src" / "ephemeral_buffer_mcp" / "tools"
+        )
         expected_context_accessors = {
             "_active_engine",
             "_active_execution_manager",
@@ -150,7 +189,12 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertEqual(
             server._MCP_TOOL_REGISTRATIONS,
             [
-                (item.function, item.name, item.category, item.structured_result_factory)
+                (
+                    item.function,
+                    item.name,
+                    item.category,
+                    item.structured_result_factory,
+                )
                 for item in get_tool_registrations()
             ],
         )
@@ -207,8 +251,13 @@ class TestTransportDecomposition(unittest.TestCase):
                     self.assertEqual(registration.result_policy, "structured_envelope")
 
         execution_tool_names = {
-            "start_execution", "resume_execution", "cancel_execution", "get_execution",
-            "get_execution_output", "list_executions", "get_execution_capacity",
+            "start_execution",
+            "resume_execution",
+            "cancel_execution",
+            "get_execution",
+            "get_execution_output",
+            "list_executions",
+            "get_execution_capacity",
             "retire_executions",
         }
         self.assertEqual(
@@ -220,7 +269,9 @@ class TestTransportDecomposition(unittest.TestCase):
             execution_tool_names,
         )
 
-        fixture_path = Path(__file__).parents[1] / "fixtures" / "mcp-result-contract.json"
+        fixture_path = (
+            Path(__file__).parents[1] / "fixtures" / "mcp-result-contract.json"
+        )
         fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
         actual = {
             name: {
@@ -231,7 +282,11 @@ class TestTransportDecomposition(unittest.TestCase):
         }
         self.assertEqual(fixture, actual)
         self.assertEqual(
-            {registration.name for registration in registrations if registration.payload_model},
+            {
+                registration.name
+                for registration in registrations
+                if registration.payload_model
+            },
             set(fixture),
         )
 
@@ -262,7 +317,9 @@ class TestTransportDecomposition(unittest.TestCase):
     def test_core_socket_wrapper_delegates_to_lazy_transport(self):
         marker = object()
         socket_module = SimpleNamespace(run_socket_server=lambda: marker)
-        with patch.object(server, "import_module", return_value=socket_module) as importer:
+        with patch.object(
+            server, "import_module", return_value=socket_module
+        ) as importer:
             self.assertIs(server.run_socket_server(), marker)
         importer.assert_called_once_with(".socket_transport", server.__package__)
 
@@ -322,7 +379,9 @@ class TestTransportDecomposition(unittest.TestCase):
             tools = asyncio.run(app.list_tools())
             actual = [
                 {
-                    key: tool.model_dump(mode="json", by_alias=True, exclude_none=True)[key]
+                    key: tool.model_dump(mode="json", by_alias=True, exclude_none=True)[
+                        key
+                    ]
                     for key in ("name", "description", "inputSchema")
                 }
                 for tool in sorted(tools, key=lambda item: item.name)
@@ -371,7 +430,12 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertEqual(
             set(failure),
             {
-                "schema_version", "status", "data", "error", "truncated", "next_cursor",
+                "schema_version",
+                "status",
+                "data",
+                "error",
+                "truncated",
+                "next_cursor",
                 "payload_schema_version",
             },
         )
@@ -417,9 +481,14 @@ class TestTransportDecomposition(unittest.TestCase):
 
         self.assertEqual(
             byte_counts["tool_response_bytes"],
-            sum(len(text.encode("utf-8")) for text in (capture_text, search_text, retrieval_text)),
+            sum(
+                len(text.encode("utf-8"))
+                for text in (capture_text, search_text, retrieval_text)
+            ),
         )
-        self.assertEqual(byte_counts["search_response_bytes"], len(search_text.encode("utf-8")))
+        self.assertEqual(
+            byte_counts["search_response_bytes"], len(search_text.encode("utf-8"))
+        )
         self.assertEqual(
             byte_counts["retrieval_response_bytes"],
             len(retrieval_text.encode("utf-8")),
@@ -432,9 +501,7 @@ class TestTransportDecomposition(unittest.TestCase):
             metrics_file=None,
             engine_options={"semantic_prefetch": False, "embedding_warmup": False},
         )
-        content = "\n".join(
-            f"line-{index:04d}-" + "x" * 36 for index in range(1500)
-        )
+        content = "\n".join(f"line-{index:04d}-" + "x" * 36 for index in range(1500))
         try:
             app = create_mcp_server(context)
             captured = asyncio.run(app.call_tool("capture_text", {"content": content}))
@@ -481,7 +548,8 @@ class TestTransportDecomposition(unittest.TestCase):
         )
         self.assertLessEqual(
             call_tool_result_bytes(envelope),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
 
     def test_search_on_empty_capture_returns_typed_success(self):

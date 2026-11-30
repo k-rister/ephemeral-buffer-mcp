@@ -9,7 +9,11 @@ from unittest.mock import patch
 import benchmarks.benchmark_routing as benchmark_routing
 import benchmarks.workload_results as wr
 from benchmarks.benchmark_latency import _nearest_rank, _summary as latency_summary
-from benchmarks.benchmark_routing import _summary as routing_summary, run_benchmark, workload_result
+from benchmarks.benchmark_routing import (
+    _summary as routing_summary,
+    run_benchmark,
+    workload_result,
+)
 
 
 class TestRoutingBenchmark(unittest.TestCase):
@@ -57,24 +61,36 @@ class TestRoutingBenchmark(unittest.TestCase):
             16,
         )
         self.assertIsNone(profile["capture_overhead_ratio_median"])
-        with patch.object(
-            benchmark_routing,
-            "run_benchmark",
-            return_value={"profiles": [profile]},
-        ), patch("sys.argv", ["benchmark_routing.py"]), patch(
-            "sys.stdout", new_callable=io.StringIO
-        ) as stdout:
+        with (
+            patch.object(
+                benchmark_routing,
+                "run_benchmark",
+                return_value={"profiles": [profile]},
+            ),
+            patch("sys.argv", ["benchmark_routing.py"]),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
             benchmark_routing.main()
         self.assertIn("overhead_ratio=n/a", stdout.getvalue())
 
     def test_benchmark_reports_profiles_and_comparable_timings(self):
         result = run_benchmark((2, 4), samples=2)
         self.assertEqual(result["schema_version"], 1)
-        self.assertEqual([profile["profile"] for profile in result["profiles"]], ["custom", "custom"])
+        self.assertEqual(
+            [profile["profile"] for profile in result["profiles"]], ["custom", "custom"]
+        )
         self.assertEqual([profile["samples"] for profile in result["profiles"]], [2, 2])
-        self.assertTrue(all(profile["direct_seconds_median"] > 0 for profile in result["profiles"]))
-        self.assertTrue(all(profile["captured_seconds_median"] > 0 for profile in result["profiles"]))
-        self.assertTrue(all(profile["output_bytes"] > 0 for profile in result["profiles"]))
+        self.assertTrue(
+            all(profile["direct_seconds_median"] > 0 for profile in result["profiles"])
+        )
+        self.assertTrue(
+            all(
+                profile["captured_seconds_median"] > 0 for profile in result["profiles"]
+            )
+        )
+        self.assertTrue(
+            all(profile["output_bytes"] > 0 for profile in result["profiles"])
+        )
 
     def test_benchmark_rejects_invalid_inputs(self):
         with self.assertRaises(ValueError):
@@ -87,18 +103,25 @@ class TestRoutingBenchmark(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
             run_benchmark((2, 2), samples=1)
 
-
     def test_workload_result_reports_one_run_per_profile(self):
         results = run_benchmark((2,), samples=1)
         result = workload_result(results)
         self.assertEqual(result["workload"]["name"], "capture-routing")
-        self.assertEqual(result["workload"]["parameters"], {"line_counts": [2], "samples": 1})
+        self.assertEqual(
+            result["workload"]["parameters"], {"line_counts": [2], "samples": 1}
+        )
         run = result["runs"][0]
         self.assertEqual(run["id"], "custom-2")
         self.assertEqual(run["labels"], {"profile": "custom", "line_count": 2})
         self.assertEqual(
             set(run["measurements"]),
-            {"output_bytes", "direct_seconds", "captured_seconds", "capture_overhead_seconds", "capture_overhead_ratio"},
+            {
+                "output_bytes",
+                "direct_seconds",
+                "captured_seconds",
+                "capture_overhead_seconds",
+                "capture_overhead_ratio",
+            },
         )
         self.assertEqual(run["measurements"]["capture_overhead_ratio"]["unit"], "ratio")
         self.assertEqual(result["details"], results)
@@ -106,8 +129,19 @@ class TestRoutingBenchmark(unittest.TestCase):
     def test_result_flag_writes_a_file_next_to_the_report(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "nested" / "routing-result.json"
-            argv = ["benchmark_routing.py", "--line-counts", "2", "--samples", "1", "--result", str(path)]
-            with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            argv = [
+                "benchmark_routing.py",
+                "--line-counts",
+                "2",
+                "--samples",
+                "1",
+                "--result",
+                str(path),
+            ]
+            with (
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            ):
                 benchmark_routing.main()
             result = wr.load_result(path)
         self.assertEqual(result["runs"][0]["id"], "custom-2")

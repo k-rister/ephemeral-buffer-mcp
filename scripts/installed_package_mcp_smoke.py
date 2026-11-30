@@ -70,7 +70,9 @@ def _assert_installed_modules() -> None:
 
 def _structured_result(result, tool_name: str) -> dict:
     if result.is_error:
-        raise AssertionError(f"MCP tool {tool_name!r} returned an error: {result.content}")
+        raise AssertionError(
+            f"MCP tool {tool_name!r} returned an error: {result.content}"
+        )
 
     structured = result.structured_content
     if not isinstance(structured, dict):

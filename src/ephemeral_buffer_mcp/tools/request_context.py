@@ -47,7 +47,10 @@ def capture_mcp_supplied_arguments(arguments: Any) -> None:
         for name, value in arguments.items()
         if isinstance(name, str) and name.isidentifier() and not name.startswith("_")
     }
-    tokens = (_SUPPLIED_ARGUMENTS.set(frozenset(safe_items)), _REQUEST_SHAPE.set(safe_items))
+    tokens = (
+        _SUPPLIED_ARGUMENTS.set(frozenset(safe_items)),
+        _REQUEST_SHAPE.set(safe_items),
+    )
     _CAPTURE_STACK.set((*_CAPTURE_STACK.get(), tokens))
 
 

@@ -14,7 +14,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from ephemeral_buffer_mcp.socket_protocol import FRAME_HEADER_SIZE, decode_header, encode_frame
+from ephemeral_buffer_mcp.socket_protocol import (
+    FRAME_HEADER_SIZE,
+    decode_header,
+    encode_frame,
+)
 import ephemeral_buffer_mcp.socket_protocol as socket_protocol
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
@@ -93,7 +97,9 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertEqual(paths["require_isolation"], "1")
         self.assertFalse(runtime_dir.exists())
 
-    def test_session_helper_keeps_explicit_socket_identity_without_minting_session(self):
+    def test_session_helper_keeps_explicit_socket_identity_without_minting_session(
+        self,
+    ):
         environment = os.environ.copy()
         environment.pop("EPHEMERAL_SESSION_ID", None)
         environment.pop("EPHEMERAL_EXECUTION_STATE_DIR", None)
@@ -148,7 +154,9 @@ class TestCliConfiguration(unittest.TestCase):
     def test_session_helper_stops_when_socket_path_resolution_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             helper = Path(directory) / "ephemeral-session-env"
-            helper.write_text(SESSION_ENV_HELPER.read_text(encoding="utf-8"), encoding="utf-8")
+            helper.write_text(
+                SESSION_ENV_HELPER.read_text(encoding="utf-8"), encoding="utf-8"
+            )
             config = Path(directory) / "ephemeral-config"
             config.write_text("#!/usr/bin/env bash\nexit 9\n", encoding="utf-8")
             config.chmod(0o755)
@@ -212,7 +220,7 @@ class TestCliConfiguration(unittest.TestCase):
         launcher.chmod(0o755)
         interpreter = root / environment_name / "bin" / "python"
         interpreter.parent.mkdir(parents=True)
-        interpreter.write_text('#!/bin/sh\nprintf \'%s\' "$MARKER"\n', encoding="utf-8")
+        interpreter.write_text("#!/bin/sh\nprintf '%s' \"$MARKER\"\n", encoding="utf-8")
         interpreter.chmod(0o755)
         return root, launcher
 
@@ -326,20 +334,20 @@ class TestCliConfiguration(unittest.TestCase):
             (root / "codex-ephemeral").chmod(0o755)
             config = root / "ephemeral-config"
             config.write_text(
-                '#!/bin/sh\n'
+                "#!/bin/sh\n"
                 'case "$1" in\n'
-                '  --normalize-explicit-paths)\n'
+                "  --normalize-explicit-paths)\n"
                 '    printf \'%s\\n\' \'{"EPHEMERAL_SOCKET_PATH":"/tmp/socket",'
                 '"EPHEMERAL_EXECUTION_STATE_DIR":"/tmp/state",'
                 '"EPHEMERAL_LEGACY_STATE_DIR":""}\'\n'
-                '    ;;\n'
-                '  --codex-env-config)\n'
+                "    ;;\n"
+                "  --codex-env-config)\n"
                 '    printf "%s\\n" "--config placeholder"\n'
-                '    ;;\n'
-                '  *)\n'
-                '    exit 2\n'
-                '    ;;\n'
-                'esac\n',
+                "    ;;\n"
+                "  *)\n"
+                "    exit 2\n"
+                "    ;;\n"
+                "esac\n",
                 encoding="utf-8",
             )
             config.chmod(0o755)
@@ -377,7 +385,7 @@ class TestCliConfiguration(unittest.TestCase):
             shutil.copy(SESSION_ENV_HELPER, root / "ephemeral-session-env")
             config = root / "ephemeral-config"
             config.write_text(
-                '#!/bin/sh\n'
+                "#!/bin/sh\n"
                 'printf \'%s\\n\' \'{"EPHEMERAL_EXECUTION_STATE_DIR":"/tmp/state",'
                 '"EPHEMERAL_LEGACY_STATE_DIR":""}\'\n',
                 encoding="utf-8",
@@ -433,8 +441,12 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertIn("socket not found", result["message"])
 
     def test_send_to_mcp_rejects_unisolated_strict_mode(self):
-        with patch.object(cli, "SETTINGS", load_settings({"EPHEMERAL_REQUIRE_ISOLATION": "1"})), \
-                patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"):
+        with (
+            patch.object(
+                cli, "SETTINGS", load_settings({"EPHEMERAL_REQUIRE_ISOLATION": "1"})
+            ),
+            patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"),
+        ):
             result = cli.send_to_mcp("output")
 
         self.assertEqual(result["status"], "error")
@@ -445,10 +457,12 @@ class TestCliConfiguration(unittest.TestCase):
             def __init__(self):
                 self.sent = None
                 self.closed = False
-                self.response = bytearray(encode_frame(
-                    b'{"status":"ok","capture_id":"cap_test","label":"build",'
-                    b'"line_count":1,"byte_size":6}'
-                ))
+                self.response = bytearray(
+                    encode_frame(
+                        b'{"status":"ok","capture_id":"cap_test","label":"build",'
+                        b'"line_count":1,"byte_size":6}'
+                    )
+                )
 
             def settimeout(self, value):
                 self.timeout = value
@@ -468,11 +482,17 @@ class TestCliConfiguration(unittest.TestCase):
                 self.closed = True
 
         fake_socket = FakeSocket()
-        with patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"), \
-                patch.object(cli.os.path, "exists", return_value=True), \
-                patch.object(cli.socket, "socket", return_value=fake_socket):
+        with (
+            patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"),
+            patch.object(cli.os.path, "exists", return_value=True),
+            patch.object(cli.socket, "socket", return_value=fake_socket),
+        ):
             result = cli.send_to_mcp(
-                "output", label="build", content_type="log", truncated=True, original_byte_size=100
+                "output",
+                label="build",
+                content_type="log",
+                truncated=True,
+                original_byte_size=100,
             )
 
         self.assertEqual(result["status"], "ok")
@@ -481,7 +501,9 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertTrue(fake_socket.closed)
         sent_length = decode_header(fake_socket.sent[:FRAME_HEADER_SIZE])
         self.assertEqual(
-            json.loads(fake_socket.sent[FRAME_HEADER_SIZE:FRAME_HEADER_SIZE + sent_length]),
+            json.loads(
+                fake_socket.sent[FRAME_HEADER_SIZE : FRAME_HEADER_SIZE + sent_length]
+            ),
             {
                 "label": "build",
                 "text": "output",
@@ -498,19 +520,25 @@ class TestCliConfiguration(unittest.TestCase):
         class FakeSocket:
             def __init__(self):
                 self.sent = None
-                self.response = bytearray(encode_frame(json.dumps({
-                    "status": "error",
-                    "code": "capture_failed",
-                    "message": "output could not be retained",
-                    "capture_error": "label exceeds the buffer limit",
-                    "capture_status": "failed",
-                    "command_status": "cancelled",
-                    "exit_code": 9,
-                    "timed_out": False,
-                    "command_cancelled": True,
-                    "duration_ms": 2.5,
-                    "cleanup_confirmed": False,
-                }).encode()))
+                self.response = bytearray(
+                    encode_frame(
+                        json.dumps(
+                            {
+                                "status": "error",
+                                "code": "capture_failed",
+                                "message": "output could not be retained",
+                                "capture_error": "label exceeds the buffer limit",
+                                "capture_status": "failed",
+                                "command_status": "cancelled",
+                                "exit_code": 9,
+                                "timed_out": False,
+                                "command_cancelled": True,
+                                "duration_ms": 2.5,
+                                "cleanup_confirmed": False,
+                            }
+                        ).encode()
+                    )
+                )
 
             def settimeout(self, _value):
                 pass
@@ -530,9 +558,11 @@ class TestCliConfiguration(unittest.TestCase):
                 pass
 
         fake_socket = FakeSocket()
-        with patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"), \
-                patch.object(cli.os.path, "exists", return_value=True), \
-                patch.object(cli.socket, "socket", return_value=fake_socket):
+        with (
+            patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"),
+            patch.object(cli.os.path, "exists", return_value=True),
+            patch.object(cli.socket, "socket", return_value=fake_socket),
+        ):
             result = cli.send_to_mcp(
                 "output",
                 command_exit_code=9,
@@ -543,7 +573,9 @@ class TestCliConfiguration(unittest.TestCase):
             )
 
         sent_length = decode_header(fake_socket.sent[:FRAME_HEADER_SIZE])
-        request = json.loads(fake_socket.sent[FRAME_HEADER_SIZE:FRAME_HEADER_SIZE + sent_length])
+        request = json.loads(
+            fake_socket.sent[FRAME_HEADER_SIZE : FRAME_HEADER_SIZE + sent_length]
+        )
         self.assertTrue(request["command_cancelled"])
         self.assertFalse(request["cleanup_confirmed"])
         self.assertEqual(result["capture_status"], "failed")
@@ -553,7 +585,11 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertEqual(result["capture_error"], "label exceeds the buffer limit")
 
         transport_error = cli._attach_cli_command_outcome(
-            {"status": "error", "code": "socket_read_timeout", "message": "reply timed out"},
+            {
+                "status": "error",
+                "code": "socket_read_timeout",
+                "message": "reply timed out",
+            },
             command_exit_code=9,
             timed_out=False,
             duration_ms=2.5,
@@ -588,9 +624,11 @@ class TestCliConfiguration(unittest.TestCase):
                     return self.wrapped.send(payload)
 
             connected_socket = ConnectedSocket(client_socket)
-            with patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"), \
-                    patch.object(cli.os.path, "exists", return_value=True), \
-                    patch.object(cli.socket, "socket", return_value=connected_socket):
+            with (
+                patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"),
+                patch.object(cli.os.path, "exists", return_value=True),
+                patch.object(cli.socket, "socket", return_value=connected_socket),
+            ):
                 result = cli.send_to_mcp("x" * 4096)
 
             self.assertEqual(result["code"], "server_busy")
@@ -637,8 +675,8 @@ class TestCliConfiguration(unittest.TestCase):
                 self.recv_chunks = [
                     BlockingIOError(),
                     response_frame[:3],
-                    response_frame[3:FRAME_HEADER_SIZE + 2],
-                    response_frame[FRAME_HEADER_SIZE + 2:],
+                    response_frame[3 : FRAME_HEADER_SIZE + 2],
+                    response_frame[FRAME_HEADER_SIZE + 2 :],
                 ]
                 self.send_calls = 0
                 self.sent = bytearray()
@@ -723,19 +761,29 @@ class TestCliConfiguration(unittest.TestCase):
         eof_selector = FakeSelector([cli.selectors.EVENT_READ])
         with patch.object(cli.selectors, "DefaultSelector", return_value=eof_selector):
             with self.assertRaisesRegex(ValueError, "truncated socket response"):
-                cli._send_large_frame_with_early_response(FakeSocket([b""]), b"z" * 2048)
+                cli._send_large_frame_with_early_response(
+                    FakeSocket([b""]), b"z" * 2048
+                )
 
         timeout_selector = FakeSelector([])
-        with patch.object(cli.selectors, "DefaultSelector", return_value=timeout_selector):
+        with patch.object(
+            cli.selectors, "DefaultSelector", return_value=timeout_selector
+        ):
             with self.assertRaises(socket.timeout):
                 cli._send_large_frame_with_early_response(FakeSocket([]), b"z" * 2048)
 
         expired_selector = FakeSelector([cli.selectors.EVENT_WRITE])
-        with patch.object(cli.selectors, "DefaultSelector", return_value=expired_selector), \
-                patch.object(
-                    cli, "SETTINGS", load_settings({"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "1"})
-                ), \
-                patch.object(cli.time, "monotonic", side_effect=[10.0, 11.1]):
+        with (
+            patch.object(
+                cli.selectors, "DefaultSelector", return_value=expired_selector
+            ),
+            patch.object(
+                cli,
+                "SETTINGS",
+                load_settings({"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "1"}),
+            ),
+            patch.object(cli.time, "monotonic", side_effect=[10.0, 11.1]),
+        ):
             with self.assertRaises(socket.timeout):
                 cli._send_large_frame_with_early_response(FakeSocket([]), b"z" * 2048)
         self.assertEqual(expired_selector.select_calls, 0)
@@ -768,7 +816,9 @@ class TestCliConfiguration(unittest.TestCase):
             def recv(self, _size):
                 return response_frame
 
-        with patch.object(cli.selectors, "DefaultSelector", return_value=FakeSelector()):
+        with patch.object(
+            cli.selectors, "DefaultSelector", return_value=FakeSelector()
+        ):
             result = cli._send_large_frame_with_early_response(
                 FakeSocket(), b"z" * 2048
             )
@@ -793,9 +843,13 @@ class TestCliConfiguration(unittest.TestCase):
             cli._read_buffered_early_response(FakeSocket(b""), bytearray(frame)),
             response,
         )
-        self.assertIsNone(cli._read_buffered_early_response(FakeSocket(b""), bytearray()))
         self.assertIsNone(
-            cli._read_buffered_early_response(FakeSocket(BlockingIOError()), bytearray())
+            cli._read_buffered_early_response(FakeSocket(b""), bytearray())
+        )
+        self.assertIsNone(
+            cli._read_buffered_early_response(
+                FakeSocket(BlockingIOError()), bytearray()
+            )
         )
 
     def test_large_frame_send_error_is_preserved_without_complete_response(self):
@@ -822,7 +876,9 @@ class TestCliConfiguration(unittest.TestCase):
             def recv(self, _size):
                 return b""
 
-        with patch.object(cli.selectors, "DefaultSelector", return_value=FakeSelector()):
+        with patch.object(
+            cli.selectors, "DefaultSelector", return_value=FakeSelector()
+        ):
             with self.assertRaisesRegex(BrokenPipeError, "upload pipe closed"):
                 cli._send_large_frame_with_early_response(FakeSocket(), b"z" * 2048)
 
@@ -835,13 +891,23 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertIsNone(cli._decode_available_response(bytearray(frame[:-1])))
         self.assertEqual(
             cli._decode_available_response(bytearray(frame)),
-            {"status": "ok", "capture_id": "cap_test", "label": "build", "line_count": 1, "byte_size": 6},
+            {
+                "status": "ok",
+                "capture_id": "cap_test",
+                "label": "build",
+                "line_count": 1,
+                "byte_size": 6,
+            },
         )
 
     def test_send_to_mcp_reports_transport_failure(self):
-        with patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"), \
-                patch.object(cli.os.path, "exists", return_value=True), \
-                patch.object(cli.socket, "socket", side_effect=OSError("connection refused")):
+        with (
+            patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"),
+            patch.object(cli.os.path, "exists", return_value=True),
+            patch.object(
+                cli.socket, "socket", side_effect=OSError("connection refused")
+            ),
+        ):
             result = cli.send_to_mcp("output")
 
         self.assertEqual(result["status"], "error")
@@ -868,12 +934,16 @@ class TestCliConfiguration(unittest.TestCase):
                 self.closed = True
 
         stalled = StalledSocket()
-        with patch.object(
-                cli, "SETTINGS", load_settings({"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "1.5"})
-        ), \
-                patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"), \
-                patch.object(cli.os.path, "exists", return_value=True), \
-                patch.object(cli.socket, "socket", return_value=stalled):
+        with (
+            patch.object(
+                cli,
+                "SETTINGS",
+                load_settings({"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "1.5"}),
+            ),
+            patch.object(cli, "SOCKET_PATH", "/tmp/ephemeral.sock"),
+            patch.object(cli.os.path, "exists", return_value=True),
+            patch.object(cli.socket, "socket", return_value=stalled),
+        ):
             result = cli.send_to_mcp("output")
 
         self.assertEqual(result["status"], "error")
@@ -882,10 +952,17 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertTrue(stalled.closed)
 
     def test_stdin_capture_forwards_truncation_metadata(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_test", "label": "Piped STDIN"}
-        with patch.object(cli, "send_to_mcp", return_value=response) as send, \
-                patch.object(sys, "argv", ["cli.py", "--max-output-bytes", "1024"]), \
-                patch.object(sys, "stdin", io.StringIO("x" * 2000)):
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_test",
+            "label": "Piped STDIN",
+        }
+        with (
+            patch.object(cli, "send_to_mcp", return_value=response) as send,
+            patch.object(sys, "argv", ["cli.py", "--max-output-bytes", "1024"]),
+            patch.object(sys, "stdin", io.StringIO("x" * 2000)),
+        ):
             cli.main()
 
         payload = send.call_args.args[0]
@@ -895,14 +972,23 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertLessEqual(len(payload.encode("utf-8")), 1024)
 
     def test_implicit_output_limit_is_clamped_to_cli_minimum(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_test", "label": "echo ok"}
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_test",
+            "label": "echo ok",
+        }
         settings = SimpleNamespace(max_buffer_bytes=SimpleNamespace(value=128))
-        with patch.object(cli, "SETTINGS", settings), \
-                patch.object(cli, "run_command_bounded", return_value=("ok\n", 0, False, 3, False)) as run, \
-                patch.object(cli, "send_to_mcp", return_value=response), \
-                patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()):
+        with (
+            patch.object(cli, "SETTINGS", settings),
+            patch.object(
+                cli, "run_command_bounded", return_value=("ok\n", 0, False, 3, False)
+            ) as run,
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()),
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -910,21 +996,37 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertEqual(run.call_args.args[2], 512)
 
     def test_binary_stdin_capture_uses_buffer(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_binary", "label": "Piped STDIN"}
-        stdin = SimpleNamespace(isatty=lambda: False, buffer=io.BytesIO(b"binary input"))
-        with patch.object(cli, "send_to_mcp", return_value=response) as send, \
-                patch.object(sys, "argv", ["cli.py"]), \
-                patch.object(sys, "stdin", stdin):
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_binary",
+            "label": "Piped STDIN",
+        }
+        stdin = SimpleNamespace(
+            isatty=lambda: False, buffer=io.BytesIO(b"binary input")
+        )
+        with (
+            patch.object(cli, "send_to_mcp", return_value=response) as send,
+            patch.object(sys, "argv", ["cli.py"]),
+            patch.object(sys, "stdin", stdin),
+        ):
             cli.main()
 
         self.assertEqual(send.call_args.args[0], "binary input")
 
     def test_invalid_binary_stdin_is_bounded_after_decoding(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_binary", "label": "Piped STDIN"}
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_binary",
+            "label": "Piped STDIN",
+        }
         stdin = SimpleNamespace(isatty=lambda: False, buffer=io.BytesIO(b"\xff" * 600))
-        with patch.object(cli, "send_to_mcp", return_value=response) as send, \
-                patch.object(sys, "argv", ["cli.py", "--max-output-bytes", "512"]), \
-                patch.object(sys, "stdin", stdin):
+        with (
+            patch.object(cli, "send_to_mcp", return_value=response) as send,
+            patch.object(sys, "argv", ["cli.py", "--max-output-bytes", "512"]),
+            patch.object(sys, "stdin", stdin),
+        ):
             cli.main()
 
         payload = send.call_args.args[0]
@@ -933,12 +1035,25 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertEqual(send.call_args.kwargs["original_byte_size"], 600)
 
     def test_wrapped_command_reports_timeout(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_timeout", "label": "sleep"}
-        with patch.object(cli, "run_command_bounded", return_value=("partial", 124, False, 7, True)), \
-                patch.object(cli, "send_to_mcp", return_value=response), \
-                patch.object(sys, "argv", ["cli.py", "--timeout-seconds", "0.5", "--", "sleep", "10"]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()) as stderr:
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_timeout",
+            "label": "sleep",
+        }
+        with (
+            patch.object(
+                cli,
+                "run_command_bounded",
+                return_value=("partial", 124, False, 7, True),
+            ),
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(
+                sys, "argv", ["cli.py", "--timeout-seconds", "0.5", "--", "sleep", "10"]
+            ),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()) as stderr,
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -947,10 +1062,12 @@ class TestCliConfiguration(unittest.TestCase):
 
     def test_stdin_capture_reports_warning(self):
         response = {"status": "error", "message": "socket unavailable"}
-        with patch.object(cli, "send_to_mcp", return_value=response), \
-                patch.object(sys, "argv", ["cli.py"]), \
-                patch.object(sys, "stdin", io.StringIO("input")), \
-                patch.object(sys, "stderr", io.StringIO()) as stderr:
+        with (
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(sys, "argv", ["cli.py"]),
+            patch.object(sys, "stdin", io.StringIO("input")),
+            patch.object(sys, "stderr", io.StringIO()) as stderr,
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -959,18 +1076,22 @@ class TestCliConfiguration(unittest.TestCase):
 
     def test_tty_without_command_prints_help(self):
         stdin = SimpleNamespace(isatty=lambda: True)
-        with patch.object(sys, "argv", ["cli.py"]), \
-                patch.object(sys, "stdin", stdin), \
-                patch.object(sys, "stdout", io.StringIO()) as stdout:
+        with (
+            patch.object(sys, "argv", ["cli.py"]),
+            patch.object(sys, "stdin", stdin),
+            patch.object(sys, "stdout", io.StringIO()) as stdout,
+        ):
             cli.main()
 
         self.assertIn("Pipe output into Ephemeral Buffer", stdout.getvalue())
 
     def test_module_entrypoint_runs_main(self):
         stdout = io.StringIO()
-        with patch.object(sys, "argv", ["ephbuf"]), \
-                patch.object(sys, "stdin", SimpleNamespace(isatty=lambda: True)), \
-                patch.object(sys, "stdout", stdout):
+        with (
+            patch.object(sys, "argv", ["ephbuf"]),
+            patch.object(sys, "stdin", SimpleNamespace(isatty=lambda: True)),
+            patch.object(sys, "stdout", stdout),
+        ):
             runpy.run_module("ephemeral_buffer_mcp.cli", run_name="__main__")
 
         self.assertIn("Pipe output into Ephemeral Buffer", stdout.getvalue())
@@ -983,28 +1104,47 @@ class TestCliConfiguration(unittest.TestCase):
             "label": "build",
             "summary": {"schema_version": 1, "execution_status": "captured"},
         }
-        with patch.object(cli, "run_command_bounded", return_value=("command output", 3, False, 14, False)) as run, \
-                patch.object(cli, "send_to_mcp", return_value=response) as send, \
-                patch.object(sys, "argv", ["cli.py", "--label", "build", "--", "echo", "ok"]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()) as stderr:
+        with (
+            patch.object(
+                cli,
+                "run_command_bounded",
+                return_value=("command output", 3, False, 14, False),
+            ) as run,
+            patch.object(cli, "send_to_mcp", return_value=response) as send,
+            patch.object(
+                sys, "argv", ["cli.py", "--label", "build", "--", "echo", "ok"]
+            ),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()) as stderr,
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
         self.assertEqual(exit_result.exception.code, 3)
-        run.assert_called_once_with("echo ok", None, cli.SETTINGS.max_buffer_bytes.value, None)
+        run.assert_called_once_with(
+            "echo ok", None, cli.SETTINGS.max_buffer_bytes.value, None
+        )
         self.assertEqual(send.call_args.kwargs["label"], "build")
         self.assertIsInstance(send.call_args.kwargs["duration_ms"], float)
         self.assertIn('"schema_version":1', stderr.getvalue())
 
     def test_wrapped_command_forwards_execution_duration(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_test", "label": "build"}
-        with patch.object(cli, "run_command_bounded", return_value=("output", 0, False, 6, False)), \
-                patch.object(cli.time, "perf_counter", side_effect=[10.0, 10.25]), \
-                patch.object(cli, "send_to_mcp", return_value=response) as send, \
-                patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()):
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_test",
+            "label": "build",
+        }
+        with (
+            patch.object(
+                cli, "run_command_bounded", return_value=("output", 0, False, 6, False)
+            ),
+            patch.object(cli.time, "perf_counter", side_effect=[10.0, 10.25]),
+            patch.object(cli, "send_to_mcp", return_value=response) as send,
+            patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()),
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -1012,13 +1152,36 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertEqual(send.call_args.kwargs["duration_ms"], 250.0)
 
     def test_wrapped_command_preserves_argument_boundaries(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_test", "label": "build"}
-        command = [sys.executable, "-c", "import sys; print(repr(sys.argv[1:]));", "two words", "$(printf unsafe)"]
-        with patch.object(cli, "run_command_bounded", return_value=("['two words', '$(printf unsafe)']\n", 0, False, 37, False)) as run, \
-                patch.object(cli, "send_to_mcp", return_value=response), \
-                patch.object(sys, "argv", ["cli.py", "--", *command]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()):
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_test",
+            "label": "build",
+        }
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; print(repr(sys.argv[1:]));",
+            "two words",
+            "$(printf unsafe)",
+        ]
+        with (
+            patch.object(
+                cli,
+                "run_command_bounded",
+                return_value=(
+                    "['two words', '$(printf unsafe)']\n",
+                    0,
+                    False,
+                    37,
+                    False,
+                ),
+            ) as run,
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(sys, "argv", ["cli.py", "--", *command]),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()),
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -1028,12 +1191,24 @@ class TestCliConfiguration(unittest.TestCase):
         )
 
     def test_wrapped_command_does_not_reinterpret_literal_command_substitution(self):
-        response = {"status": "ok", "line_count": 1, "capture_id": "cap_test", "label": "build"}
-        command = [sys.executable, "-c", "import sys; print(sys.argv[1])", "$(printf unsafe)"]
-        with patch.object(cli, "send_to_mcp", return_value=response), \
-                patch.object(sys, "argv", ["cli.py", "--", *command]), \
-                patch.object(sys, "stdout", io.StringIO()) as stdout, \
-                patch.object(sys, "stderr", io.StringIO()):
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_test",
+            "label": "build",
+        }
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; print(sys.argv[1])",
+            "$(printf unsafe)",
+        ]
+        with (
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(sys, "argv", ["cli.py", "--", *command]),
+            patch.object(sys, "stdout", io.StringIO()) as stdout,
+            patch.object(sys, "stderr", io.StringIO()),
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -1042,11 +1217,15 @@ class TestCliConfiguration(unittest.TestCase):
 
     def test_wrapped_command_reports_capture_warning(self):
         response = {"status": "error", "message": "socket unavailable"}
-        with patch.object(cli, "run_command_bounded", return_value=("output", 0, False, 6, False)), \
-                patch.object(cli, "send_to_mcp", return_value=response), \
-                patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()) as stderr:
+        with (
+            patch.object(
+                cli, "run_command_bounded", return_value=("output", 0, False, 6, False)
+            ),
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()) as stderr,
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -1060,14 +1239,21 @@ class TestCliConfiguration(unittest.TestCase):
             "message": "output could not be retained",
         }
         command_result = BoundedCommandResult(
-            "output", 9, False, 6, False,
-            cleanup_confirmed=False, cancelled=True,
+            "output",
+            9,
+            False,
+            6,
+            False,
+            cleanup_confirmed=False,
+            cancelled=True,
         )
-        with patch.object(cli, "run_command_bounded", return_value=command_result), \
-                patch.object(cli, "send_to_mcp", return_value=response) as send, \
-                patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]), \
-                patch.object(sys, "stdout", io.StringIO()), \
-                patch.object(sys, "stderr", io.StringIO()):
+        with (
+            patch.object(cli, "run_command_bounded", return_value=command_result),
+            patch.object(cli, "send_to_mcp", return_value=response) as send,
+            patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()),
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
@@ -1076,20 +1262,27 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertFalse(send.call_args.kwargs["cleanup_confirmed"])
 
     def test_wrapped_command_reports_invalid_output_limit(self):
-        with patch.object(cli, "run_command_bounded", side_effect=ValueError("limit too small")), \
-                patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]):
+        with (
+            patch.object(
+                cli, "run_command_bounded", side_effect=ValueError("limit too small")
+            ),
+            patch.object(sys, "argv", ["cli.py", "--", "echo", "ok"]),
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 
         self.assertEqual(exit_result.exception.code, 2)
 
     def test_stdin_reports_invalid_output_limit_without_traceback(self):
-        with patch.object(
-            sys,
-            "argv",
-            ["cli.py", "--max-output-bytes", "511"],
-        ), patch.object(sys, "stdin", io.StringIO("input")), \
-                patch.object(sys, "stderr", io.StringIO()) as stderr:
+        with (
+            patch.object(
+                sys,
+                "argv",
+                ["cli.py", "--max-output-bytes", "511"],
+            ),
+            patch.object(sys, "stdin", io.StringIO("input")),
+            patch.object(sys, "stderr", io.StringIO()) as stderr,
+        ):
             with self.assertRaises(SystemExit) as exit_result:
                 cli.main()
 

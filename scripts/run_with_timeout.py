@@ -95,7 +95,9 @@ def _terminate_process_group(process: subprocess.Popen[bytes], reason: str) -> b
     previous_handlers: dict[int, object] = {}
     try:
         for requested_signal in cancellation_signals:
-            previous_handlers[requested_signal] = signal.signal(requested_signal, signal.SIG_IGN)
+            previous_handlers[requested_signal] = signal.signal(
+                requested_signal, signal.SIG_IGN
+            )
     finally:
         # Pending cancellation signals are ignored once the mask is restored.
         signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
@@ -123,7 +125,12 @@ def _terminate_process_group(process: subprocess.Popen[bytes], reason: str) -> b
             process.poll()
             if not _process_group_exists(process_group_id):
                 break
-            time.sleep(min(GROUP_POLL_INTERVAL_SECONDS, max(0.0, grace_deadline - time.monotonic())))
+            time.sleep(
+                min(
+                    GROUP_POLL_INTERVAL_SECONDS,
+                    max(0.0, grace_deadline - time.monotonic()),
+                )
+            )
 
         if _process_group_exists(process_group_id):
             print(
@@ -216,7 +223,11 @@ def run(command: list[str], timeout_seconds: float) -> int:
                 return 128 + interrupted_signal
 
             if launch_error is not None:
-                print(f"could not start command: {launch_error}", file=sys.stderr, flush=True)
+                print(
+                    f"could not start command: {launch_error}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 return 127
             if process is None:
                 raise RuntimeError("command launch returned no process")
@@ -253,7 +264,11 @@ def run(command: list[str], timeout_seconds: float) -> int:
                 if not cleanup_confirmed:
                     return CLEANUP_FAILURE_EXIT_CODE
             else:
-                print("runner received SIGINT before the command started", file=sys.stderr, flush=True)
+                print(
+                    "runner received SIGINT before the command started",
+                    file=sys.stderr,
+                    flush=True,
+                )
             return 128 + signal.SIGINT
     finally:
         for requested_signal, previous_handler in previous_handlers.items():

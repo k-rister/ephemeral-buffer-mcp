@@ -69,7 +69,11 @@ def _model_max_length(tokenizer_config: dict, model_config: dict) -> int:
     limits: list[int] = []
     for key in ("model_max_length", "max_length"):
         value = tokenizer_config.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 1_000_000:
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and 0 < value < 1_000_000
+        ):
             limits.append(value)
     value = model_config.get("max_position_embeddings")
     if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 1_000_000:
@@ -89,15 +93,23 @@ def _token_content(token: object) -> str | None:
 def _load_tokenizer(model_dir: Path) -> Tokenizer:
     """Load tokenizer files using the same truncation and padding metadata as the model."""
     model_config = _read_json(model_dir / "config.json", "model config")
-    tokenizer_config = _read_json(model_dir / "tokenizer_config.json", "tokenizer config")
-    special_tokens = _read_json(model_dir / "special_tokens_map.json", "special token map")
+    tokenizer_config = _read_json(
+        model_dir / "tokenizer_config.json", "tokenizer config"
+    )
+    special_tokens = _read_json(
+        model_dir / "special_tokens_map.json", "special token map"
+    )
     tokenizer_path = model_dir / "tokenizer.json"
     try:
         tokenizer = Tokenizer.from_file(str(tokenizer_path))
     except (OSError, ValueError) as exc:
-        raise ValueError(f"Could not load tokenizer from {tokenizer_path}: {exc}") from exc
+        raise ValueError(
+            f"Could not load tokenizer from {tokenizer_path}: {exc}"
+        ) from exc
 
-    tokenizer.enable_truncation(max_length=_model_max_length(tokenizer_config, model_config))
+    tokenizer.enable_truncation(
+        max_length=_model_max_length(tokenizer_config, model_config)
+    )
     for token in special_tokens.values():
         if isinstance(token, str):
             tokenizer.add_special_tokens([token])
@@ -114,7 +126,9 @@ def _load_tokenizer(model_dir: Path) -> Tokenizer:
         if not isinstance(pad_id, int) or isinstance(pad_id, bool):
             pad_id = tokenizer.token_to_id(pad_token)
         if not isinstance(pad_id, int):
-            raise ValueError(f"Tokenizer does not define an ID for padding token {pad_token!r}")
+            raise ValueError(
+                f"Tokenizer does not define an ID for padding token {pad_token!r}"
+            )
         tokenizer.enable_padding(pad_id=pad_id, pad_token=pad_token)
     return tokenizer
 
@@ -134,14 +148,22 @@ class TextEmbedding:
         model_dir = Path(
             snapshot_download(
                 repo_id=self.repository_id,
-                revision=_BGE_SMALL_REVISION if self.repository_id == BGE_SMALL_HF_REPO else None,
+                revision=_BGE_SMALL_REVISION
+                if self.repository_id == BGE_SMALL_HF_REPO
+                else None,
                 cache_dir=cache_dir,
                 allow_patterns=list(_MODEL_FILES),
             )
         )
         model_path = next(
-            (candidate for candidate in (model_dir / "onnx/model.onnx", model_dir / "model.onnx")
-             if candidate.is_file()),
+            (
+                candidate
+                for candidate in (
+                    model_dir / "onnx/model.onnx",
+                    model_dir / "model.onnx",
+                )
+                if candidate.is_file()
+            ),
             None,
         )
         if model_path is None:
@@ -150,7 +172,9 @@ class TextEmbedding:
             )
 
         session_options = ort.SessionOptions()
-        session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        session_options.graph_optimization_level = (
+            ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        )
         session_options.enable_cpu_mem_arena = enable_cpu_mem_arena
         if threads is not None:
             session_options.intra_op_num_threads = threads
@@ -188,7 +212,9 @@ class TextEmbedding:
         for offset in range(0, len(texts), batch_size):
             batch = texts[offset : offset + batch_size]
             encodings = self.tokenizer.encode_batch(batch)
-            input_ids = np.asarray([encoding.ids for encoding in encodings], dtype=np.int64)
+            input_ids = np.asarray(
+                [encoding.ids for encoding in encodings], dtype=np.int64
+            )
             attention_mask = np.asarray(
                 [encoding.attention_mask for encoding in encodings], dtype=np.int64
             )

@@ -24,11 +24,13 @@ TOOL_REFERENCE = REPOSITORY_ROOT / "docs" / "tool-reference.md"
 
 def _write_codex_test_profile(codex_home, key_file):
     os.makedirs(codex_home, exist_ok=True)
-    with open(os.path.join(codex_home, "local-eval.config.toml"), "w", encoding="utf-8") as stream:
+    with open(
+        os.path.join(codex_home, "local-eval.config.toml"), "w", encoding="utf-8"
+    ) as stream:
         stream.write('model = "test-model"\nmodel_provider = "self_hosted"\n')
     with open(os.path.join(codex_home, "config.toml"), "w", encoding="utf-8") as stream:
         stream.write(
-            '[model_providers.self_hosted]\n'
+            "[model_providers.self_hosted]\n"
             'name = "Self-hosted"\n'
             'base_url = "https://models.example.invalid/v1"\n'
             'wire_api = "responses"\n'
@@ -64,7 +66,7 @@ class TestCiWorkflow(unittest.TestCase):
         )
         for match in row_pattern.finditer(source):
             signature = match.group("signature")
-            name = signature[:signature.index("(")]
+            name = signature[: signature.index("(")]
             self.assertNotIn(name, documented, f"duplicate tool-reference row: {name}")
             documented[name] = signature
 
@@ -98,15 +100,17 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn("  workflow_dispatch:\n", source)
         self.assertIn("  schedule:\n", source)
 
-    def test_ci_checks_shell_syntax_and_defers_python_formatting(self):
+    def test_ci_checks_python_formatting_and_shell_syntax(self):
         source = CI_WORKFLOW.read_text()
 
+        self.assertIn("ruff format --check .", source)
         self.assertIn("bash -n", source)
-        self.assertNotIn("ruff format --check .", source)
 
     def test_real_model_compatibility_lanes_are_schedule_and_manual_only(self):
         source = CI_WORKFLOW.read_text()
-        job = source.split("  real-model-compatibility:\n", 1)[1].split("\n  benchmark:", 1)[0]
+        job = source.split("  real-model-compatibility:\n", 1)[1].split(
+            "\n  benchmark:", 1
+        )[0]
 
         self.assertIn(
             "if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
@@ -128,14 +132,18 @@ class TestCiWorkflow(unittest.TestCase):
                     ),
                 )
 
-        self.assertIn("python -m pip install --require-hashes -r requirements-lock-py312.txt", job)
+        self.assertIn(
+            "python -m pip install --require-hashes -r requirements-lock-py312.txt", job
+        )
         self.assertIn(
             "python -m pip install -r requirements.txt -c constraints.txt coverage build pip-audit twine setuptools==84.2.1",
             job,
         )
         self.assertRegex(
             job,
-            re.compile(r"(?s)floating\)\s+python -m pip install -r requirements\.txt\s+;;"),
+            re.compile(
+                r"(?s)floating\)\s+python -m pip install -r requirements\.txt\s+;;"
+            ),
         )
         self.assertIn("--ensure-failure-report", job)
         self.assertIn("if: always()", job)
@@ -144,7 +152,9 @@ class TestCiWorkflow(unittest.TestCase):
 
     def test_required_ci_matrix_uses_python_311_and_312(self):
         source = CI_WORKFLOW.read_text()
-        test_job = source.split("  test:\n", 1)[1].split("\n  mcp-sdk-compatibility:", 1)[0]
+        test_job = source.split("  test:\n", 1)[1].split(
+            "\n  mcp-sdk-compatibility:", 1
+        )[0]
 
         self.assertIn('python-version: ["3.11", "3.12"]', test_job)
         self.assertNotIn('"3.10"', source)
@@ -214,7 +224,9 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertTrue(AGENT_AB_REPORTER.is_file())
         self.assertIn('"$repo_dir/benchmarks/render_agent_ab_report.py"', source)
 
-    def test_release_benchmark_runner_skips_missing_baselines_and_runs_present_assets(self):
+    def test_release_benchmark_runner_skips_missing_baselines_and_runs_present_assets(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = temporary_directory
             repository = os.path.join(root, "repository")
@@ -223,15 +235,21 @@ class TestCiWorkflow(unittest.TestCase):
             data = os.path.join(benchmarks, "data")
             os.makedirs(scripts)
             os.makedirs(data)
-            shutil.copyfile(RELEASE_BENCHMARK_SCRIPT, os.path.join(scripts, "collect-release-benchmarks.sh"))
+            shutil.copyfile(
+                RELEASE_BENCHMARK_SCRIPT,
+                os.path.join(scripts, "collect-release-benchmarks.sh"),
+            )
             for name in ("benchmark_concurrency.py", "benchmark_relevance.py"):
                 with open(os.path.join(benchmarks, name), "w", encoding="utf-8"):
                     pass
 
             def git(*arguments):
                 return subprocess.run(
-                    ["git", *arguments], cwd=repository, check=True,
-                    capture_output=True, text=True,
+                    ["git", *arguments],
+                    cwd=repository,
+                    check=True,
+                    capture_output=True,
+                    text=True,
                 ).stdout.strip()
 
             git("init", "--quiet")
@@ -240,7 +258,10 @@ class TestCiWorkflow(unittest.TestCase):
             git("add", ".")
             git("commit", "--quiet", "-m", "baseline without benchmark assets")
             baseline_revision = git("rev-parse", "HEAD")
-            for name in ("benchmark_baseline.json", "benchmark_relevance_baseline.json"):
+            for name in (
+                "benchmark_baseline.json",
+                "benchmark_relevance_baseline.json",
+            ):
                 with open(os.path.join(data, name), "w", encoding="utf-8") as stream:
                     stream.write("{}\n")
             git("add", ".")
@@ -273,7 +294,7 @@ class TestCiWorkflow(unittest.TestCase):
             os.makedirs(binary_directory)
             fake_codex = os.path.join(binary_directory, "codex")
             with open(fake_codex, "w", encoding="utf-8") as stream:
-                stream.write("#!/bin/sh\n[ \"$1\" = login ] && exit 1\nexit 0\n")
+                stream.write('#!/bin/sh\n[ "$1" = login ] && exit 1\nexit 0\n')
             os.chmod(fake_codex, 0o700)
             profile_environment = _write_codex_test_profile(
                 codex_home, os.path.join(root, "api-key")
@@ -282,22 +303,31 @@ class TestCiWorkflow(unittest.TestCase):
             symlink = os.path.join(root, "collect-release-benchmarks-symlink.sh")
             os.symlink(os.path.join(scripts, "collect-release-benchmarks.sh"), symlink)
             environment = os.environ.copy()
-            environment.update({
-                "PYTHON_BIN": fake_python,
-                "FAKE_PYTHON_LOG": fake_python_log,
-                "CODEX_HOME": codex_home,
-                "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
-                **profile_environment,
-            })
+            environment.update(
+                {
+                    "PYTHON_BIN": fake_python,
+                    "FAKE_PYTHON_LOG": fake_python_log,
+                    "CODEX_HOME": codex_home,
+                    "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
+                    **profile_environment,
+                }
+            )
             result = subprocess.run(
                 [
-                    "bash", symlink,
-                    "--baseline-ref", baseline_revision,
-                    "--output-dir", output_directory,
-                    "--samples", "1",
-                    "--semantic-samples", "1",
-                    "--repetitions", "1",
-                    "--agent-ab-repetitions", "1",
+                    "bash",
+                    symlink,
+                    "--baseline-ref",
+                    baseline_revision,
+                    "--output-dir",
+                    output_directory,
+                    "--samples",
+                    "1",
+                    "--semantic-samples",
+                    "1",
+                    "--repetitions",
+                    "1",
+                    "--agent-ab-repetitions",
+                    "1",
                 ],
                 cwd=repository,
                 env=environment,
@@ -307,7 +337,9 @@ class TestCiWorkflow(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
-            with open(os.path.join(output_directory, "STATUS.tsv"), encoding="utf-8") as stream:
+            with open(
+                os.path.join(output_directory, "STATUS.tsv"), encoding="utf-8"
+            ) as stream:
                 statuses = stream.read()
             self.assertIn(
                 "skipped\tbaseline-concurrency\t-\tbaseline asset absent at this revision",
@@ -341,14 +373,19 @@ class TestCiWorkflow(unittest.TestCase):
                 stream.write("#!/bin/sh\nexit 1\n")
             os.chmod(fake_codex, 0o700)
             environment = os.environ.copy()
-            environment.update({
-                "CODEX_HOME": codex_home,
-                "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
-                "PYTHON_BIN": sys.executable,
-                "AGENT_AB_RUN_DIR": os.path.join(temporary_directory, "run-output"),
-            })
+            environment.update(
+                {
+                    "CODEX_HOME": codex_home,
+                    "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
+                    "PYTHON_BIN": sys.executable,
+                    "AGENT_AB_RUN_DIR": os.path.join(temporary_directory, "run-output"),
+                }
+            )
             result = subprocess.run(
-                ["bash", str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh")],
+                [
+                    "bash",
+                    str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh"),
+                ],
                 cwd=REPOSITORY_ROOT,
                 env=environment,
                 capture_output=True,
@@ -358,9 +395,13 @@ class TestCiWorkflow(unittest.TestCase):
 
             self.assertEqual(result.returncode, 2)
             self.assertIn("AGENT_AB_CODEX_PROFILE", result.stderr)
-            self.assertFalse(os.path.exists(os.path.join(temporary_directory, "run-output")))
+            self.assertFalse(
+                os.path.exists(os.path.join(temporary_directory, "run-output"))
+            )
 
-    def test_agent_ab_runner_rejects_bad_key_and_provider_before_generating_fixture(self):
+    def test_agent_ab_runner_rejects_bad_key_and_provider_before_generating_fixture(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as temporary_directory:
             codex_home = os.path.join(temporary_directory, "codex-home")
             binary_directory = os.path.join(temporary_directory, "bin")
@@ -369,22 +410,27 @@ class TestCiWorkflow(unittest.TestCase):
             profile_environment = _write_codex_test_profile(codex_home, key_file)
             fake_codex = os.path.join(binary_directory, "codex")
             with open(fake_codex, "w", encoding="utf-8") as stream:
-                stream.write("#!/bin/sh\n[ \"$1\" = login ] && exit 1\nexit 0\n")
+                stream.write('#!/bin/sh\n[ "$1" = login ] && exit 1\nexit 0\n')
             os.chmod(fake_codex, 0o700)
             run_directory = os.path.join(temporary_directory, "run-output")
             environment = os.environ.copy()
-            environment.update({
-                "CODEX_HOME": codex_home,
-                "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
-                "PYTHON_BIN": sys.executable,
-                "AGENT_AB_RUN_DIR": run_directory,
-                **profile_environment,
-            })
+            environment.update(
+                {
+                    "CODEX_HOME": codex_home,
+                    "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
+                    "PYTHON_BIN": sys.executable,
+                    "AGENT_AB_RUN_DIR": run_directory,
+                    **profile_environment,
+                }
+            )
 
             with open(key_file, "w", encoding="utf-8") as stream:
                 stream.write("  \n")
             empty_key_result = subprocess.run(
-                ["bash", str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh")],
+                [
+                    "bash",
+                    str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh"),
+                ],
                 cwd=REPOSITORY_ROOT,
                 env=environment,
                 capture_output=True,
@@ -399,7 +445,10 @@ class TestCiWorkflow(unittest.TestCase):
                 stream.write("test-model-key\n")
             environment["AGENT_AB_CODEX_API_KEY_ENV"] = "WRONG_API_KEY"
             provider_result = subprocess.run(
-                ["bash", str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh")],
+                [
+                    "bash",
+                    str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh"),
+                ],
                 cwd=REPOSITORY_ROOT,
                 env=environment,
                 capture_output=True,
@@ -419,7 +468,7 @@ class TestCiWorkflow(unittest.TestCase):
             os.makedirs(binary_directory)
             fake_codex = os.path.join(binary_directory, "codex")
             with open(fake_codex, "w", encoding="utf-8") as stream:
-                stream.write("#!/bin/sh\n[ \"$1\" = login ] && exit 1\nexit 0\n")
+                stream.write('#!/bin/sh\n[ "$1" = login ] && exit 1\nexit 0\n')
             os.chmod(fake_codex, 0o700)
 
             python_shim = os.path.join(root, "python-shim")
@@ -471,18 +520,29 @@ class TestCiWorkflow(unittest.TestCase):
                 environment = os.environ.copy()
                 for variable in ("AGENT_AB_POWERED", "AGENT_AB_REPETITIONS"):
                     environment.pop(variable, None)
-                environment.update({
-                    "CODEX_HOME": codex_home,
-                    "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
-                    "PYTHON_BIN": python_shim,
-                    "REAL_PYTHON": sys.executable,
-                    "AGENT_AB_TEST_CALLS": call_log,
-                    "AGENT_AB_RUN_DIR": run_dir,
-                    **profile_environment,
-                    **overrides,
-                })
+                environment.update(
+                    {
+                        "CODEX_HOME": codex_home,
+                        "PATH": binary_directory
+                        + os.pathsep
+                        + environment.get("PATH", ""),
+                        "PYTHON_BIN": python_shim,
+                        "REAL_PYTHON": sys.executable,
+                        "AGENT_AB_TEST_CALLS": call_log,
+                        "AGENT_AB_RUN_DIR": run_dir,
+                        **profile_environment,
+                        **overrides,
+                    }
+                )
                 result = subprocess.run(
-                    ["bash", str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh")],
+                    [
+                        "bash",
+                        str(
+                            REPOSITORY_ROOT
+                            / "benchmarks"
+                            / "run_agent_ab_experiment.sh"
+                        ),
+                    ],
                     cwd=REPOSITORY_ROOT,
                     env=environment,
                     capture_output=True,
@@ -502,11 +562,16 @@ class TestCiWorkflow(unittest.TestCase):
                     with open(call_log, encoding="utf-8") as call_stream:
                         calls = [json.loads(line) for line in call_stream]
                     schedule = next(
-                        call for call in calls
+                        call
+                        for call in calls
                         if call["module"] == "benchmarks.benchmark_agent_ab"
                         and "--schedule-output" in call["args"]
                     )
-                    run_call = next(call for call in calls if call["module"] == "benchmarks.run_codex_agent_ab")
+                    run_call = next(
+                        call
+                        for call in calls
+                        if call["module"] == "benchmarks.run_codex_agent_ab"
+                    )
                     self.assertIn(f"workload_size={expected_size}", run_call["args"])
                     if expected_flag is None:
                         self.assertNotIn("--powered", schedule["args"])
@@ -514,12 +579,28 @@ class TestCiWorkflow(unittest.TestCase):
                     else:
                         index = schedule["args"].index(expected_flag)
                         if expected_count is not None:
-                            self.assertEqual(schedule["args"][index + 1], expected_count)
-                    runner_settings = [call for call in calls if "runner_profile" in call]
+                            self.assertEqual(
+                                schedule["args"][index + 1], expected_count
+                            )
+                    runner_settings = [
+                        call for call in calls if "runner_profile" in call
+                    ]
                     self.assertTrue(runner_settings)
-                    self.assertTrue(all(call["runner_profile"] == "local-eval" for call in runner_settings))
-                    self.assertTrue(all(call["key_env"] == "TEST_MODEL_API_KEY" for call in runner_settings))
-                    self.assertTrue(all(call["key_file_configured"] for call in runner_settings))
+                    self.assertTrue(
+                        all(
+                            call["runner_profile"] == "local-eval"
+                            for call in runner_settings
+                        )
+                    )
+                    self.assertTrue(
+                        all(
+                            call["key_env"] == "TEST_MODEL_API_KEY"
+                            for call in runner_settings
+                        )
+                    )
+                    self.assertTrue(
+                        all(call["key_file_configured"] for call in runner_settings)
+                    )
 
             conflict_result, conflict_log = run_case(
                 "conflict",
@@ -584,18 +665,29 @@ class TestCiWorkflow(unittest.TestCase):
                 with self.subTest(name=name):
                     run_directory = os.path.join(root, f"run-output-{name}")
                     environment = os.environ.copy()
-                    environment.update({
-                        "CODEX_HOME": codex_home,
-                        "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
-                        "PYTHON_BIN": python_shim,
-                        "REAL_PYTHON": sys.executable,
-                        "AGENT_AB_RUN_DIR": run_directory,
-                        "AGENT_AB_TEST_SCHEDULE_CONTENT": schedule_content,
-                        **profile_environment,
-                    })
+                    environment.update(
+                        {
+                            "CODEX_HOME": codex_home,
+                            "PATH": binary_directory
+                            + os.pathsep
+                            + environment.get("PATH", ""),
+                            "PYTHON_BIN": python_shim,
+                            "REAL_PYTHON": sys.executable,
+                            "AGENT_AB_RUN_DIR": run_directory,
+                            "AGENT_AB_TEST_SCHEDULE_CONTENT": schedule_content,
+                            **profile_environment,
+                        }
+                    )
 
                     result = subprocess.run(
-                        ["bash", str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh")],
+                        [
+                            "bash",
+                            str(
+                                REPOSITORY_ROOT
+                                / "benchmarks"
+                                / "run_agent_ab_experiment.sh"
+                            ),
+                        ],
                         cwd=REPOSITORY_ROOT,
                         env=environment,
                         capture_output=True,
@@ -617,9 +709,9 @@ class TestCiWorkflow(unittest.TestCase):
 
     def test_runner_temp_paths_are_scoped_to_steps(self):
         source = CI_WORKFLOW.read_text()
-        steps = source[source.index("    steps:"):]
+        steps = source[source.index("    steps:") :]
 
-        self.assertNotIn("runner.temp", source[:source.index("    steps:")])
+        self.assertNotIn("runner.temp", source[: source.index("    steps:")])
         for variable in (
             "EPHEMERAL_SOCKET_PATH",
             "EPHEMERAL_EXECUTION_STATE_DIR",

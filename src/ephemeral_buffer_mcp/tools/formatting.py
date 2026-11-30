@@ -67,9 +67,11 @@ def _bounded_diff_file_map(
             f"... [{omitted:,} diff file-map entries omitted; "
             "use get_capture_slice for complete diff details] ..."
         )
-        while retained and len(
-            ("\n".join([*retained, marker])).encode("utf-8")
-        ) > SUMMARY_DIFF_FILE_MAP_MAX_BYTES:
+        while (
+            retained
+            and len(("\n".join([*retained, marker])).encode("utf-8"))
+            > SUMMARY_DIFF_FILE_MAP_MAX_BYTES
+        ):
             retained.pop()
             omitted += 1
         bounded = "\n".join([*retained, marker])
@@ -88,8 +90,10 @@ def summary_payload(
 
     execution_status = summary.get("execution_status")
     if execution_status is None:
-        execution_status = "captured" if summary.get("command_exit_code") is None else (
-            "success" if summary.get("command_exit_code") == 0 else "failed"
+        execution_status = (
+            "captured"
+            if summary.get("command_exit_code") is None
+            else ("success" if summary.get("command_exit_code") == 0 else "failed")
         )
     bounded_label, label_truncated = bounded_summary_text(
         summary["label"],
@@ -97,18 +101,12 @@ def summary_payload(
         SUMMARY_LABEL_TRUNCATION_MARKER,
     )
     evicted_captures = summary.get("evicted_captures", [])
-    evicted_captures_omitted = max(
-        0, summary.get("evicted_captures_omitted", 0)
-    )
+    evicted_captures_omitted = max(0, summary.get("evicted_captures_omitted", 0))
     if len(evicted_captures) > MAX_CAPTURE_EVICTION_DETAILS:
-        evicted_captures_omitted += (
-            len(evicted_captures) - MAX_CAPTURE_EVICTION_DETAILS
-        )
+        evicted_captures_omitted += len(evicted_captures) - MAX_CAPTURE_EVICTION_DETAILS
         evicted_captures = evicted_captures[:MAX_CAPTURE_EVICTION_DETAILS]
     payload: Dict[str, Any] = {
-        "schema_version": summary.get(
-            "schema_version", CAPTURE_SUMMARY_SCHEMA_VERSION
-        ),
+        "schema_version": summary.get("schema_version", CAPTURE_SUMMARY_SCHEMA_VERSION),
         "capture_id": summary["capture_id"],
         "label": bounded_label,
         "label_truncated": label_truncated,

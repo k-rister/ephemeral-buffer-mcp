@@ -67,7 +67,9 @@ async def _wait_for_admission(
     )
 
 
-async def _wait_for_idle(admission, work_type: str, timeout_seconds: float) -> dict[str, int]:
+async def _wait_for_idle(
+    admission, work_type: str, timeout_seconds: float
+) -> dict[str, int]:
     """Wait for one lane to release all active and queued requests."""
     deadline = time.perf_counter() + timeout_seconds
     last = {"active": 0, "queued": 0, "rejected": 0}
@@ -119,7 +121,9 @@ def _outcome(payload: dict[str, Any], elapsed_seconds: float) -> dict[str, Any]:
     }
 
 
-async def _mcp_request(app, command: str, label: str, timeout_seconds: float) -> dict[str, Any]:
+async def _mcp_request(
+    app, command: str, label: str, timeout_seconds: float
+) -> dict[str, Any]:
     """Run one public MCPServer tool call and return its privacy-safe outcome."""
     started = time.perf_counter()
     try:
@@ -156,11 +160,13 @@ async def _run_mcp_repetition(
     admitted = active_limit + queue_limit
     request_count = admitted + overflow
     before = _work_counts(admission.admission_snapshot(), "execute_and_capture")
-    command = shlex.join([
-        sys.executable,
-        "-c",
-        f"import time; time.sleep({hold_seconds!r}); print('admission benchmark')",
-    ])
+    command = shlex.join(
+        [
+            sys.executable,
+            "-c",
+            f"import time; time.sleep({hold_seconds!r}); print('admission benchmark')",
+        ]
+    )
     command_timeout = max(30.0, hold_seconds * (math.ceil(admitted / active_limit) + 3))
     started = time.perf_counter()
     tasks = [
@@ -264,11 +270,13 @@ async def _run_socket_repetition(
                 asyncio.open_unix_connection(socket_path),
                 timeout=timeout_seconds,
             )
-            payload = json.dumps({
-                "label": f"admission-socket-{repetition}-{index}",
-                "text": "socket admission benchmark payload",
-                "content_type": "text",
-            }).encode("utf-8")
+            payload = json.dumps(
+                {
+                    "label": f"admission-socket-{repetition}-{index}",
+                    "text": "socket admission benchmark payload",
+                    "content_type": "text",
+                }
+            ).encode("utf-8")
             frame = encode_frame(payload)
             clients.append((reader, writer, request_started, frame))
 
@@ -304,13 +312,15 @@ async def _run_socket_repetition(
             writer.write(frame)
             await writer.drain()
 
-        admitted_outcomes = await asyncio.gather(*[
-            asyncio.wait_for(
-                _socket_request_outcome(reader, request_started),
-                timeout=timeout_seconds,
-            )
-            for reader, _writer, request_started, _payload in clients[:admitted]
-        ])
+        admitted_outcomes = await asyncio.gather(
+            *[
+                asyncio.wait_for(
+                    _socket_request_outcome(reader, request_started),
+                    timeout=timeout_seconds,
+                )
+                for reader, _writer, request_started, _payload in clients[:admitted]
+            ]
+        )
         outcomes.extend(admitted_outcomes)
         wall_seconds = time.perf_counter() - started
         after = await _wait_for_idle(admission, "socket", timeout_seconds)
@@ -326,10 +336,13 @@ async def _run_socket_repetition(
     finally:
         for _reader, writer, _request_started, _payload in clients:
             writer.close()
-        await asyncio.gather(*[
-            writer.wait_closed()
-            for _reader, writer, _request_started, _payload in clients
-        ], return_exceptions=True)
+        await asyncio.gather(
+            *[
+                writer.wait_closed()
+                for _reader, writer, _request_started, _payload in clients
+            ],
+            return_exceptions=True,
+        )
 
 
 def _summarize_repetition(
@@ -374,7 +387,9 @@ def _summarize_repetition(
         "busy_rejections": len(rejections),
         "other_errors": len(errors),
         "success_rate": len(successes) / request_count if request_count else 0.0,
-        "busy_rejection_rate": len(rejections) / request_count if request_count else 0.0,
+        "busy_rejection_rate": len(rejections) / request_count
+        if request_count
+        else 0.0,
         "wall_seconds": wall_seconds,
         "accepted_throughput_per_second": (
             len(successes) / wall_seconds if wall_seconds > 0 else 0.0
@@ -439,49 +454,65 @@ def _workload_result(record: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for transport in ("mcp", "socket"):
         limits = record["configuration"][transport]
-        for index, repetition in enumerate(record["scenarios"][transport]["repetitions"], start=1):
-            runs.append(wr.run(
-                f"{transport}-repetition-{index}",
-                labels={
-                    "transport": transport,
-                    "repetition": index,
-                    "active_limit": limits["active"],
-                    "queue_limit": limits["queued"],
-                },
-                status="success" if repetition["passed"] else "failure",
-                measurements={
-                    "success_rate": wr.measurement(
-                        "ratio",
-                        value=repetition["success_rate"],
-                        samples=repetition["requests"],
-                    ),
-                    "busy_rejection_rate": wr.measurement(
-                        "ratio",
-                        value=repetition["busy_rejection_rate"],
-                        samples=repetition["requests"],
-                    ),
-                    "throughput_per_second": wr.measurement(
-                        "per_second",
-                        value=repetition["accepted_throughput_per_second"],
-                        samples=repetition["successful_requests"],
-                    ),
-                    "request_latency_seconds": repetition["request_latency_seconds"],
-                    "successful_latency_seconds": repetition["successful_latency_seconds"],
-                    "rejected_latency_seconds": repetition["rejected_latency_seconds"],
-                    "active_slots_at_saturation": wr.measurement(
-                        "count",
-                        value=repetition["observed_active_at_saturation"],
-                        samples=1,
-                    ),
-                    "queued_slots_at_saturation": wr.measurement(
-                        "count",
-                        value=repetition["observed_queued_at_saturation"],
-                        samples=1,
-                    ),
-                },
-                phases=[wr.phase("saturation_burst", value=repetition["wall_seconds"], samples=repetition["requests"])],
-                errors=repetition["errors"],
-            ))
+        for index, repetition in enumerate(
+            record["scenarios"][transport]["repetitions"], start=1
+        ):
+            runs.append(
+                wr.run(
+                    f"{transport}-repetition-{index}",
+                    labels={
+                        "transport": transport,
+                        "repetition": index,
+                        "active_limit": limits["active"],
+                        "queue_limit": limits["queued"],
+                    },
+                    status="success" if repetition["passed"] else "failure",
+                    measurements={
+                        "success_rate": wr.measurement(
+                            "ratio",
+                            value=repetition["success_rate"],
+                            samples=repetition["requests"],
+                        ),
+                        "busy_rejection_rate": wr.measurement(
+                            "ratio",
+                            value=repetition["busy_rejection_rate"],
+                            samples=repetition["requests"],
+                        ),
+                        "throughput_per_second": wr.measurement(
+                            "per_second",
+                            value=repetition["accepted_throughput_per_second"],
+                            samples=repetition["successful_requests"],
+                        ),
+                        "request_latency_seconds": repetition[
+                            "request_latency_seconds"
+                        ],
+                        "successful_latency_seconds": repetition[
+                            "successful_latency_seconds"
+                        ],
+                        "rejected_latency_seconds": repetition[
+                            "rejected_latency_seconds"
+                        ],
+                        "active_slots_at_saturation": wr.measurement(
+                            "count",
+                            value=repetition["observed_active_at_saturation"],
+                            samples=1,
+                        ),
+                        "queued_slots_at_saturation": wr.measurement(
+                            "count",
+                            value=repetition["observed_queued_at_saturation"],
+                            samples=1,
+                        ),
+                    },
+                    phases=[
+                        wr.phase(
+                            "saturation_burst",
+                            value=repetition["wall_seconds"],
+                            samples=repetition["requests"],
+                        )
+                    ],
+                    errors=repetition["errors"],
+                )
+            )
 
     errors = [
         f"{transport}: {error}"

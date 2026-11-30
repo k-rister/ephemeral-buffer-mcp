@@ -67,21 +67,22 @@ def register_tool(
     if text_policy not in {"compact", "preserve"}:
         raise ValueError(f"unknown tool text policy: {text_policy}")
     if (payload_model is None) != (payload_schema_version is None):
-        raise ValueError("payload model and payload schema version must be registered together")
+        raise ValueError(
+            "payload model and payload schema version must be registered together"
+        )
     if payload_schema_version is not None and (
         type(payload_schema_version) is not int or payload_schema_version < 1
     ):
         raise ValueError("payload schema version must be a positive integer")
     if payload_model is not None and result_policy != "structured_envelope":
-        raise ValueError("payload contracts require the structured_envelope result policy")
+        raise ValueError(
+            "payload contracts require the structured_envelope result policy"
+        )
     if mcp_response_fitter is not None and (
         result_policy != "structured_envelope" or payload_model is None
     ):
         raise ValueError("MCP response fitters require a structured payload contract")
-    if (
-        structured_result_factory is not None
-        and result_policy != "structured_envelope"
-    ):
+    if structured_result_factory is not None and result_policy != "structured_envelope":
         raise ValueError(
             "structured result factories require the structured_envelope result policy"
         )
@@ -145,7 +146,4 @@ def get_tool_names() -> list[str]:
 
 
 def get_tool_categories() -> dict[str, str]:
-    return {
-        registration.name: registration.category
-        for registration in _REGISTRATIONS
-    }
+    return {registration.name: registration.category for registration in _REGISTRATIONS}

@@ -10,7 +10,10 @@ from unittest.mock import patch
 
 import benchmarks.benchmark_agent_ab as benchmark_agent_ab
 import benchmarks.workload_results as wr
-from benchmarks.render_agent_ab_report import append_agent_ab_report, render_agent_ab_sections
+from benchmarks.render_agent_ab_report import (
+    append_agent_ab_report,
+    render_agent_ab_sections,
+)
 from benchmarks.benchmark_agent_ab import (
     DATA_PATH_BYTE_FIELDS,
     RECORDS_SCHEMA_VERSION,
@@ -27,22 +30,26 @@ from benchmarks.benchmark_agent_ab import (
 
 
 def _records_payload(repetitions=2, design=None, powered=False):
-    schedule = build_schedule(repetitions=repetitions, seed=17, design=design, powered=powered)
+    schedule = build_schedule(
+        repetitions=repetitions, seed=17, design=design, powered=powered
+    )
     runs = []
     for item in schedule["schedule"]:
         mcp = item["mode"] == "mcp"
-        runs.append({
-            "task_id": item["task_id"],
-            "repetition": item["repetition"],
-            "mode": item["mode"],
-            "completed": mcp,
-            "signal_retrieved": mcp,
-            "duration_seconds": 2 if mcp else 3,
-            "tool_calls": 2 if mcp else 4,
-            "repeated_commands": 0 if mcp else 1,
-            "context_bytes": 100 if mcp else 400,
-            "peak_rss_bytes": 1000,
-        })
+        runs.append(
+            {
+                "task_id": item["task_id"],
+                "repetition": item["repetition"],
+                "mode": item["mode"],
+                "completed": mcp,
+                "signal_retrieved": mcp,
+                "duration_seconds": 2 if mcp else 3,
+                "tool_calls": 2 if mcp else 4,
+                "repeated_commands": 0 if mcp else 1,
+                "context_bytes": 100 if mcp else 400,
+                "peak_rss_bytes": 1000,
+            }
+        )
     return schedule, {
         "schema_version": 1,
         "benchmark": "agent-ab",
@@ -70,46 +77,58 @@ def _records_payload(repetitions=2, design=None, powered=False):
 
 
 def _scored_records_payload(repetitions=2, design=None, powered=False):
-    schedule, payload = _records_payload(repetitions=repetitions, design=design, powered=powered)
+    schedule, payload = _records_payload(
+        repetitions=repetitions, design=design, powered=powered
+    )
     payload["records_schema_version"] = RECORDS_SCHEMA_VERSION
     for record in payload["runs"]:
         context_bytes = record.pop("context_bytes")
-        record.update({
-            "context_bytes_proxy": context_bytes,
-            "exit_code": 0,
-            "failure_reason": None,
-            "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
-            "input_tokens": None,
-            "output_tokens": None,
-            "input_token_samples": [],
-            "output_token_samples": [],
-            "prompt_bytes_proxy": 40,
-            "output_bytes_proxy": context_bytes - 40,
-            "task_success": record["mode"] == "mcp" and record["repetition"] == 2,
-        })
+        record.update(
+            {
+                "context_bytes_proxy": context_bytes,
+                "exit_code": 0,
+                "failure_reason": None,
+                "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
+                "input_tokens": None,
+                "output_tokens": None,
+                "input_token_samples": [],
+                "output_token_samples": [],
+                "prompt_bytes_proxy": 40,
+                "output_bytes_proxy": context_bytes - 40,
+                "task_success": record["mode"] == "mcp" and record["repetition"] == 2,
+            }
+        )
         record["criterion_passes"] = [record["task_success"], record["task_success"]]
         record["line_reference_diagnostics"] = (
-            [{
-                "criterion_index": 2,
-                "category": (
-                    "recognized_reference"
-                    if record["criterion_passes"][1]
-                    else "expected_number_absent"
-                ),
-            }]
+            [
+                {
+                    "criterion_index": 2,
+                    "category": (
+                        "recognized_reference"
+                        if record["criterion_passes"][1]
+                        else "expected_number_absent"
+                    ),
+                }
+            ]
             if record["task_id"] == "targeted-inspection"
             else []
         )
         record["mcp_tool_failures"] = []
         record["mcp_invocation_timeout"] = None
-        record["criterion_search_response_hits"] = [False, False] if record["mode"] == "mcp" else None
-        record["criterion_slice_response_hits"] = [False, False] if record["mode"] == "mcp" else None
+        record["criterion_search_response_hits"] = (
+            [False, False] if record["mode"] == "mcp" else None
+        )
+        record["criterion_slice_response_hits"] = (
+            [False, False] if record["mode"] == "mcp" else None
+        )
         record["search_capture_responses"] = 0
         record["get_capture_slice_responses"] = 0
         record.update({field: 0 for field in DATA_PATH_BYTE_FIELDS})
         record["completed"] = True
         record["signal_retrieved"] = record["task_success"] or (
-            record["mode"] == "mcp" and record["repetition"] == 1 and record["task_id"] == "targeted-inspection"
+            record["mode"] == "mcp"
+            and record["repetition"] == 1
+            and record["task_id"] == "targeted-inspection"
         )
     return schedule, payload
 
@@ -168,18 +187,20 @@ def _legacy_v5_records_payload():
     payload["records_schema_version"] = 5
     for record in payload["runs"]:
         context_bytes = record.pop("context_bytes")
-        record.update({
-            "context_bytes_proxy": context_bytes,
-            "exit_code": 0,
-            "failure_reason": None if record["completed"] else "mcp_not_used",
-            "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
-            "input_tokens": None,
-            "output_tokens": None,
-            "input_token_samples": [],
-            "output_token_samples": [],
-            "prompt_bytes_proxy": 40,
-            "output_bytes_proxy": context_bytes - 40,
-        })
+        record.update(
+            {
+                "context_bytes_proxy": context_bytes,
+                "exit_code": 0,
+                "failure_reason": None if record["completed"] else "mcp_not_used",
+                "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
+                "input_tokens": None,
+                "output_tokens": None,
+                "input_token_samples": [],
+                "output_token_samples": [],
+                "prompt_bytes_proxy": 40,
+                "output_bytes_proxy": context_bytes - 40,
+            }
+        )
         record.update({field: 0 for field in DATA_PATH_BYTE_FIELDS})
     return schedule, payload
 
@@ -206,7 +227,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertEqual(summary["statistical_adequacy"]["status"], "unknown")
 
     def test_default_schedule_is_five_exploratory_repetitions_in_one_look(self):
-        with patch("benchmarks.benchmark_agent_ab._default_power_design") as default_design:
+        with patch(
+            "benchmarks.benchmark_agent_ab._default_power_design"
+        ) as default_design:
             schedule = build_schedule(seed=20261031)
         default_design.assert_not_called()
         self.assertEqual(schedule["repetitions"], 5)
@@ -224,8 +247,13 @@ class TestAgentAbBenchmark(unittest.TestCase):
                 "pilot_required": False,
             },
         )
-        self.assertEqual(len(schedule["schedule"]), 5 * len(benchmark_agent_ab.TASKS) * len(benchmark_agent_ab.MODES))
-        self.assertEqual([item["repetitions"] for item in schedule["stage_schedule"]], [5])
+        self.assertEqual(
+            len(schedule["schedule"]),
+            5 * len(benchmark_agent_ab.TASKS) * len(benchmark_agent_ab.MODES),
+        )
+        self.assertEqual(
+            [item["repetitions"] for item in schedule["stage_schedule"]], [5]
+        )
 
     def test_exploratory_schedule_preserves_an_explicit_design(self):
         design = {"selected_repetitions": 12, "pilot_required": False}
@@ -236,7 +264,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
 
     def test_default_powered_schedule_computes_the_power_design(self):
         design = {"selected_repetitions": 9, "pilot_required": False}
-        with patch("benchmarks.benchmark_agent_ab._default_power_design", return_value=design) as default_design:
+        with patch(
+            "benchmarks.benchmark_agent_ab._default_power_design", return_value=design
+        ) as default_design:
             schedule = build_schedule(seed=20261031, powered=True)
 
         default_design.assert_called_once_with()
@@ -254,19 +284,23 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertIn("Clopper-Pearson", design["baseline_interval_method"])
         self.assertIn("95% joint coverage", design["pilot_parameter_confidence_rule"])
         selected = next(
-            scenario for scenario in design["scenario_matrix"]
+            scenario
+            for scenario in design["scenario_matrix"]
             if scenario["effect_pp"] == 10 and scenario["target_power"] == 0.8
         )
         stress = next(
-            scenario for scenario in design["scenario_matrix"]
+            scenario
+            for scenario in design["scenario_matrix"]
             if scenario["effect_pp"] == 20 and scenario["target_power"] == 0.9
         )
         self.assertEqual(schedule["repetitions"], design["selected_repetitions"])
         self.assertGreater(schedule["repetitions"], 5)
-        self.assertTrue(all(
-            case["discordance_rates"] == [1.0] * len(benchmark_agent_ab.TASKS)
-            for case in stress["paired_model_cases"]
-        ))
+        self.assertTrue(
+            all(
+                case["discordance_rates"] == [1.0] * len(benchmark_agent_ab.TASKS)
+                for case in stress["paired_model_cases"]
+            )
+        )
         self.assertEqual(
             stress["paired_model_cases"][0]["baseline_success_rates"],
             [0.4] * len(benchmark_agent_ab.TASKS),
@@ -275,39 +309,65 @@ class TestAgentAbBenchmark(unittest.TestCase):
             stress["paired_model_cases"][1]["baseline_success_rates"],
             [0.6] * len(benchmark_agent_ab.TASKS),
         )
-        self.assertTrue(all(value >= 0.8 for value in selected["power_lower_bound_by_task"].values()))
-        self.assertTrue(all(
+        self.assertTrue(
             all(
-                scenario["power_lower_bound_by_task"][task_id] >= scenario["target_power"]
-                for task_id in scenario["power_lower_bound_by_task"]
+                value >= 0.8 for value in selected["power_lower_bound_by_task"].values()
             )
-            and all(
-                0.95 < confidence < 1.0
-                for confidence in scenario["power_lower_confidence_by_task"].values()
+        )
+        self.assertTrue(
+            all(
+                all(
+                    scenario["power_lower_bound_by_task"][task_id]
+                    >= scenario["target_power"]
+                    for task_id in scenario["power_lower_bound_by_task"]
+                )
+                and all(
+                    0.95 < confidence < 1.0
+                    for confidence in scenario[
+                        "power_lower_confidence_by_task"
+                    ].values()
+                )
+                for scenario in design["scenario_matrix"]
             )
-            for scenario in design["scenario_matrix"]
-        ))
+        )
         self.assertEqual(
             [item["percent"] for item in schedule["stage_schedule"]],
             [50, 75, 100],
         )
         self.assertEqual(len(design["scenario_matrix"]), 6)
-        self.assertTrue(all(item["invocations_per_variant"] > 0 for item in design["scenario_matrix"]))
+        self.assertTrue(
+            all(
+                item["invocations_per_variant"] > 0
+                for item in design["scenario_matrix"]
+            )
+        )
 
-    def test_explicit_small_override_is_exploratory_and_stage_counts_are_cumulative(self):
+    def test_explicit_small_override_is_exploratory_and_stage_counts_are_cumulative(
+        self,
+    ):
         design = {"selected_repetitions": 12}
         schedule = build_schedule(repetitions=3, seed=4, design=design)
         self.assertTrue(schedule["repetitions_explicit"])
         self.assertEqual(schedule["run_label"], "exploratory")
-        self.assertEqual(schedule["stage_schedule"], [{
-            "percent": 100,
-            "repetitions": 3,
-            "alpha_spending": 0.05,
-            "cumulative_alpha": 0.05,
-        }])
+        self.assertEqual(
+            schedule["stage_schedule"],
+            [
+                {
+                    "percent": 100,
+                    "repetitions": 3,
+                    "alpha_spending": 0.05,
+                    "cumulative_alpha": 0.05,
+                }
+            ],
+        )
         self.assertEqual(
             [
-                (item["percent"], item["repetitions"], item["alpha_spending"], item["cumulative_alpha"])
+                (
+                    item["percent"],
+                    item["repetitions"],
+                    item["alpha_spending"],
+                    item["cumulative_alpha"],
+                )
                 for item in stage_repetitions(12)
             ],
             [(50, 6, 0.005, 0.005), (75, 9, 0.015, 0.02), (100, 12, 0.03, 0.05)],
@@ -318,12 +378,16 @@ class TestAgentAbBenchmark(unittest.TestCase):
         schedule = build_schedule(repetitions=7, seed=4, design=design)
         self.assertEqual(schedule["run_label"], "exploratory")
         self.assertFalse(schedule["powered"])
-        self.assertEqual([item["repetitions"] for item in schedule["stage_schedule"]], [7])
+        self.assertEqual(
+            [item["repetitions"] for item in schedule["stage_schedule"]], [7]
+        )
         with self.assertRaisesRegex(ValueError, "cannot be combined"):
             build_schedule(repetitions=7, powered=True, design=design)
 
     def test_schedule_helpers_keep_legacy_power_and_staging_semantics(self):
-        legacy_powered = build_schedule(powered=True, design={"selected_repetitions": 8})
+        legacy_powered = build_schedule(
+            powered=True, design={"selected_repetitions": 8}
+        )
         legacy_powered.pop("powered")
         self.assertTrue(benchmark_agent_ab.schedule_is_powered(legacy_powered))
         self.assertTrue(benchmark_agent_ab.schedule_uses_staged_looks(legacy_powered))
@@ -334,11 +398,17 @@ class TestAgentAbBenchmark(unittest.TestCase):
         )
         legacy_exploratory.pop("powered")
         self.assertFalse(benchmark_agent_ab.schedule_is_powered(legacy_exploratory))
-        self.assertFalse(benchmark_agent_ab.schedule_uses_staged_looks(legacy_exploratory))
-        self.assertTrue(benchmark_agent_ab.schedule_is_powered({
-            "repetitions": 5,
-            "repetitions_explicit": True,
-        }))
+        self.assertFalse(
+            benchmark_agent_ab.schedule_uses_staged_looks(legacy_exploratory)
+        )
+        self.assertTrue(
+            benchmark_agent_ab.schedule_is_powered(
+                {
+                    "repetitions": 5,
+                    "repetitions_explicit": True,
+                }
+            )
+        )
 
     def test_exploratory_adequacy_never_claims_power_from_large_count(self):
         schedule, payload = _scored_records_payload(
@@ -348,7 +418,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
         adequacy = summarize_records(payload, schedule)["statistical_adequacy"]
         self.assertEqual(adequacy["status"], "exploratory")
         self.assertFalse(adequacy["continue"])
-        self.assertTrue(all(not task["adequate_repetitions"] for task in adequacy["tasks"].values()))
+        self.assertTrue(
+            all(not task["adequate_repetitions"] for task in adequacy["tasks"].values())
+        )
 
     def test_schedule_extension_requires_exact_prefix_and_matching_versions(self):
         design = {"selected_repetitions": 20}
@@ -357,7 +429,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
         validate_schedule_extension(original, extended)
         explicit = build_schedule(repetitions=4, seed=17, design=design)
         explicit_extension = build_schedule(repetitions=8, seed=17, design=design)
-        with self.assertRaisesRegex(ValueError, "exploratory schedules cannot be extended"):
+        with self.assertRaisesRegex(
+            ValueError, "exploratory schedules cannot be extended"
+        ):
             validate_schedule_extension(explicit, explicit_extension)
         validate_schedule_extension(explicit, explicit)
         changed_seed = build_schedule(seed=18, powered=True, design=design)
@@ -421,49 +495,74 @@ class TestAgentAbBenchmark(unittest.TestCase):
         schedule, payload = _scored_records_payload()
         payload["task_rubric_version"] = TASK_RUBRIC_VERSION
         with self.assertRaisesRegex(ValueError, "fixture-v5/rubric-v6"):
-            build_power_design(dict(payload, task_fixture_version=3), schedule, simulations=100)
+            build_power_design(
+                dict(payload, task_fixture_version=3), schedule, simulations=100
+            )
         with self.assertRaisesRegex(ValueError, "fixture-v5/rubric-v6"):
-            build_power_design(dict(payload, task_rubric_version=3), schedule, simulations=100)
+            build_power_design(
+                dict(payload, task_rubric_version=3), schedule, simulations=100
+            )
 
     def test_power_design_bootstraps_paired_pilot_and_marks_small_samples(self):
         small_schedule, small_payload = _scored_records_payload(repetitions=2)
         for record in small_payload["runs"]:
             record["task_success"] = False
             record["criterion_passes"] = [False, False]
-        small_design = build_power_design(small_payload, small_schedule, simulations=100, seed=73)
+        small_design = build_power_design(
+            small_payload, small_schedule, simulations=100, seed=73
+        )
         conservative_design = build_power_design(seed=73, simulations=100)
         self.assertEqual(
             small_design["pilot_evidence_source"],
             "paired-records-exact-bounds-with-conservative-fallback",
         )
         self.assertTrue(small_design["pilot_required"])
-        self.assertEqual(small_design["selected_repetitions"], conservative_design["selected_repetitions"])
         self.assertEqual(
-            small_design["paired_model_by_task"]["targeted-inspection"]["matched_repetitions"],
+            small_design["selected_repetitions"],
+            conservative_design["selected_repetitions"],
+        )
+        self.assertEqual(
+            small_design["paired_model_by_task"]["targeted-inspection"][
+                "matched_repetitions"
+            ],
             2,
         )
         small_task_model = small_design["paired_model_by_task"]["targeted-inspection"]
         self.assertIsNone(small_task_model["baseline_success_rate"])
         self.assertIsNone(small_task_model["discordance_rate"])
-        self.assertEqual(small_task_model["source"], "under-20-pair-least-favorable-full-discordance")
-        self.assertAlmostEqual(benchmark_agent_ab._scenario_discordance(small_task_model, 0.1), 1.0)
+        self.assertEqual(
+            small_task_model["source"], "under-20-pair-least-favorable-full-discordance"
+        )
+        self.assertAlmostEqual(
+            benchmark_agent_ab._scenario_discordance(small_task_model, 0.1), 1.0
+        )
 
         pilot_schedule, pilot_payload = _scored_records_payload(repetitions=20)
-        pilot = build_power_design(pilot_payload, pilot_schedule, simulations=100, seed=73)
+        pilot = build_power_design(
+            pilot_payload, pilot_schedule, simulations=100, seed=73
+        )
         self.assertEqual(pilot["pilot_evidence_source"], "paired-records-exact-bounds")
         self.assertFalse(pilot["pilot_required"])
-        self.assertEqual(pilot["pilot_parameter_family_alpha"], benchmark_agent_ab.DEFAULT_ALPHA)
-        self.assertEqual(pilot["pilot_parameter_bound_count"], 2 * len(benchmark_agent_ab.TASKS))
+        self.assertEqual(
+            pilot["pilot_parameter_family_alpha"], benchmark_agent_ab.DEFAULT_ALPHA
+        )
+        self.assertEqual(
+            pilot["pilot_parameter_bound_count"], 2 * len(benchmark_agent_ab.TASKS)
+        )
         self.assertEqual(
             pilot["paired_model_by_task"]["targeted-inspection"]["matched_repetitions"],
             20,
         )
         self.assertEqual(
-            pilot["paired_model_by_task"]["targeted-inspection"]["discordance_upper_method"],
+            pilot["paired_model_by_task"]["targeted-inspection"][
+                "discordance_upper_method"
+            ],
             "one-sided-clopper-pearson",
         )
         self.assertEqual(
-            pilot["paired_model_by_task"]["targeted-inspection"]["baseline_success_rate_interval"]["confidence"],
+            pilot["paired_model_by_task"]["targeted-inspection"][
+                "baseline_success_rate_interval"
+            ]["confidence"],
             1.0 - 0.05 / (2 * len(benchmark_agent_ab.TASKS)),
         )
 
@@ -481,9 +580,16 @@ class TestAgentAbBenchmark(unittest.TestCase):
             self.assertEqual(model["observed_discordance_rate"], 0.0)
             self.assertEqual(model["discordance_upper_bootstrap"], 0.0)
             self.assertAlmostEqual(model["discordance_rate"], expected)
-            self.assertAlmostEqual(benchmark_agent_ab._scenario_discordance(model, 0.1), expected)
-            self.assertEqual(model["discordance_upper_method"], "one-sided-clopper-pearson")
-            self.assertEqual(model["source"], "paired-records-familywise-exact-clopper-pearson-upper-bound")
+            self.assertAlmostEqual(
+                benchmark_agent_ab._scenario_discordance(model, 0.1), expected
+            )
+            self.assertEqual(
+                model["discordance_upper_method"], "one-sided-clopper-pearson"
+            )
+            self.assertEqual(
+                model["source"],
+                "paired-records-familywise-exact-clopper-pearson-upper-bound",
+            )
             self.assertEqual(
                 model["baseline_success_rate_interval"]["confidence"],
                 1.0 - pilot_bound_alpha,
@@ -499,7 +605,8 @@ class TestAgentAbBenchmark(unittest.TestCase):
         design = build_power_design(payload, schedule, simulations=100, seed=89)
         pilot_bound_alpha = 0.05 / (2 * len(benchmark_agent_ab.TASKS))
         default_scenario = next(
-            scenario for scenario in design["scenario_matrix"]
+            scenario
+            for scenario in design["scenario_matrix"]
             if scenario["effect_pp"] == 10 and scenario["target_power"] == 0.8
         )
         for model in design["paired_model_by_task"].values():
@@ -515,9 +622,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
                 benchmark_agent_ab._scenario_discordance(model, 0.1),
                 model["discordance_rate"],
             )
-        self.assertTrue(all(
-            rate > 0.1 for rate in default_scenario["discordance_rates"].values()
-        ))
+        self.assertTrue(
+            all(rate > 0.1 for rate in default_scenario["discordance_rates"].values())
+        )
         self.assertEqual(
             [case["effect"] for case in default_scenario["paired_model_cases"]],
             [0.1, -0.1],
@@ -540,10 +647,15 @@ class TestAgentAbBenchmark(unittest.TestCase):
             ["task"],
             0.2,
         )
-        self.assertEqual(cases[0]["baseline_source_by_task"]["task"], "least-favorable-no-feasible-pilot-baseline")
+        self.assertEqual(
+            cases[0]["baseline_source_by_task"]["task"],
+            "least-favorable-no-feasible-pilot-baseline",
+        )
         self.assertEqual(cases[0]["baseline_success_rates"], [0.4])
         self.assertAlmostEqual(cases[0]["discordance_rates"][0], 1.0)
-        self.assertEqual(cases[1]["baseline_source_by_task"]["task"], "exact-baseline-interval")
+        self.assertEqual(
+            cases[1]["baseline_source_by_task"]["task"], "exact-baseline-interval"
+        )
 
     def test_unknown_baseline_uses_full_discordance_at_directional_extremes(self):
         cases = benchmark_agent_ab._scenario_model_cases(
@@ -565,11 +677,13 @@ class TestAgentAbBenchmark(unittest.TestCase):
         schedule, payload = _scored_records_payload(repetitions=20)
         task_id = "targeted-inspection"
         schedule["schedule"] = [
-            item for item in schedule["schedule"]
+            item
+            for item in schedule["schedule"]
             if item["task_id"] != task_id or item["repetition"] <= 2
         ]
         payload["runs"] = [
-            record for record in payload["runs"]
+            record
+            for record in payload["runs"]
             if record["task_id"] != task_id or record["repetition"] <= 2
         ]
 
@@ -613,14 +727,18 @@ class TestAgentAbBenchmark(unittest.TestCase):
                 model_config=None,
                 repository_fixture="different-fixture",
             )
-        with self.assertRaisesRegex(ValueError, "repository_fixture.*does not match pilot records protocol"):
+        with self.assertRaisesRegex(
+            ValueError, "repository_fixture.*does not match pilot records protocol"
+        ):
             benchmark_agent_ab._resolve_pilot_identity(
                 payload,
                 dict(schedule, repository_fixture="different-fixture"),
                 model_config=None,
                 repository_fixture=None,
             )
-        missing_identity = dict(payload, protocol={**payload["protocol"], "model_config": ""})
+        missing_identity = dict(
+            payload, protocol={**payload["protocol"], "model_config": ""}
+        )
         with self.assertRaisesRegex(ValueError, "pilot protocol field model_config"):
             benchmark_agent_ab._resolve_pilot_identity(
                 missing_identity,
@@ -631,25 +749,36 @@ class TestAgentAbBenchmark(unittest.TestCase):
 
     def test_direction_requires_holm_significance_and_simultaneous_interval(self):
         design = {"selected_repetitions": 12}
-        schedule, payload = _scored_records_payload(repetitions=None, design=design, powered=True)
+        schedule, payload = _scored_records_payload(
+            repetitions=None, design=design, powered=True
+        )
         for record in payload["runs"]:
             record["task_success"] = record["mode"] == "mcp"
-            record["criterion_passes"] = [record["task_success"], record["task_success"]]
+            record["criterion_passes"] = [
+                record["task_success"],
+                record["task_success"],
+            ]
 
         adequacy = summarize_records(payload, schedule)["statistical_adequacy"]
         self.assertEqual(adequacy["status"], "evidence_ready")
         self.assertEqual(adequacy["look_cumulative_alpha"], 0.05)
-        self.assertTrue(all(
-            task["status"] == "direction_established"
-            and task["holm_adjusted_p"] <= 0.05
-            and task["paired_score_interval"]["lower"] > 0.0
-            for task in adequacy["tasks"].values()
-        ))
+        self.assertTrue(
+            all(
+                task["status"] == "direction_established"
+                and task["holm_adjusted_p"] <= 0.05
+                and task["paired_score_interval"]["lower"] > 0.0
+                for task in adequacy["tasks"].values()
+            )
+        )
 
     def test_staged_summary_continues_then_reports_powered_inconclusive_at_cap(self):
         design = {"selected_repetitions": 12}
-        schedule, payload = _scored_records_payload(repetitions=None, design=design, powered=True)
-        payload["runs"] = [record for record in payload["runs"] if record["repetition"] <= 6]
+        schedule, payload = _scored_records_payload(
+            repetitions=None, design=design, powered=True
+        )
+        payload["runs"] = [
+            record for record in payload["runs"] if record["repetition"] <= 6
+        ]
         first_look = summarize_records(payload, schedule)
         adequacy = first_look["statistical_adequacy"]
         self.assertEqual(adequacy["status"], "collecting")
@@ -657,25 +786,40 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertEqual(adequacy["extension_stage"]["percent"], 50)
         self.assertEqual(adequacy["look_cumulative_alpha"], 0.005)
 
-        payload["runs"] = [record for record in _scored_records_payload(repetitions=None, design=design, powered=True)[1]["runs"]]
+        payload["runs"] = [
+            record
+            for record in _scored_records_payload(
+                repetitions=None, design=design, powered=True
+            )[1]["runs"]
+        ]
         final_look = summarize_records(payload, schedule)
-        self.assertEqual(final_look["statistical_adequacy"]["status"], "powered_but_inconclusive")
+        self.assertEqual(
+            final_look["statistical_adequacy"]["status"], "powered_but_inconclusive"
+        )
         self.assertFalse(final_look["statistical_adequacy"]["continue"])
-        self.assertTrue(all(
-            task["status"] == "powered_but_inconclusive"
-            for task in final_look["statistical_adequacy"]["tasks"].values()
-        ))
+        self.assertTrue(
+            all(
+                task["status"] == "powered_but_inconclusive"
+                for task in final_look["statistical_adequacy"]["tasks"].values()
+            )
+        )
 
     def test_staged_summary_rejects_unplanned_or_undefined_looks(self):
         design = {"selected_repetitions": 12}
-        schedule, payload = _scored_records_payload(repetitions=None, design=design, powered=True)
-        payload["runs"] = [record for record in payload["runs"] if record["repetition"] <= 7]
+        schedule, payload = _scored_records_payload(
+            repetitions=None, design=design, powered=True
+        )
+        payload["runs"] = [
+            record for record in payload["runs"] if record["repetition"] <= 7
+        ]
         with self.assertRaisesRegex(ValueError, "planned stage look"):
             summarize_records(payload, schedule)
         with self.assertRaisesRegex(ValueError, "planned stage look"):
             records_workload_result(payload, schedule)
 
-        payload["runs"] = [record for record in payload["runs"] if record["repetition"] <= 6]
+        payload["runs"] = [
+            record for record in payload["runs"] if record["repetition"] <= 6
+        ]
         schedule_without_looks = dict(schedule)
         schedule_without_looks.pop("stage_schedule")
         with self.assertRaisesRegex(ValueError, "planned stage look"):
@@ -694,7 +838,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
         first = build_schedule(repetitions=3, seed=17)
         self.assertEqual(first, build_schedule(repetitions=3, seed=17))
         self.assertEqual(len(first["schedule"]), 24)
-        self.assertEqual({item["mode"] for item in first["schedule"]}, {"control", "mcp"})
+        self.assertEqual(
+            {item["mode"] for item in first["schedule"]}, {"control", "mcp"}
+        )
         serialized = json_text(first)
         self.assertNotIn('"prompt":', serialized)
         self.assertNotIn('"commands":', serialized)
@@ -705,10 +851,16 @@ class TestAgentAbBenchmark(unittest.TestCase):
         summary = summarize_records(payload, schedule)
         self.assertEqual(summary["mode_summaries"]["mcp"]["runs"], 8)
         self.assertEqual(summary["mode_summaries"]["mcp"]["completion_rate"], 1.0)
-        self.assertIsNone(summary["mode_summaries"]["mcp"]["invocation_completion_rate"])
-        self.assertFalse(summary["paired_deltas_mcp_minus_control"]["completed"]["available"])
+        self.assertIsNone(
+            summary["mode_summaries"]["mcp"]["invocation_completion_rate"]
+        )
+        self.assertFalse(
+            summary["paired_deltas_mcp_minus_control"]["completed"]["available"]
+        )
         self.assertIsNone(summary["mode_summaries"]["mcp"]["task_success_rate"])
-        self.assertFalse(summary["paired_deltas_mcp_minus_control"]["task_success"]["available"])
+        self.assertFalse(
+            summary["paired_deltas_mcp_minus_control"]["task_success"]["available"]
+        )
         self.assertTrue(summary["recommendations"])
 
     def test_legacy_v5_invocation_completion_uses_exit_code(self):
@@ -718,19 +870,29 @@ class TestAgentAbBenchmark(unittest.TestCase):
         control = summary["mode_summaries"]["control"]
         self.assertEqual(control["completion_rate"], 0.0)
         self.assertEqual(control["invocation_completion_rate"], 1.0)
-        self.assertEqual(summary["mode_summaries"]["mcp"]["invocation_completion_rate"], 1.0)
+        self.assertEqual(
+            summary["mode_summaries"]["mcp"]["invocation_completion_rate"], 1.0
+        )
         paired_completion = summary["paired_deltas_mcp_minus_control"]["completed"]
         self.assertEqual(paired_completion["mean"], 0.0)
         self.assertTrue(paired_completion["available"])
 
         summary_result = summary_workload_result(summary)
-        control_result = next(item for item in summary_result["runs"] if item["id"] == "control")
-        self.assertEqual(control_result["measurements"]["invocation_completion_rate"]["value"], 1.0)
+        control_result = next(
+            item for item in summary_result["runs"] if item["id"] == "control"
+        )
+        self.assertEqual(
+            control_result["measurements"]["invocation_completion_rate"]["value"], 1.0
+        )
 
         run_result = records_workload_result(payload, schedule)
-        control_run = next(item for item in run_result["runs"] if item["labels"]["mode"] == "control")
+        control_run = next(
+            item for item in run_result["runs"] if item["labels"]["mode"] == "control"
+        )
         self.assertEqual(control_run["status"], "partial")
-        self.assertEqual(control_run["measurements"]["invocation_completion_rate"]["value"], 1.0)
+        self.assertEqual(
+            control_run["measurements"]["invocation_completion_rate"]["value"], 1.0
+        )
 
     def test_summary_separates_invocation_completion_from_objective_task_success(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
@@ -748,21 +910,29 @@ class TestAgentAbBenchmark(unittest.TestCase):
             task_success["mcp"]["tasks"]["targeted-inspection"],
             {"successes": 1, "count": 2, "success_rate": 0.5},
         )
-        task_delta = summary["paired_task_success_deltas_mcp_minus_control"]["tasks"]["targeted-inspection"]
+        task_delta = summary["paired_task_success_deltas_mcp_minus_control"]["tasks"][
+            "targeted-inspection"
+        ]
         self.assertEqual(task_delta["mean"], 0.5)
         self.assertEqual(task_delta["count"], 2)
         self.assertTrue(task_delta["available"])
         self.assertTrue(summary["criterion_summaries_by_mode"]["mcp"]["available"])
         self.assertEqual(
-            summary["criterion_summaries_by_mode"]["mcp"]["tasks"]["targeted-inspection"][0]["pass_rate"],
+            summary["criterion_summaries_by_mode"]["mcp"]["tasks"][
+                "targeted-inspection"
+            ][0]["pass_rate"],
             0.5,
         )
-        self.assertTrue(summary["paired_criterion_deltas_mcp_minus_control"]["available"])
+        self.assertTrue(
+            summary["paired_criterion_deltas_mcp_minus_control"]["available"]
+        )
         result = summary_workload_result(summary)
         mcp_result = next(item for item in result["runs"] if item["id"] == "mcp")
         self.assertEqual(mcp_result["status"], "partial")
         self.assertEqual(mcp_result["measurements"]["success_rate"]["value"], 0.5)
-        self.assertEqual(mcp_result["measurements"]["invocation_completion_rate"]["value"], 1.0)
+        self.assertEqual(
+            mcp_result["measurements"]["invocation_completion_rate"]["value"], 1.0
+        )
 
     def test_criterion_summary_and_paired_deltas_show_task_scoped_indices(self):
         schedule, payload = _scored_records_payload()
@@ -774,17 +944,35 @@ class TestAgentAbBenchmark(unittest.TestCase):
         }
         for record in payload["runs"]:
             if record["task_id"] == "targeted-inspection":
-                record["criterion_passes"] = targeted_results[(record["mode"], record["repetition"])]
+                record["criterion_passes"] = targeted_results[
+                    (record["mode"], record["repetition"])
+                ]
 
         summary = summarize_records(payload, schedule)
-        control = summary["criterion_summaries_by_mode"]["control"]["tasks"]["targeted-inspection"]
-        mcp = summary["criterion_summaries_by_mode"]["mcp"]["tasks"]["targeted-inspection"]
-        self.assertEqual(control[0], {"criterion_index": 1, "passed": 1, "count": 2, "pass_rate": 0.5})
-        self.assertEqual(control[1], {"criterion_index": 2, "passed": 0, "count": 2, "pass_rate": 0.0})
-        self.assertEqual(mcp[0], {"criterion_index": 1, "passed": 2, "count": 2, "pass_rate": 1.0})
-        self.assertEqual(mcp[1], {"criterion_index": 2, "passed": 1, "count": 2, "pass_rate": 0.5})
+        control = summary["criterion_summaries_by_mode"]["control"]["tasks"][
+            "targeted-inspection"
+        ]
+        mcp = summary["criterion_summaries_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ]
+        self.assertEqual(
+            control[0],
+            {"criterion_index": 1, "passed": 1, "count": 2, "pass_rate": 0.5},
+        )
+        self.assertEqual(
+            control[1],
+            {"criterion_index": 2, "passed": 0, "count": 2, "pass_rate": 0.0},
+        )
+        self.assertEqual(
+            mcp[0], {"criterion_index": 1, "passed": 2, "count": 2, "pass_rate": 1.0}
+        )
+        self.assertEqual(
+            mcp[1], {"criterion_index": 2, "passed": 1, "count": 2, "pass_rate": 0.5}
+        )
 
-        paired = summary["paired_criterion_deltas_mcp_minus_control"]["tasks"]["targeted-inspection"]
+        paired = summary["paired_criterion_deltas_mcp_minus_control"]["tasks"][
+            "targeted-inspection"
+        ]
         self.assertEqual(paired[0]["mean"], 0.5)
         self.assertEqual(paired[0]["count"], 2)
         self.assertEqual(paired[1]["mean"], 0.5)
@@ -796,8 +984,10 @@ class TestAgentAbBenchmark(unittest.TestCase):
         schedule, payload = _scored_records_payload()
         targeted_mcp = sorted(
             (
-                record for record in payload["runs"]
-                if record["task_id"] == "targeted-inspection" and record["mode"] == "mcp"
+                record
+                for record in payload["runs"]
+                if record["task_id"] == "targeted-inspection"
+                and record["mode"] == "mcp"
             ),
             key=lambda record: record["repetition"],
         )
@@ -817,18 +1007,26 @@ class TestAgentAbBenchmark(unittest.TestCase):
 
         summary = summarize_records(payload, schedule)
         self.assertEqual(summary["records_schema_version"], RECORDS_SCHEMA_VERSION)
-        search_criteria = summary["criterion_exposure_summaries_by_mode"]["mcp"]["sources"]["search_capture"]["tasks"]["targeted-inspection"]
+        search_criteria = summary["criterion_exposure_summaries_by_mode"]["mcp"][
+            "sources"
+        ]["search_capture"]["tasks"]["targeted-inspection"]
         criterion_one_states = search_criteria[0]["answer_outcomes_by_response_state"]
         self.assertEqual(criterion_one_states["criterion_hit"]["failed"], 1)
         self.assertEqual(criterion_one_states["criterion_hit"]["passed"], 0)
-        self.assertEqual(criterion_one_states["response_without_criterion_hit"]["passed"], 1)
+        self.assertEqual(
+            criterion_one_states["response_without_criterion_hit"]["passed"], 1
+        )
         self.assertEqual(criterion_one_states["no_successful_response"]["count"], 0)
         self.assertNotIn("phrase_hit", criterion_one_states)
 
-        slice_criteria = summary["criterion_exposure_summaries_by_mode"]["mcp"]["sources"]["get_capture_slice"]["tasks"]["targeted-inspection"]
+        slice_criteria = summary["criterion_exposure_summaries_by_mode"]["mcp"][
+            "sources"
+        ]["get_capture_slice"]["tasks"]["targeted-inspection"]
         criterion_one_slice = slice_criteria[0]["answer_outcomes_by_response_state"]
         self.assertEqual(criterion_one_slice["no_successful_response"]["failed"], 1)
-        self.assertEqual(criterion_one_slice["response_without_criterion_hit"]["passed"], 1)
+        self.assertEqual(
+            criterion_one_slice["response_without_criterion_hit"]["passed"], 1
+        )
         self.assertNotIn("TARGETED_SIGNAL", json.dumps(summary))
         self.assertNotIn("line 32", json.dumps(summary))
 
@@ -836,22 +1034,26 @@ class TestAgentAbBenchmark(unittest.TestCase):
         report_design = {
             "schema_version": 3,
             "selected_repetitions": 20,
-            "scenario_matrix": [{
-                "effect_pp": 10,
-                "target_power": 0.8,
-                "repetitions_per_task_and_mode": 20,
-                "expected_paired_score_ci95_half_width_pp": None,
-                "invocations_per_variant": 160,
-                "estimated_runtime_seconds_per_variant": None,
-                "estimated_input_tokens_per_variant": None,
-                "estimated_output_tokens_per_variant": None,
-            }],
+            "scenario_matrix": [
+                {
+                    "effect_pp": 10,
+                    "target_power": 0.8,
+                    "repetitions_per_task_and_mode": 20,
+                    "expected_paired_score_ci95_half_width_pp": None,
+                    "invocations_per_variant": 160,
+                    "estimated_runtime_seconds_per_variant": None,
+                    "estimated_input_tokens_per_variant": None,
+                    "estimated_output_tokens_per_variant": None,
+                }
+            ],
         }
         schedule, payload = _scored_records_payload(design=report_design)
         targeted_mcp = sorted(
             (
-                record for record in payload["runs"]
-                if record["task_id"] == "targeted-inspection" and record["mode"] == "mcp"
+                record
+                for record in payload["runs"]
+                if record["task_id"] == "targeted-inspection"
+                and record["mode"] == "mcp"
             ),
             key=lambda record: record["repetition"],
         )
@@ -900,9 +1102,17 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertIn("response_without_criterion_hit", report)
         self.assertIn("no_successful_response", report)
         self.assertIn("unknown (legacy summary)", report)
-        self.assertIn("| baseline | task-level data unavailable | n/a | n/a | n/a | unknown (legacy summary) | n/a | n/a |", report)
-        self.assertIn("| baseline | task-level data unavailable | n/a | unavailable | n/a | n/a | n/a |", report)
-        self.assertIn("| candidate | targeted-inspection | 0/2 | 1/2 | +50.0 pp", report)
+        self.assertIn(
+            "| baseline | task-level data unavailable | n/a | n/a | n/a | unknown (legacy summary) | n/a | n/a |",
+            report,
+        )
+        self.assertIn(
+            "| baseline | task-level data unavailable | n/a | unavailable | n/a | n/a | n/a |",
+            report,
+        )
+        self.assertIn(
+            "| candidate | targeted-inspection | 0/2 | 1/2 | +50.0 pp", report
+        )
         self.assertIn("exploratory", report)
         self.assertIn("Provider token estimates remain unavailable", report)
         self.assertNotIn("TARGETED_SIGNAL", report)
@@ -915,22 +1125,48 @@ class TestAgentAbBenchmark(unittest.TestCase):
                 "mcp": {"tasks": {"targeted-inspection": [{"passed": 1, "count": 1}]}},
             },
             "criterion_exposure_summaries_by_mode": {
-                "mcp": {"sources": {"search_capture": {"tasks": {
-                    "targeted-inspection": [{
-                        "answer_outcomes_by_response_state": {
-                            "phrase_hit": {"passed": 1, "failed": 0, "count": 1},
-                            "response_without_phrase_hit": {"passed": 0, "failed": 1, "count": 1},
-                            "no_successful_response": {"passed": 0, "failed": 0, "count": 0},
-                        },
-                    }],
-                }}}},
+                "mcp": {
+                    "sources": {
+                        "search_capture": {
+                            "tasks": {
+                                "targeted-inspection": [
+                                    {
+                                        "answer_outcomes_by_response_state": {
+                                            "phrase_hit": {
+                                                "passed": 1,
+                                                "failed": 0,
+                                                "count": 1,
+                                            },
+                                            "response_without_phrase_hit": {
+                                                "passed": 0,
+                                                "failed": 1,
+                                                "count": 1,
+                                            },
+                                            "no_successful_response": {
+                                                "passed": 0,
+                                                "failed": 0,
+                                                "count": 0,
+                                            },
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    }
+                },
             },
         }
 
         report = render_agent_ab_sections([("legacy", summary)])
 
-        self.assertIn("| Criterion hit (pass/fail) | Response without criterion hit (pass/fail) |", report)
-        self.assertIn("| legacy | targeted-inspection | 1 | search_capture | 1/0 | 0/1 | 0/0 |", report)
+        self.assertIn(
+            "| Criterion hit (pass/fail) | Response without criterion hit (pass/fail) |",
+            report,
+        )
+        self.assertIn(
+            "| legacy | targeted-inspection | 1 | search_capture | 1/0 | 0/1 | 0/0 |",
+            report,
+        )
         self.assertNotIn("phrase_hit", report)
 
     def test_agent_ab_report_distinguishes_no_unbound_lines_from_legacy_data(self):
@@ -956,18 +1192,20 @@ class TestAgentAbBenchmark(unittest.TestCase):
                     "selected_repetitions": 900,
                     "pilot_evidence_source": "least-favorable-unknown-baseline-full-discordance",
                     "pilot_required": True,
-                    "scenario_matrix": [{
-                        "effect_pp": 10,
-                        "target_power": 0.8,
-                        "simulated_power_by_task": {"example-task": 0.9},
-                        "power_lower_bound_by_task": {"example-task": 0.82},
-                        "repetitions_per_task_and_mode": 900,
-                        "expected_paired_score_ci95_half_width_pp": 6.2,
-                        "invocations_per_variant": 7200,
-                        "estimated_runtime_seconds_per_variant": None,
-                        "estimated_input_tokens_per_variant": None,
-                        "estimated_output_tokens_per_variant": None,
-                    }],
+                    "scenario_matrix": [
+                        {
+                            "effect_pp": 10,
+                            "target_power": 0.8,
+                            "simulated_power_by_task": {"example-task": 0.9},
+                            "power_lower_bound_by_task": {"example-task": 0.82},
+                            "repetitions_per_task_and_mode": 900,
+                            "expected_paired_score_ci95_half_width_pp": 6.2,
+                            "invocations_per_variant": 7200,
+                            "estimated_runtime_seconds_per_variant": None,
+                            "estimated_input_tokens_per_variant": None,
+                            "estimated_output_tokens_per_variant": None,
+                        }
+                    ],
                 },
                 "statistical_adequacy": {
                     "status": status,
@@ -981,22 +1219,35 @@ class TestAgentAbBenchmark(unittest.TestCase):
                     },
                 },
                 "task_success_by_mode": {
-                    "control": {"tasks": {"example-task": {"successes": 10, "count": 20}}},
+                    "control": {
+                        "tasks": {"example-task": {"successes": 10, "count": 20}}
+                    },
                     "mcp": {"tasks": {"example-task": {"successes": 12, "count": 20}}},
                 },
                 "paired_task_success_deltas_mcp_minus_control": {
-                    "tasks": {"example-task": {"available": True, "mean": 0.1, "ci95_half_width": 0.2}},
+                    "tasks": {
+                        "example-task": {
+                            "available": True,
+                            "mean": 0.1,
+                            "ci95_half_width": 0.2,
+                        }
+                    },
                 },
             }
 
-        report = render_agent_ab_sections([
-            ("resolved", summary("evidence_ready")),
-            ("cap", summary("powered_but_inconclusive")),
-        ])
+        report = render_agent_ab_sections(
+            [
+                ("resolved", summary("evidence_ready")),
+                ("cap", summary("powered_but_inconclusive")),
+            ]
+        )
         self.assertIn("evidence-ready", report)
         self.assertIn("powered-but-inconclusive", report)
         self.assertIn("Validated minimum power (adjusted lower bound)", report)
-        self.assertIn("| resolved | 10 pp | 80.0% | 90.0% (LB 82.0%) | 900 | 6.2 | 7200 | n/a | n/a | n/a |", report)
+        self.assertIn(
+            "| resolved | 10 pp | 80.0% | 90.0% (LB 82.0%) | 900 | 6.2 | 7200 | n/a | n/a | n/a |",
+            report,
+        )
         self.assertIn("Provider token estimates remain unavailable", report)
 
     def test_agent_ab_report_omits_powered_scenarios_for_exploratory_design(self):
@@ -1027,19 +1278,23 @@ class TestAgentAbBenchmark(unittest.TestCase):
         summary = {
             "statistical_design": {
                 "schema_version": 4,
-                "scenario_matrix": [{
-                    "effect_pp": 10,
-                    "target_power": 0.8,
-                    "simulated_power_by_task": {"task": 0.95},
-                    "power_lower_bound_by_task": {"task": 0.91},
-                    "repetitions_per_task_and_mode": 900,
-                    "expected_paired_score_ci95_half_width_pp": 6.2,
-                    "invocations_per_variant": 7200,
-                }],
+                "scenario_matrix": [
+                    {
+                        "effect_pp": 10,
+                        "target_power": 0.8,
+                        "simulated_power_by_task": {"task": 0.95},
+                        "power_lower_bound_by_task": {"task": 0.91},
+                        "repetitions_per_task_and_mode": 900,
+                        "expected_paired_score_ci95_half_width_pp": 6.2,
+                        "invocations_per_variant": 7200,
+                    }
+                ],
             },
         }
         report = render_agent_ab_sections([("legacy-design", summary)])
-        self.assertIn("| legacy-design | 10 pp | 80.0% | n/a | 900 | 6.2 | 7200 |", report)
+        self.assertIn(
+            "| legacy-design | 10 pp | 80.0% | n/a | 900 | 6.2 | 7200 |", report
+        )
         self.assertNotIn("95.0% (LB 91.0%)", report)
 
     def test_legacy_v6_records_keep_criterion_results_unavailable(self):
@@ -1058,31 +1313,46 @@ class TestAgentAbBenchmark(unittest.TestCase):
     def test_validation_rejects_invalid_or_inconsistent_criterion_scores(self):
         schedule, payload = _scored_records_payload()
         payload["runs"][0]["criterion_passes"] = ["private phrase", False]
-        with self.assertRaisesRegex(ValueError, "criterion_passes must contain at least two booleans"):
+        with self.assertRaisesRegex(
+            ValueError, "criterion_passes must contain at least two booleans"
+        ):
             validate_records(payload, schedule)
 
         schedule, payload = _scored_records_payload()
         payload["runs"][0]["criterion_passes"].append(False)
-        with self.assertRaisesRegex(ValueError, "criterion_passes length must be consistent"):
+        with self.assertRaisesRegex(
+            ValueError, "criterion_passes length must be consistent"
+        ):
             validate_records(payload, schedule)
 
         schedule, payload = _scored_records_payload()
-        successful = next(record for record in payload["runs"] if record["task_success"])
+        successful = next(
+            record for record in payload["runs"] if record["task_success"]
+        )
         successful["criterion_passes"][0] = False
-        with self.assertRaisesRegex(ValueError, "task_success requires every criterion to pass"):
+        with self.assertRaisesRegex(
+            ValueError, "task_success requires every criterion to pass"
+        ):
             validate_records(payload, schedule)
 
     def test_line_reference_diagnostics_are_validated_and_legacy_v11_is_readable(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         record = next(
-            item for item in payload["runs"]
+            item
+            for item in payload["runs"]
             if item["task_id"] == "targeted-inspection" and item["mode"] == "mcp"
         )
         original = record["line_reference_diagnostics"]
         invalid_values = (
             [{"criterion_index": 2, "category": "answer text"}],
             [{"criterion_index": 2, "category": {"answer": "text"}}],
-            [{"criterion_index": 2, "category": "recognized_reference", "text": "line 32"}],
+            [
+                {
+                    "criterion_index": 2,
+                    "category": "recognized_reference",
+                    "text": "line 32",
+                }
+            ],
             [{"criterion_index": True, "category": "recognized_reference"}],
             [{"criterion_index": 3, "category": "recognized_reference"}],
             [
@@ -1135,45 +1405,72 @@ class TestAgentAbBenchmark(unittest.TestCase):
             ]
 
         summary = summarize_records(payload, schedule)
-        control = summary["line_reference_diagnostics_by_mode"]["control"]["tasks"]["targeted-inspection"][0]
-        mcp = summary["line_reference_diagnostics_by_mode"]["mcp"]["tasks"]["targeted-inspection"][0]
+        control = summary["line_reference_diagnostics_by_mode"]["control"]["tasks"][
+            "targeted-inspection"
+        ][0]
+        mcp = summary["line_reference_diagnostics_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ][0]
         self.assertEqual(control["count"], 2)
-        self.assertEqual(control["categories"]["recognized_reference"], {"count": 1, "rate": 0.5})
-        self.assertEqual(control["categories"]["expected_number_absent"], {"count": 1, "rate": 0.5})
-        self.assertEqual(mcp["categories"]["expected_number_present_unrecognized_format"], {"count": 1, "rate": 0.5})
-        self.assertEqual(mcp["categories"]["expected_number_absent"], {"count": 1, "rate": 0.5})
         self.assertEqual(
-            summary["paired_task_success_deltas_mcp_minus_control"]["tasks"]["targeted-inspection"]["count"],
+            control["categories"]["recognized_reference"], {"count": 1, "rate": 0.5}
+        )
+        self.assertEqual(
+            control["categories"]["expected_number_absent"], {"count": 1, "rate": 0.5}
+        )
+        self.assertEqual(
+            mcp["categories"]["expected_number_present_unrecognized_format"],
+            {"count": 1, "rate": 0.5},
+        )
+        self.assertEqual(
+            mcp["categories"]["expected_number_absent"], {"count": 1, "rate": 0.5}
+        )
+        self.assertEqual(
+            summary["paired_task_success_deltas_mcp_minus_control"]["tasks"][
+                "targeted-inspection"
+            ]["count"],
             2,
         )
-        self.assertIn("ci95_half_width", summary["paired_task_success_deltas_mcp_minus_control"]["tasks"]["targeted-inspection"])
+        self.assertIn(
+            "ci95_half_width",
+            summary["paired_task_success_deltas_mcp_minus_control"]["tasks"][
+                "targeted-inspection"
+            ],
+        )
 
     def test_mcp_tool_failure_diagnostics_are_content_free_and_rendered(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         record = next(
-            item for item in payload["runs"]
+            item
+            for item in payload["runs"]
             if item["task_id"] == "targeted-inspection"
             and item["repetition"] == 1
             and item["mode"] == "mcp"
         )
-        record["mcp_tool_failures"] = [{
-            "tool": "search_capture",
-            "category": "embedding",
-            "kind": "result",
-            "error_code": "embedding_unavailable",
-            "request_shape": {"query": "string", "capture_id": "string"},
-            "result_status": "error",
-            "capture_id_supplied": True,
-            "cursor_supplied": False,
-            "duration_ms": 12.5,
-        }]
+        record["mcp_tool_failures"] = [
+            {
+                "tool": "search_capture",
+                "category": "embedding",
+                "kind": "result",
+                "error_code": "embedding_unavailable",
+                "request_shape": {"query": "string", "capture_id": "string"},
+                "result_status": "error",
+                "capture_id_supplied": True,
+                "cursor_supplied": False,
+                "duration_ms": 12.5,
+            }
+        ]
 
         summary = summarize_records(payload, schedule)
-        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"]["targeted-inspection"]
+        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ]
         self.assertEqual(task["failure_count"], 1)
         self.assertEqual(task["runs_with_failures"], 1)
         self.assertEqual(task["failures"][0]["duration_ms"]["mean"], 12.5)
-        self.assertTrue(summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"])
+        self.assertTrue(
+            summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"]
+        )
         self.assertEqual(task["failures"][0]["error_code"], "embedding_unavailable")
         self.assertNotIn("failure_category", json.dumps(payload))
         report = render_agent_ab_sections([("candidate", summary)])
@@ -1194,7 +1491,10 @@ class TestAgentAbBenchmark(unittest.TestCase):
         for invalid in (
             {**record["mcp_tool_failures"][0], "message": "private error"},
             {**record["mcp_tool_failures"][0], "category": "private error"},
-            {**record["mcp_tool_failures"][0], "request_shape": {"query": "private value"}},
+            {
+                **record["mcp_tool_failures"][0],
+                "request_shape": {"query": "private value"},
+            },
         ):
             record["mcp_tool_failures"] = [invalid]
             with self.assertRaises(ValueError):
@@ -1203,21 +1503,28 @@ class TestAgentAbBenchmark(unittest.TestCase):
     def test_v13_failure_diagnostics_remain_readable_with_new_fields_unavailable(self):
         schedule, payload = _legacy_v13_records_payload()
         record = next(
-            item for item in payload["runs"]
+            item
+            for item in payload["runs"]
             if item["task_id"] == "targeted-inspection" and item["mode"] == "mcp"
         )
-        record["mcp_tool_failures"] = [{
-            "tool": "search_capture",
-            "category": "embedding",
-            "kind": "result",
-            "duration_ms": 12.5,
-        }]
+        record["mcp_tool_failures"] = [
+            {
+                "tool": "search_capture",
+                "category": "embedding",
+                "kind": "result",
+                "duration_ms": 12.5,
+            }
+        ]
 
         summary = summarize_records(payload, schedule)
-        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"]["targeted-inspection"]
+        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ]
 
         self.assertEqual(summary["records_schema_version"], 13)
-        self.assertFalse(summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"])
+        self.assertFalse(
+            summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"]
+        )
         self.assertIsNone(task["failures"][0]["error_code"])
         self.assertIsNone(task["failures"][0]["request_shape"])
         self.assertFalse(summary["mcp_invocation_timeout_by_mode"]["mcp"]["available"])
@@ -1225,62 +1532,78 @@ class TestAgentAbBenchmark(unittest.TestCase):
     def test_v14_records_mark_diagnostics_unavailable_for_older_event_producers(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         record = next(
-            item for item in payload["runs"]
+            item
+            for item in payload["runs"]
             if item["task_id"] == "targeted-inspection" and item["mode"] == "mcp"
         )
-        record["mcp_tool_failures"] = [{
-            "tool": "search_capture",
-            "category": "embedding",
-            "kind": "result",
-            "error_code": None,
-            "request_shape": None,
-            "result_status": None,
-            "capture_id_supplied": None,
-            "cursor_supplied": None,
-            "duration_ms": 12.5,
-        }]
+        record["mcp_tool_failures"] = [
+            {
+                "tool": "search_capture",
+                "category": "embedding",
+                "kind": "result",
+                "error_code": None,
+                "request_shape": None,
+                "result_status": None,
+                "capture_id_supplied": None,
+                "cursor_supplied": None,
+                "duration_ms": 12.5,
+            }
+        ]
 
         summary = summarize_records(payload, schedule)
-        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"]["targeted-inspection"]
+        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ]
 
-        self.assertFalse(summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"])
+        self.assertFalse(
+            summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"]
+        )
         self.assertIsNone(task["failures"][0]["error_code"])
         self.assertIsNone(task["failures"][0]["request_shape"])
 
     def test_v14_mixed_diagnostic_availability_groups_deterministically(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         records = [
-            item for item in payload["runs"]
+            item
+            for item in payload["runs"]
             if item["task_id"] == "targeted-inspection" and item["mode"] == "mcp"
         ]
         self.assertEqual(len(records), 2)
-        records[0]["mcp_tool_failures"] = [{
-            "tool": "search_capture",
-            "category": "embedding",
-            "kind": "result",
-            "error_code": "embedding_unavailable",
-            "request_shape": {"query": "string"},
-            "result_status": "error",
-            "capture_id_supplied": False,
-            "cursor_supplied": False,
-            "duration_ms": 12.5,
-        }]
-        records[1]["mcp_tool_failures"] = [{
-            "tool": "search_capture",
-            "category": "embedding",
-            "kind": "result",
-            "error_code": None,
-            "request_shape": None,
-            "result_status": None,
-            "capture_id_supplied": None,
-            "cursor_supplied": None,
-            "duration_ms": 15.5,
-        }]
+        records[0]["mcp_tool_failures"] = [
+            {
+                "tool": "search_capture",
+                "category": "embedding",
+                "kind": "result",
+                "error_code": "embedding_unavailable",
+                "request_shape": {"query": "string"},
+                "result_status": "error",
+                "capture_id_supplied": False,
+                "cursor_supplied": False,
+                "duration_ms": 12.5,
+            }
+        ]
+        records[1]["mcp_tool_failures"] = [
+            {
+                "tool": "search_capture",
+                "category": "embedding",
+                "kind": "result",
+                "error_code": None,
+                "request_shape": None,
+                "result_status": None,
+                "capture_id_supplied": None,
+                "cursor_supplied": None,
+                "duration_ms": 15.5,
+            }
+        ]
 
         summary = summarize_records(payload, schedule)
-        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"]["targeted-inspection"]
+        task = summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ]
 
-        self.assertFalse(summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"])
+        self.assertFalse(
+            summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"]
+        )
         self.assertEqual(len(task["failures"]), 2)
         self.assertEqual(task["failures"][0]["error_code"], "embedding_unavailable")
         self.assertEqual(task["failures"][0]["request_shape"], {"query": "string"})
@@ -1290,7 +1613,8 @@ class TestAgentAbBenchmark(unittest.TestCase):
     def test_timeout_diagnostics_are_summarized_and_rendered(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         record = next(
-            item for item in payload["runs"]
+            item
+            for item in payload["runs"]
             if item["task_id"] == "targeted-inspection"
             and item["repetition"] == 1
             and item["mode"] == "mcp"
@@ -1309,7 +1633,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
         }
 
         summary = summarize_records(payload, schedule)
-        task = summary["mcp_invocation_timeout_by_mode"]["mcp"]["tasks"]["targeted-inspection"]
+        task = summary["mcp_invocation_timeout_by_mode"]["mcp"]["tasks"][
+            "targeted-inspection"
+        ]
         report = render_agent_ab_sections([("candidate", summary)])
 
         self.assertEqual(task["timeout_count"], 1)
@@ -1350,7 +1676,11 @@ class TestAgentAbBenchmark(unittest.TestCase):
             unavailable["mode_summaries"]["mcp"]["peak_rss_bytes"],
             {"available": False, "count": 0},
         )
-        self.assertFalse(unavailable["paired_deltas_mcp_minus_control"]["peak_rss_bytes"]["available"])
+        self.assertFalse(
+            unavailable["paired_deltas_mcp_minus_control"]["peak_rss_bytes"][
+                "available"
+            ]
+        )
 
     def test_validation_rejects_missing_runs(self):
         schedule, payload = _records_payload()
@@ -1368,7 +1698,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
         schedule, payload = _records_payload()
         payload["runs"][0]["duration_seconds"] = json.loads("1e999")
 
-        with self.assertRaisesRegex(ValueError, "duration_seconds must be a non-negative number"):
+        with self.assertRaisesRegex(
+            ValueError, "duration_seconds must be a non-negative number"
+        ):
             validate_records(payload, schedule)
 
     def test_validation_accepts_legacy_protocol_without_embedding_metadata(self):
@@ -1412,8 +1744,12 @@ class TestAgentAbBenchmark(unittest.TestCase):
                 "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
                 "input_tokens": 100,
                 "output_tokens": 20,
-                "input_token_samples": [100] if record["mode"] == "control" else [100, 120],
-                "output_token_samples": [20] if record["mode"] == "control" else [20, 24],
+                "input_token_samples": [100]
+                if record["mode"] == "control"
+                else [100, 120],
+                "output_token_samples": [20]
+                if record["mode"] == "control"
+                else [20, 24],
                 "prompt_bytes_proxy": 40,
                 "output_bytes_proxy": 60 if record["mode"] == "mcp" else 360,
             }
@@ -1421,8 +1757,12 @@ class TestAgentAbBenchmark(unittest.TestCase):
         ]
         summary = summarize_records(payload, schedule)
         self.assertIn("context_bytes_proxy", summary["mode_summaries"]["mcp"])
-        self.assertEqual(summary["mode_summaries"]["mcp"]["prompt_bytes_proxy"]["mean"], 40.0)
-        self.assertEqual(summary["mode_summaries"]["mcp"]["output_bytes_proxy"]["mean"], 60.0)
+        self.assertEqual(
+            summary["mode_summaries"]["mcp"]["prompt_bytes_proxy"]["mean"], 40.0
+        )
+        self.assertEqual(
+            summary["mode_summaries"]["mcp"]["output_bytes_proxy"]["mean"], 60.0
+        )
         self.assertIn("prompt_bytes_proxy", summary["paired_deltas_mcp_minus_control"])
         usage = summary["mode_summaries"]["mcp"]["usage_accounting"]["input_tokens"]
         self.assertEqual(usage["runs_with_multiple_samples"], 8)
@@ -1434,18 +1774,20 @@ class TestAgentAbBenchmark(unittest.TestCase):
         payload["records_schema_version"] = 5
         for record in payload["runs"]:
             record.pop("context_bytes", None)
-            record.update({
-                "context_bytes_proxy": 100 if record["mode"] == "mcp" else 400,
-                "exit_code": 0,
-                "failure_reason": None,
-                "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
-                "input_tokens": None,
-                "output_tokens": None,
-                "input_token_samples": [],
-                "output_token_samples": [],
-                "prompt_bytes_proxy": 40,
-                "output_bytes_proxy": 60 if record["mode"] == "mcp" else 360,
-            })
+            record.update(
+                {
+                    "context_bytes_proxy": 100 if record["mode"] == "mcp" else 400,
+                    "exit_code": 0,
+                    "failure_reason": None,
+                    "mcp_tool_calls": 1 if record["mode"] == "mcp" else 0,
+                    "input_tokens": None,
+                    "output_tokens": None,
+                    "input_token_samples": [],
+                    "output_token_samples": [],
+                    "prompt_bytes_proxy": 40,
+                    "output_bytes_proxy": 60 if record["mode"] == "mcp" else 360,
+                }
+            )
             for field in DATA_PATH_BYTE_FIELDS:
                 record[field] = 0
             if record["mode"] == "mcp":
@@ -1457,7 +1799,9 @@ class TestAgentAbBenchmark(unittest.TestCase):
 
         summary = summarize_records(payload, schedule)
         self.assertEqual(
-            summary["mode_summaries"]["mcp"]["data_path_bytes"]["capture_input_bytes"]["mean"],
+            summary["mode_summaries"]["mcp"]["data_path_bytes"]["capture_input_bytes"][
+                "mean"
+            ],
             1000.0,
         )
         self.assertEqual(
@@ -1482,19 +1826,37 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
         result = summary_workload_result(summary)
         self.assertEqual(result["workload"]["name"], "agent-ab")
         self.assertEqual(result["workload"]["kind"], "evaluation")
-        self.assertEqual(result["workload"]["parameters"]["protocol"]["agent_adapter"], "test-adapter")
-        self.assertEqual([item["id"] for item in result["runs"]], ["control", "mcp", "paired-delta"])
+        self.assertEqual(
+            result["workload"]["parameters"]["protocol"]["agent_adapter"],
+            "test-adapter",
+        )
+        self.assertEqual(
+            [item["id"] for item in result["runs"]], ["control", "mcp", "paired-delta"]
+        )
         control, mcp, paired = result["runs"]
         self.assertEqual(control["status"], "partial")
         self.assertEqual(mcp["status"], "partial")
-        self.assertEqual(mcp["measurements"]["success_rate"], {"unit": "ratio", "value": None, "samples": 0, "note": "legacy records lack objective task-success criteria"})
+        self.assertEqual(
+            mcp["measurements"]["success_rate"],
+            {
+                "unit": "ratio",
+                "value": None,
+                "samples": 0,
+                "note": "legacy records lack objective task-success criteria",
+            },
+        )
         self.assertEqual(mcp["measurements"]["wall_time_seconds"]["mean"], 2.0)
-        self.assertEqual(mcp["measurements"]["context_bytes"]["note"], benchmark_agent_ab.CONTEXT_PROXY_NOTE)
+        self.assertEqual(
+            mcp["measurements"]["context_bytes"]["note"],
+            benchmark_agent_ab.CONTEXT_PROXY_NOTE,
+        )
         # Version-one records carry no token or data-path fields: they are absent, not zero.
         self.assertEqual(mcp["measurements"]["input_tokens"]["value"], None)
         self.assertEqual(mcp["measurements"]["capture_input_bytes"]["value"], None)
         self.assertIsNone(mcp["measurements"]["invocation_completion_rate"]["value"])
-        self.assertEqual(mcp["measurements"]["invocation_completion_rate"]["samples"], 0)
+        self.assertEqual(
+            mcp["measurements"]["invocation_completion_rate"]["samples"], 0
+        )
         self.assertEqual(paired["labels"], {"comparison": "mcp_minus_control"})
         self.assertIsNone(paired["measurements"]["success_rate"]["value"])
         self.assertIsNone(paired["measurements"]["invocation_completion_rate"]["value"])
@@ -1502,40 +1864,51 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
         self.assertEqual(result["details"], summary)
 
         records_result = records_workload_result(payload, schedule)
-        control_record = next(item for item in records_result["runs"] if item["labels"]["mode"] == "control")
+        control_record = next(
+            item
+            for item in records_result["runs"]
+            if item["labels"]["mode"] == "control"
+        )
         self.assertEqual(control_record["status"], "partial")
-        self.assertIsNone(control_record["measurements"]["invocation_completion_rate"]["value"])
+        self.assertIsNone(
+            control_record["measurements"]["invocation_completion_rate"]["value"]
+        )
 
     def test_records_workload_result_keeps_timeouts_and_unavailable_values(self):
         schedule = build_schedule(repetitions=1, seed=3)
         runs = []
         for item in schedule["schedule"]:
             mcp = item["mode"] == "mcp"
-            runs.append({
-                "task_id": item["task_id"],
-                "repetition": item["repetition"],
-                "mode": item["mode"],
-                "completed": mcp,
-                "signal_retrieved": mcp,
-                "duration_seconds": 1.5,
-                "tool_calls": 3,
-                "repeated_commands": 0,
-                "context_bytes_proxy": 250,
-                "peak_rss_bytes": 4096 if mcp else 0,
-                "exit_code": 0 if mcp else 124,
-                "failure_reason": None if mcp else "timeout",
-                "mcp_tool_calls": 1 if mcp else 0,
-                "input_tokens": 100 if mcp else None,
-                "output_tokens": 20 if mcp else None,
-            })
+            runs.append(
+                {
+                    "task_id": item["task_id"],
+                    "repetition": item["repetition"],
+                    "mode": item["mode"],
+                    "completed": mcp,
+                    "signal_retrieved": mcp,
+                    "duration_seconds": 1.5,
+                    "tool_calls": 3,
+                    "repeated_commands": 0,
+                    "context_bytes_proxy": 250,
+                    "peak_rss_bytes": 4096 if mcp else 0,
+                    "exit_code": 0 if mcp else 124,
+                    "failure_reason": None if mcp else "timeout",
+                    "mcp_tool_calls": 1 if mcp else 0,
+                    "input_tokens": 100 if mcp else None,
+                    "output_tokens": 20 if mcp else None,
+                }
+            )
         payload = {
             "schema_version": 1,
             "benchmark": "agent-ab",
             "records_schema_version": 2,
             "task_fixture_version": schedule["task_fixture_version"],
             "protocol": {
-                "model_config": "m", "repository_fixture": "f", "environment": "e",
-                "reset_policy": "r", "agent_adapter": "a",
+                "model_config": "m",
+                "repository_fixture": "f",
+                "environment": "e",
+                "reset_policy": "r",
+                "agent_adapter": "a",
             },
             "runs": runs,
         }
@@ -1545,7 +1918,9 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
         self.assertEqual(result["workload"]["producer_schema_version"], 2)
         self.assertEqual(result["status"], "failure")
         self.assertEqual(len(result["runs"]), 8)
-        control = next(item for item in result["runs"] if item["labels"]["mode"] == "control")
+        control = next(
+            item for item in result["runs"] if item["labels"]["mode"] == "control"
+        )
         self.assertEqual(control["status"], "timeout")
         self.assertEqual(control["errors"], ["timeout"])
         self.assertIsNone(control["measurements"]["peak_rss_bytes"]["value"])
@@ -1554,7 +1929,9 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
         self.assertEqual(mcp["id"], f"{mcp['labels']['task_id']}-r1-mcp")
         self.assertEqual(mcp["status"], "partial")
         self.assertIsNone(mcp["measurements"]["success_rate"]["value"])
-        self.assertEqual(mcp["measurements"]["invocation_completion_rate"]["value"], 1.0)
+        self.assertEqual(
+            mcp["measurements"]["invocation_completion_rate"]["value"], 1.0
+        )
         self.assertEqual(mcp["measurements"]["peak_rss_bytes"]["value"], 4096)
         self.assertEqual(mcp["measurements"]["input_tokens"]["value"], 100)
         self.assertEqual(mcp["measurements"]["wall_time_seconds"]["value"], 1.5)
@@ -1570,14 +1947,23 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             pilot_path.write_text(json.dumps(payload), encoding="utf-8")
             argv = [
                 "benchmark_agent_ab.py",
-                "--schedule-output", str(output_path),
-                "--pilot-records", str(pilot_path),
+                "--schedule-output",
+                str(output_path),
+                "--pilot-records",
+                str(pilot_path),
                 "--powered",
             ]
-            with patch("benchmarks.benchmark_agent_ab.build_power_design", return_value={
-                "selected_repetitions": 12,
-                "pilot_required": False,
-            }) as build_design, patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO):
+            with (
+                patch(
+                    "benchmarks.benchmark_agent_ab.build_power_design",
+                    return_value={
+                        "selected_repetitions": 12,
+                        "pilot_required": False,
+                    },
+                ) as build_design,
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
                 benchmark_agent_ab.main()
             generated = json.loads(output_path.read_text(encoding="utf-8"))
 
@@ -1594,12 +1980,18 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             pilot_path.write_text(json.dumps(payload), encoding="utf-8")
             argv = [
                 "benchmark_agent_ab.py",
-                "--schedule-output", str(output_path),
-                "--pilot-records", str(pilot_path),
+                "--schedule-output",
+                str(output_path),
+                "--pilot-records",
+                str(pilot_path),
             ]
-            with patch("benchmarks.benchmark_agent_ab.build_power_design") as build_design, patch(
-                "sys.argv", argv
-            ), patch("sys.stdout", new_callable=io.StringIO):
+            with (
+                patch(
+                    "benchmarks.benchmark_agent_ab.build_power_design"
+                ) as build_design,
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
                 benchmark_agent_ab.main()
             generated = json.loads(output_path.read_text(encoding="utf-8"))
 
@@ -1621,19 +2013,41 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             },
         )
 
-    def test_schedule_cli_defaults_to_exploratory_and_requires_explicit_power_opt_in(self):
+    def test_schedule_cli_defaults_to_exploratory_and_requires_explicit_power_opt_in(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             default_path = root / "default.json"
             powered_path = root / "powered.json"
             design = {"selected_repetitions": 9, "pilot_required": False}
-            with patch("benchmarks.benchmark_agent_ab._default_power_design", return_value=design) as default_design:
-                with patch("sys.argv", ["benchmark_agent_ab.py", "--schedule-output", str(default_path)]), patch(
-                    "sys.stdout", new_callable=io.StringIO
+            with patch(
+                "benchmarks.benchmark_agent_ab._default_power_design",
+                return_value=design,
+            ) as default_design:
+                with (
+                    patch(
+                        "sys.argv",
+                        [
+                            "benchmark_agent_ab.py",
+                            "--schedule-output",
+                            str(default_path),
+                        ],
+                    ),
+                    patch("sys.stdout", new_callable=io.StringIO),
                 ):
                     benchmark_agent_ab.main()
-                with patch("sys.argv", ["benchmark_agent_ab.py", "--schedule-output", str(powered_path), "--powered"]), patch(
-                    "sys.stdout", new_callable=io.StringIO
+                with (
+                    patch(
+                        "sys.argv",
+                        [
+                            "benchmark_agent_ab.py",
+                            "--schedule-output",
+                            str(powered_path),
+                            "--powered",
+                        ],
+                    ),
+                    patch("sys.stdout", new_callable=io.StringIO),
                 ):
                     benchmark_agent_ab.main()
             default_design.assert_called_once_with()
@@ -1644,13 +2058,37 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             self.assertEqual(default["stage_schedule"][0]["repetitions"], 5)
             self.assertEqual(powered["repetitions"], 9)
             self.assertTrue(powered["powered"])
-            self.assertEqual([item["percent"] for item in powered["stage_schedule"]], [50, 75, 100])
+            self.assertEqual(
+                [item["percent"] for item in powered["stage_schedule"]], [50, 75, 100]
+            )
 
             for argv, expected_error in (
-                (["benchmark_agent_ab.py", "--schedule-output", str(root / "bad.json"), "--powered", "--repetitions", "2"], "cannot be combined"),
-                (["benchmark_agent_ab.py", "--records", str(root / "records.json"), "--powered"], "only valid when generating a schedule"),
+                (
+                    [
+                        "benchmark_agent_ab.py",
+                        "--schedule-output",
+                        str(root / "bad.json"),
+                        "--powered",
+                        "--repetitions",
+                        "2",
+                    ],
+                    "cannot be combined",
+                ),
+                (
+                    [
+                        "benchmark_agent_ab.py",
+                        "--records",
+                        str(root / "records.json"),
+                        "--powered",
+                    ],
+                    "only valid when generating a schedule",
+                ),
             ):
-                with patch("sys.argv", argv), patch("sys.stderr", new_callable=io.StringIO) as stderr, self.assertRaises(SystemExit) as raised:
+                with (
+                    patch("sys.argv", argv),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                    self.assertRaises(SystemExit) as raised,
+                ):
                     benchmark_agent_ab.main()
                 self.assertEqual(raised.exception.code, 2)
                 self.assertIn(expected_error, stderr.getvalue())
@@ -1661,17 +2099,33 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             records = Path(directory) / "records.json"
             records.write_text(json.dumps(payload), encoding="utf-8")
             argv = ["benchmark_agent_ab.py", "--records", str(records), "--result", "-"]
-            with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout, patch(
-                "sys.stderr", new_callable=io.StringIO
-            ) as stderr:
+            with (
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 benchmark_agent_ab.main()
             result = wr.validate_result(json.loads(stdout.getvalue()))
             self.assertEqual(result["workload"]["name"], "agent-ab")
             self.assertEqual(json.loads(stderr.getvalue())["benchmark"], "agent-ab")
 
-            for extra in (["--result", "-"], ["--experiment", "policy-ab"], ["--metadata", "model=x"], ["--redact", "owner"]):
-                argv = ["benchmark_agent_ab.py", "--schedule-output", str(Path(directory) / "s.json"), *extra]
-                with patch("sys.argv", argv), patch("sys.stderr", new_callable=io.StringIO) as stderr, self.assertRaises(SystemExit) as raised:
+            for extra in (
+                ["--result", "-"],
+                ["--experiment", "policy-ab"],
+                ["--metadata", "model=x"],
+                ["--redact", "owner"],
+            ):
+                argv = [
+                    "benchmark_agent_ab.py",
+                    "--schedule-output",
+                    str(Path(directory) / "s.json"),
+                    *extra,
+                ]
+                with (
+                    patch("sys.argv", argv),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                    self.assertRaises(SystemExit) as raised,
+                ):
                     benchmark_agent_ab.main()
                 self.assertEqual(raised.exception.code, 2, extra)
                 self.assertIn("require --records", stderr.getvalue())

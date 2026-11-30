@@ -22,7 +22,9 @@ from benchmarks.benchmark_relevance import (
 )
 from tests.paths import REPOSITORY_ROOT
 
-RELEVANCE_BASELINE = REPOSITORY_ROOT / "benchmarks" / "data" / "benchmark_relevance_baseline.json"
+RELEVANCE_BASELINE = (
+    REPOSITORY_ROOT / "benchmarks" / "data" / "benchmark_relevance_baseline.json"
+)
 
 
 class TestRelevanceBenchmark(unittest.TestCase):
@@ -30,7 +32,9 @@ class TestRelevanceBenchmark(unittest.TestCase):
         first = relevance_cases()
         second = relevance_cases()
         self.assertEqual(first, second)
-        self.assertTrue(all("synthetic" not in "\n".join(case["lines"]) for case in first))
+        self.assertTrue(
+            all("synthetic" not in "\n".join(case["lines"]) for case in first)
+        )
         self.assertEqual(len(first), 4)
         engine = EphemeralEngine(
             max_captures=1,
@@ -48,7 +52,7 @@ class TestRelevanceBenchmark(unittest.TestCase):
                 self.assertGreater(expected["start_line"], chunks[0].end_line)
                 self.assertLessEqual(expected["end_line"], chunks[-1].end_line)
                 expected_text = "\n".join(
-                    case["lines"][expected["start_line"] - 1:expected["end_line"]]
+                    case["lines"][expected["start_line"] - 1 : expected["end_line"]]
                 )
                 self.assertIn(case["expected_marker"], expected_text)
         finally:
@@ -79,7 +83,11 @@ class TestRelevanceBenchmark(unittest.TestCase):
         self.assertEqual(set(result["summaries"]), {"bm25", "semantic", "hybrid"})
         self.assertEqual(len(result["records"]), 12)
         self.assertTrue(all("rank" in record for record in result["records"]))
-        self.assertTrue(all(0.0 <= summary["mrr"] <= 1.0 for summary in result["summaries"].values()))
+        self.assertTrue(
+            all(
+                0.0 <= summary["mrr"] <= 1.0 for summary in result["summaries"].values()
+            )
+        )
         self.assertGreaterEqual(result["summaries"]["bm25"]["hit_at_1"], 0.75)
         self.assertEqual(result["summaries"]["semantic"]["hit_at_1"], 1.0)
         self.assertEqual(result["summaries"]["hybrid"]["hit_at_1"], 1.0)
@@ -103,17 +111,22 @@ class TestRelevanceBenchmark(unittest.TestCase):
         result["summaries"]["hybrid"]["hit_at_1"] = 0.0
         comparison = compare_relevance(result, baseline)
         self.assertFalse(comparison["passed"])
-        self.assertTrue(any("hybrid.hit_at_1" in item for item in comparison["regressions"]))
+        self.assertTrue(
+            any("hybrid.hit_at_1" in item for item in comparison["regressions"])
+        )
 
     def test_query_insensitive_embeddings_fail_relevance_baseline(self):
         class QueryInsensitiveEmbedding:
             def embed(self, texts):
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
-        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "1"}), patch.object(
-            semantic_index.SemanticIndexCoordinator,
-            "_get_embedding_model",
-            return_value=QueryInsensitiveEmbedding(),
+        with (
+            patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "1"}),
+            patch.object(
+                semantic_index.SemanticIndexCoordinator,
+                "_get_embedding_model",
+                return_value=QueryInsensitiveEmbedding(),
+            ),
         ):
             result = run_relevance_benchmark()
         baseline = load_baseline(RELEVANCE_BASELINE)
@@ -121,7 +134,10 @@ class TestRelevanceBenchmark(unittest.TestCase):
 
         self.assertFalse(comparison["passed"])
         self.assertTrue(
-            any(item.startswith("semantic.hit_at_1") for item in comparison["regressions"])
+            any(
+                item.startswith("semantic.hit_at_1")
+                for item in comparison["regressions"]
+            )
         )
 
     def test_baseline_loader_rejects_schema_and_missing_metrics(self):
@@ -139,16 +155,20 @@ class TestRelevanceBenchmark(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_baseline(path)
 
-
     def test_workload_result_reports_modes_and_baseline_regressions(self):
         record = run_relevance_benchmark()
         result = workload_result(record)
         self.assertEqual(result["workload"]["name"], "search-relevance")
         self.assertEqual(result["workload"]["fixture_version"], 2)
         self.assertFalse(result["workload"]["parameters"]["baseline_compared"])
-        self.assertEqual([item["id"] for item in result["runs"]], ["bm25", "semantic", "hybrid"])
+        self.assertEqual(
+            [item["id"] for item in result["runs"]], ["bm25", "semantic", "hybrid"]
+        )
         self.assertEqual(result["runs"][0]["labels"], {"mode": "bm25", "top_k": 3})
-        self.assertEqual(set(result["runs"][0]["measurements"]), {"queries", "hit_at_1", "hit_at_k", "mrr"})
+        self.assertEqual(
+            set(result["runs"][0]["measurements"]),
+            {"queries", "hit_at_1", "hit_at_k", "mrr"},
+        )
 
         with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "1"}):
             record["baseline_comparison"] = compare_relevance(
@@ -157,13 +177,17 @@ class TestRelevanceBenchmark(unittest.TestCase):
         compared = workload_result(record)
         self.assertTrue(compared["workload"]["parameters"]["baseline_compared"])
         self.assertEqual(compared["status"], "success")
-        record["baseline_comparison"]["regressions"] = ["hybrid.mrr dropped from 1.0000 to 0.5000 (allowed drop 0.0500)"]
+        record["baseline_comparison"]["regressions"] = [
+            "hybrid.mrr dropped from 1.0000 to 0.5000 (allowed drop 0.0500)"
+        ]
         record["baseline_comparison"]["passed"] = False
         regressed = workload_result(record)
         self.assertEqual(regressed["status"], "failure")
         self.assertEqual(regressed["errors"], [])
         self.assertEqual(regressed["runs"][2]["status"], "failure")
-        self.assertEqual(regressed["runs"][2]["errors"], record["baseline_comparison"]["regressions"])
+        self.assertEqual(
+            regressed["runs"][2]["errors"], record["baseline_comparison"]["regressions"]
+        )
         self.assertEqual(regressed["runs"][0]["status"], "success")
 
     def test_workload_result_preserves_global_baseline_incompatibilities(self):
@@ -184,9 +208,11 @@ class TestRelevanceBenchmark(unittest.TestCase):
 
     def test_result_flag_emits_json_on_stdout(self):
         argv = ["benchmark_relevance.py", "--top-k", "2", "--result", "-"]
-        with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout, patch(
-            "sys.stderr", new_callable=io.StringIO
-        ) as stderr:
+        with (
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             benchmark_relevance.main()
         result = wr.validate_result(json.loads(stdout.getvalue()))
         self.assertEqual(result["workload"]["parameters"]["top_k"], 2)

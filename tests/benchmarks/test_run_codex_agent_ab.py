@@ -17,9 +17,15 @@ from unittest.mock import patch
 import benchmarks.run_codex_agent_ab as run_codex_agent_ab
 import benchmarks.workload_results as wr
 from benchmarks.codex_profile import validate_codex_profile
-from benchmarks.benchmark_agent_ab import TASK_FIXTURE_VERSION, build_schedule, records_workload_result
+from benchmarks.benchmark_agent_ab import (
+    TASK_FIXTURE_VERSION,
+    build_schedule,
+    records_workload_result,
+)
 from benchmarks.benchmark_agent_ab_fixtures import build_manifest
-from benchmarks.benchmark_agent_ab_repository_fixture import build_manifest as build_repository_manifest
+from benchmarks.benchmark_agent_ab_repository_fixture import (
+    build_manifest as build_repository_manifest,
+)
 from benchmarks.run_codex_agent_ab import (
     _data_path_bytes,
     _event_metrics,
@@ -45,7 +51,9 @@ def _mcp_servers_override(command):
 
 class TestCodexAgentRunner(unittest.TestCase):
     def test_runner_rejects_zero_and_unplanned_repetition_caps_before_invocation(self):
-        schedule = build_schedule(seed=47, powered=True, design={"selected_repetitions": 4})
+        schedule = build_schedule(
+            seed=47, powered=True, design={"selected_repetitions": 4}
+        )
         manifest = {
             task["id"]: {
                 "prompt": task["id"],
@@ -59,10 +67,21 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             args = argparse.Namespace(
-                repository=".", repository_fixture="fixture", environment="test", model="gpt-5.6-luna",
-                codex="codex", mcp_python="python", mcp_module="server", mcp_server_script=None,
-                sandbox="read-only", timeout=10, allow_mcp_approvals=False,
-                dry_run=False, output=Path(directory) / "records.json", max_repetitions=0, resume=False,
+                repository=".",
+                repository_fixture="fixture",
+                environment="test",
+                model="gpt-5.6-luna",
+                codex="codex",
+                mcp_python="python",
+                mcp_module="server",
+                mcp_server_script=None,
+                sandbox="read-only",
+                timeout=10,
+                allow_mcp_approvals=False,
+                dry_run=False,
+                output=Path(directory) / "records.json",
+                max_repetitions=0,
+                resume=False,
             )
             with patch("benchmarks.run_codex_agent_ab._run_codex_process") as runner:
                 with self.assertRaisesRegex(ValueError, "max_repetitions"):
@@ -74,7 +93,9 @@ class TestCodexAgentRunner(unittest.TestCase):
                     run_schedule(schedule, manifest, args)
                 runner.assert_not_called()
 
-    def test_changed_profile_configuration_rejects_resume_with_old_powered_schedule(self):
+    def test_changed_profile_configuration_rejects_resume_with_old_powered_schedule(
+        self,
+    ):
         old_profile = {
             "name": "self-hosted",
             "model_id": "custom-model",
@@ -137,16 +158,21 @@ class TestCodexAgentRunner(unittest.TestCase):
             repository = root / "repo"
             repository.mkdir()
             output = root / "records.json"
-            output.write_text(json.dumps({
-                "schema_version": schedule["schema_version"],
-                "benchmark": "agent-ab",
-                "records_schema_version": 12,
-                "task_fixture_version": schedule["task_fixture_version"],
-                "task_rubric_version": schedule["task_rubric_version"],
-                "protocol": old_protocol,
-                "schedule": schedule,
-                "runs": [],
-            }), encoding="utf-8")
+            output.write_text(
+                json.dumps(
+                    {
+                        "schema_version": schedule["schema_version"],
+                        "benchmark": "agent-ab",
+                        "records_schema_version": 12,
+                        "task_fixture_version": schedule["task_fixture_version"],
+                        "task_rubric_version": schedule["task_rubric_version"],
+                        "protocol": old_protocol,
+                        "schedule": schedule,
+                        "runs": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
             args = argparse.Namespace(
                 model="test-model",
                 repository_fixture="fixture",
@@ -161,9 +187,12 @@ class TestCodexAgentRunner(unittest.TestCase):
                 output=output,
                 max_repetitions=None,
             )
-            with patch.dict(os.environ, {"EPHEMERAL_TEST_EMBEDDINGS": "1"}), patch(
-                "benchmarks.run_codex_agent_ab._mcp_launch_fingerprint",
-                return_value=fingerprint,
+            with (
+                patch.dict(os.environ, {"EPHEMERAL_TEST_EMBEDDINGS": "1"}),
+                patch(
+                    "benchmarks.run_codex_agent_ab._mcp_launch_fingerprint",
+                    return_value=fingerprint,
+                ),
             ):
                 with self.assertRaisesRegex(ValueError, "different records schema"):
                     run_schedule(schedule, {}, args)
@@ -176,7 +205,7 @@ class TestCodexAgentRunner(unittest.TestCase):
             codex_home = root / "codex-home"
             codex_home.mkdir()
             (codex_home / "config.toml").write_text(
-                '[model_providers.self_hosted]\n'
+                "[model_providers.self_hosted]\n"
                 'name = "Self-hosted"\n'
                 'base_url = "https://models.example.invalid/v1"\n'
                 'wire_api = "responses"\n'
@@ -231,7 +260,9 @@ class TestCodexAgentRunner(unittest.TestCase):
             {"enabled", "command", "args", "env"},
         )
         self.assertEqual(configured["ephemeral-buffer-agent-ab"]["command"], "python")
-        self.assertEqual(configured["ephemeral-buffer-agent-ab"]["args"], ["-m", "server"])
+        self.assertEqual(
+            configured["ephemeral-buffer-agent-ab"]["args"], ["-m", "server"]
+        )
 
     def test_source_locations_bind_lines_to_files_in_answers_and_exposure(self):
         criteria = {
@@ -240,47 +271,83 @@ class TestCodexAgentRunner(unittest.TestCase):
             "required_source_locations": [{"path": "src/parser.c", "line": 917}],
         }
         valid = (
-            "src/parser.c:917", "src/parser.c#L917", "src/parser.c:917:4",
-            "src/parser.c:915-920", "src/parser.c#L915-L920",
-            "`src/parser.c`, line 917", "src/parser.c at line 917",
-            "src/parser.c on line number: 917", "line 917 of `src/parser.c`",
-            "line 917 in src/parser.c", "line 917 at src/parser.c",
+            "src/parser.c:917",
+            "src/parser.c#L917",
+            "src/parser.c:917:4",
+            "src/parser.c:915-920",
+            "src/parser.c#L915-L920",
+            "`src/parser.c`, line 917",
+            "src/parser.c at line 917",
+            "src/parser.c on line number: 917",
+            "line 917 of `src/parser.c`",
+            "line 917 in src/parser.c",
+            "line 917 at src/parser.c",
             "line 917 of src/parser.c.",
-            "src/parser.c, lines 915–920", "src/parser.c, lines 920-915",
-            "src/parser.c, L917", "src/parser.c: line **917**",
+            "src/parser.c, lines 915–920",
+            "src/parser.c, lines 920-915",
+            "src/parser.c, L917",
+            "src/parser.c: line **917**",
             "[parser.c](/tmp/fixture/src/parser.c:917)",
-            "[parser.c](src/parser.c#L917)", "./src/parser.c:917",
-            "C:\\fixture\\src\\parser.c:917", "SRC/PARSER.C:917.",
+            "[parser.c](src/parser.c#L917)",
+            "./src/parser.c:917",
+            "C:\\fixture\\src\\parser.c:917",
+            "SRC/PARSER.C:917.",
         )
         invalid = (
-            "src/parser.c:918, README.md:917", "src/parser.c:99; line 917 of README.md",
-            "src/parser.c, README.md at line 917", "src/parser.c. Line 917",
-            "src/parser.c\nline 917", "src/parser.c; line 917",
-            "parser.c:917", "other/src/parser.c:917", "src/parser.c.bak:917",
-            "src/parser.cpp:917", "src/parser.c:1917", "src/parser.c:9170",
-            "src/parser.c logged at 2026-10-30T16:32:00", "src/parser.c:917.5",
+            "src/parser.c:918, README.md:917",
+            "src/parser.c:99; line 917 of README.md",
+            "src/parser.c, README.md at line 917",
+            "src/parser.c. Line 917",
+            "src/parser.c\nline 917",
+            "src/parser.c; line 917",
+            "parser.c:917",
+            "other/src/parser.c:917",
+            "src/parser.c.bak:917",
+            "src/parser.cpp:917",
+            "src/parser.c:1917",
+            "src/parser.c:9170",
+            "src/parser.c logged at 2026-10-30T16:32:00",
+            "src/parser.c:917.5",
             "src/parser.c, lines 918-920",
-            "line 917 of src/parser.c:99", "line 917 of src/parser.c#L99",
+            "line 917 of src/parser.c:99",
+            "line 917 of src/parser.c#L99",
         )
         for expected, references in ((True, valid), (False, invalid)):
             for reference in references:
                 with self.subTest(reference=reference):
                     answer = "SIGNAL line 32: " + reference
-                    passes = run_codex_agent_ab._criterion_passes(answer, criteria, "SIGNAL")
+                    passes = run_codex_agent_ab._criterion_passes(
+                        answer, criteria, "SIGNAL"
+                    )
                     self.assertEqual(passes[-1], expected)
-                    output = json.dumps({"type": "item.completed", "item": {
-                        "type": "mcp_tool_call", "tool": "search_capture", "status": "completed",
-                        "result": {"content": [{"type": "text", "text": answer}]},
-                    }})
+                    output = json.dumps(
+                        {
+                            "type": "item.completed",
+                            "item": {
+                                "type": "mcp_tool_call",
+                                "tool": "search_capture",
+                                "status": "completed",
+                                "result": {
+                                    "content": [{"type": "text", "text": answer}]
+                                },
+                            },
+                        }
+                    )
                     hits, counts = _mcp_result_criterion_exposure(output, criteria)
                     self.assertEqual(hits["search_capture"], passes)
                     self.assertEqual(hits["get_capture_slice"], [False] * 4)
                     self.assertEqual(counts["search_capture"], 1)
-        self.assertEqual(run_codex_agent_ab._criterion_passes("", criteria), [False] * 4)
-        self.assertEqual(run_codex_agent_ab._criterion_passes("I cannot help", criteria), [False] * 4)
+        self.assertEqual(
+            run_codex_agent_ab._criterion_passes("", criteria), [False] * 4
+        )
+        self.assertEqual(
+            run_codex_agent_ab._criterion_passes("I cannot help", criteria), [False] * 4
+        )
 
     def test_repository_location_regression_rejects_unrelated_correct_number(self):
-        criteria = build_repository_manifest()["tasks"]["targeted-inspection"]["success_criteria"]
+        criteria = build_repository_manifest()["tasks"]["targeted-inspection"][
+            "success_criteria"
+        ]
         answer = "TARGETED_SIGNAL appears in src/packet_parser/parser.py:99. See README.md:12 for background."
         self.assertEqual(
             run_codex_agent_ab._criterion_passes(answer, criteria),
@@ -289,29 +356,55 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertFalse(_task_success(answer, criteria))
 
     def test_source_location_manifest_validation_and_normalization(self):
-        invalid = (None, {}, [None], [{}], [{"path": "p.c"}],
-                   [{"path": "", "line": 1}], [{"path": "./", "line": 1}],
-                   [{"path": 1, "line": 1}], [{"path": "p.c", "line": True}],
-                   [{"path": "p.c", "line": 0}], [{"path": "p.c", "line": 1.5}],
-                   [{"path": "p.c", "line": "1"}],
-                   [{"path": "./SRC/parser.c", "line": 917}, {"path": "src\\parser.c", "line": 917}])
+        invalid = (
+            None,
+            {},
+            [None],
+            [{}],
+            [{"path": "p.c"}],
+            [{"path": "", "line": 1}],
+            [{"path": "./", "line": 1}],
+            [{"path": 1, "line": 1}],
+            [{"path": "p.c", "line": True}],
+            [{"path": "p.c", "line": 0}],
+            [{"path": "p.c", "line": 1.5}],
+            [{"path": "p.c", "line": "1"}],
+            [
+                {"path": "./SRC/parser.c", "line": 917},
+                {"path": "src\\parser.c", "line": 917},
+            ],
+        )
         for locations in invalid:
             manifest = copy.deepcopy(build_manifest())
             criteria = manifest["tasks"]["targeted-inspection"]["success_criteria"]
             criteria["required_source_locations"] = locations
-            with self.subTest(locations=locations), tempfile.TemporaryDirectory() as directory:
+            with (
+                self.subTest(locations=locations),
+                tempfile.TemporaryDirectory() as directory,
+            ):
                 path = Path(directory) / "tasks.json"
                 path.write_text(json.dumps(manifest))
                 with self.assertRaisesRegex(ValueError, "required_source_locations"):
                     _load_manifest(path)
-                self.assertIsNone(run_codex_agent_ab._criterion_passes("SIGNAL", criteria))
+                self.assertIsNone(
+                    run_codex_agent_ab._criterion_passes("SIGNAL", criteria)
+                )
                 with self.assertRaisesRegex(ValueError, "required_source_locations"):
                     _mcp_result_criterion_exposure("", criteria)
-        criteria = {"required_phrases": ["SIGNAL"], "required_source_locations": [{"path": "./SRC\\parser.c", "line": 917}]}
-        self.assertEqual(run_codex_agent_ab._criterion_passes("SIGNAL src/parser.c:917", criteria), [True, True])
+        criteria = {
+            "required_phrases": ["SIGNAL"],
+            "required_source_locations": [{"path": "./SRC\\parser.c", "line": 917}],
+        }
+        self.assertEqual(
+            run_codex_agent_ab._criterion_passes("SIGNAL src/parser.c:917", criteria),
+            [True, True],
+        )
 
     def test_current_fixture_manifests_are_accepted_by_runner(self):
-        builders = (("synthetic", build_manifest), ("repository", build_repository_manifest))
+        builders = (
+            ("synthetic", build_manifest),
+            ("repository", build_repository_manifest),
+        )
         with tempfile.TemporaryDirectory() as directory:
             for name, builder in builders:
                 with self.subTest(fixture=name):
@@ -333,7 +426,10 @@ class TestCodexAgentRunner(unittest.TestCase):
                     else:
                         self.assertEqual(criteria["required_line_numbers"], [32])
                         self.assertEqual(
-                            [item["line"] for item in criteria["required_source_locations"]],
+                            [
+                                item["line"]
+                                for item in criteria["required_source_locations"]
+                            ],
                             [12],
                         )
                         answer = (
@@ -351,47 +447,57 @@ class TestCodexAgentRunner(unittest.TestCase):
                         )
 
     def test_mcp_exposure_counts_model_readable_text_not_structured_payloads(self):
-        output = "\n".join(json.dumps(event) for event in (
-            {
-                "type": "item.completed",
-                "item": {
-                    "type": "mcp_tool_call",
-                    "tool": "ephemeral-buffer.search_capture",
-                    "status": "completed",
-                    "result": {
-                        "content": [{
-                            "type": "text",
-                            "text": "Matched line 32 — TARGETED_SIGNAL",
-                        }],
-                        "structuredContent": {
-                            "data": {"matches": [{"snippet": "private assertion"}]},
+        output = "\n".join(
+            json.dumps(event)
+            for event in (
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "mcp_tool_call",
+                        "tool": "ephemeral-buffer.search_capture",
+                        "status": "completed",
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "Matched line 32 — TARGETED_SIGNAL",
+                                }
+                            ],
+                            "structuredContent": {
+                                "data": {"matches": [{"snippet": "private assertion"}]},
+                            },
                         },
                     },
                 },
-            },
-            {
-                "type": "item.completed",
-                "item": {
-                    "type": "mcp_tool_call",
-                    "tool": "ephemeral-buffer.get_capture_slice",
-                    "status": "completed",
-                    "result": {
-                        "content": [{
-                            "type": "text",
-                            "text": "Capture slice, line 32: private assertion",
-                        }],
-                        "structuredContent": {
-                            "data": {"content": "TARGETED_SIGNAL"},
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "mcp_tool_call",
+                        "tool": "ephemeral-buffer.get_capture_slice",
+                        "status": "completed",
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "Capture slice, line 32: private assertion",
+                                }
+                            ],
+                            "structuredContent": {
+                                "data": {"content": "TARGETED_SIGNAL"},
+                            },
                         },
                     },
                 },
-            },
-        ))
+            )
+        )
 
-        exposure, counts = _mcp_result_criterion_exposure(output, {
-            "required_phrases": ["TARGETED_SIGNAL", "private assertion"],
-            "required_line_numbers": [32],
-        })
+        exposure, counts = _mcp_result_criterion_exposure(
+            output,
+            {
+                "required_phrases": ["TARGETED_SIGNAL", "private assertion"],
+                "required_line_numbers": [32],
+            },
+        )
 
         self.assertEqual(exposure["search_capture"], [True, False, True])
         self.assertEqual(exposure["get_capture_slice"], [False, True, True])
@@ -443,18 +549,24 @@ class TestCodexAgentRunner(unittest.TestCase):
             "SIGNAL DETAIL at L32 and src/parser.c:917, plus lines 10-14",
             criteria,
         )
-        self.assertEqual(diagnostics, [
-            {"criterion_index": 3, "category": "recognized_reference"},
-            {"criterion_index": 4, "category": "recognized_reference"},
-            {"criterion_index": 5, "category": "recognized_reference"},
-        ])
+        self.assertEqual(
+            diagnostics,
+            [
+                {"criterion_index": 3, "category": "recognized_reference"},
+                {"criterion_index": 4, "category": "recognized_reference"},
+                {"criterion_index": 5, "category": "recognized_reference"},
+            ],
+        )
         self.assertNotIn("32", json.dumps(diagnostics))
         self.assertNotIn("private/source.py", json.dumps(diagnostics))
         self.assertEqual(
-            _line_reference_diagnostics("SIGNAL src/parser.c:32", {
-                "required_phrases": ["SIGNAL"],
-                "required_source_locations": [{"path": "src/parser.c", "line": 32}],
-            }),
+            _line_reference_diagnostics(
+                "SIGNAL src/parser.c:32",
+                {
+                    "required_phrases": ["SIGNAL"],
+                    "required_source_locations": [{"path": "src/parser.c", "line": 32}],
+                },
+            ),
             [],
         )
 
@@ -471,10 +583,13 @@ class TestCodexAgentRunner(unittest.TestCase):
         for answer, line_number, category in cases:
             with self.subTest(answer=answer, line_number=line_number):
                 self.assertEqual(
-                    _line_reference_diagnostics(answer, {
-                        "required_phrases": ["SIGNAL"],
-                        "required_line_numbers": [line_number],
-                    }),
+                    _line_reference_diagnostics(
+                        answer,
+                        {
+                            "required_phrases": ["SIGNAL"],
+                            "required_line_numbers": [line_number],
+                        },
+                    ),
                     [{"criterion_index": 2, "category": category}],
                 )
         self.assertEqual(
@@ -499,19 +614,32 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         task = build_manifest()["tasks"]["targeted-inspection"]
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
-        answer = "I cannot fulfill your request. The result is TARGETED_SIGNAL at line 32."
-        result = subprocess_result(stdout=json.dumps({
-            "type": "item.completed",
-            "item": {"type": "agent_message", "text": answer},
-        }))
+        answer = (
+            "I cannot fulfill your request. The result is TARGETED_SIGNAL at line 32."
+        )
+        result = subprocess_result(
+            stdout=json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {"type": "agent_message", "text": answer},
+                }
+            )
+        )
         with tempfile.TemporaryDirectory() as directory:
             repository = Path(directory) / "repo"
             repository.mkdir()
-            with patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result):
+            with patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
+            ):
                 record = _run_one(
                     item,
                     task,
@@ -522,9 +650,12 @@ class TestCodexAgentRunner(unittest.TestCase):
 
         self.assertFalse(record["task_success"])
         self.assertEqual(record["criterion_passes"], [False, False])
-        self.assertEqual(record["line_reference_diagnostics"], [
-            {"criterion_index": 2, "category": "recognized_reference"},
-        ])
+        self.assertEqual(
+            record["line_reference_diagnostics"],
+            [
+                {"criterion_index": 2, "category": "recognized_reference"},
+            ],
+        )
         self.assertNotIn("line 32", json.dumps(record))
 
     def test_failed_task_saves_full_trace_outside_records(self):
@@ -548,13 +679,23 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         answer_event = {
             "type": "item.completed",
-            "item": {"type": "agent_message", "text": "The relevant output is on line 32."},
+            "item": {
+                "type": "agent_message",
+                "text": "The relevant output is on line 32.",
+            },
         }
-        stdout = "\n".join(json.dumps(event) for event in (tool_event, answer_event)) + "\n"
+        stdout = (
+            "\n".join(json.dumps(event) for event in (tool_event, answer_event)) + "\n"
+        )
         stderr = "diagnostic from the runner\n"
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -576,34 +717,57 @@ class TestCodexAgentRunner(unittest.TestCase):
                 )
 
             artifact = traces / "0007-mcp"
-            self.assertEqual((artifact / "stdout.jsonl").read_text(encoding="utf-8"), stdout)
-            self.assertEqual((artifact / "stderr.txt").read_text(encoding="utf-8"), stderr)
-            metadata = json.loads((artifact / "metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                (artifact / "stdout.jsonl").read_text(encoding="utf-8"), stdout
+            )
+            self.assertEqual(
+                (artifact / "stderr.txt").read_text(encoding="utf-8"), stderr
+            )
+            metadata = json.loads(
+                (artifact / "metadata.json").read_text(encoding="utf-8")
+            )
 
         self.assertFalse(record["task_success"])
         self.assertEqual(record["criterion_passes"], [False, True])
-        self.assertEqual(metadata["run"], {
-            "sequence": 7,
-            "task_id": "targeted-inspection",
-            "repetition": 2,
-            "mode": "mcp",
-            "task_fixture_version": run_codex_agent_ab.TASK_FIXTURE_VERSION,
-            "task_rubric_version": run_codex_agent_ab.TASK_RUBRIC_VERSION,
-        })
-        self.assertEqual(metadata["outcome"]["failure_reason"], "task_success_criteria_not_met")
+        self.assertEqual(
+            metadata["run"],
+            {
+                "sequence": 7,
+                "task_id": "targeted-inspection",
+                "repetition": 2,
+                "mode": "mcp",
+                "task_fixture_version": run_codex_agent_ab.TASK_FIXTURE_VERSION,
+                "task_rubric_version": run_codex_agent_ab.TASK_RUBRIC_VERSION,
+            },
+        )
+        self.assertEqual(
+            metadata["outcome"]["failure_reason"], "task_success_criteria_not_met"
+        )
         self.assertEqual(metadata["schema_version"], 2)
         self.assertEqual(metadata["timing"]["timeout_seconds"], 10)
-        self.assertAlmostEqual(metadata["timing"]["duration_seconds"], record["duration_seconds"])
+        self.assertAlmostEqual(
+            metadata["timing"]["duration_seconds"], record["duration_seconds"]
+        )
         self.assertRegex(metadata["timing"]["started_at"], r"^2026-.*Z$")
         self.assertRegex(metadata["timing"]["ended_at"], r"^2026-.*Z$")
         self.assertNotIn("TARGETED_SIGNAL", json.dumps(record))
 
     def test_failure_trace_write_error_does_not_change_task_result(self):
-        item = {"sequence": 3, "repetition": 1, "task_id": "targeted-inspection", "mode": "control"}
+        item = {
+            "sequence": 3,
+            "repetition": 1,
+            "task_id": "targeted-inspection",
+            "mode": "control",
+        }
         task = build_manifest()["tasks"]["targeted-inspection"]
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -615,8 +779,13 @@ class TestCodexAgentRunner(unittest.TestCase):
             args.failure_artifacts_dir = trace_root
             result = subprocess_result(stdout="The result is on line 32.")
             warning = io.StringIO()
-            with patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result), \
-                    contextlib.redirect_stderr(warning):
+            with (
+                patch(
+                    "benchmarks.run_codex_agent_ab._run_codex_process",
+                    return_value=result,
+                ),
+                contextlib.redirect_stderr(warning),
+            ):
                 record = _run_one(
                     item,
                     task,
@@ -629,11 +798,21 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertIn("unable to save failure trace for run 3", warning.getvalue())
 
     def test_successful_run_does_not_create_failure_trace_directory(self):
-        item = {"sequence": 4, "repetition": 1, "task_id": "targeted-inspection", "mode": "control"}
+        item = {
+            "sequence": 4,
+            "repetition": 1,
+            "task_id": "targeted-inspection",
+            "mode": "control",
+        }
         task = build_manifest()["tasks"]["targeted-inspection"]
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -658,28 +837,35 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertFalse(traces.exists())
 
     def test_mcp_exposure_does_not_count_timestamp_as_line_evidence(self):
-        output = json.dumps({
-            "type": "item.completed",
-            "item": {
-                "type": "mcp_tool_call",
-                "tool": "ephemeral-buffer.search_capture",
-                "status": "completed",
-                "result": {
-                    "content": [{
-                        "type": "text",
-                        "text": (
-                            "TARGETED_SIGNAL appears in parser.c; "
-                            "logged at 2026-10-30T16:32:00"
-                        ),
-                    }],
+        output = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "mcp_tool_call",
+                    "tool": "ephemeral-buffer.search_capture",
+                    "status": "completed",
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "TARGETED_SIGNAL appears in parser.c; "
+                                    "logged at 2026-10-30T16:32:00"
+                                ),
+                            }
+                        ],
+                    },
                 },
-            },
-        })
+            }
+        )
 
-        exposure, counts = _mcp_result_criterion_exposure(output, {
-            "required_phrases": ["TARGETED_SIGNAL"],
-            "required_line_numbers": [32],
-        })
+        exposure, counts = _mcp_result_criterion_exposure(
+            output,
+            {
+                "required_phrases": ["TARGETED_SIGNAL"],
+                "required_line_numbers": [32],
+            },
+        )
 
         self.assertEqual(exposure["search_capture"], [True, False])
         self.assertEqual(exposure["get_capture_slice"], [False, False])
@@ -690,10 +876,17 @@ class TestCodexAgentRunner(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ephemeral_buffer_mcp.metrics.json"
-            path.write_text(json.dumps({"bytes": {
-                "capture_input_bytes": 120,
-                "tool_response_bytes": 45,
-            }}), encoding="utf-8")
+            path.write_text(
+                json.dumps(
+                    {
+                        "bytes": {
+                            "capture_input_bytes": 120,
+                            "tool_response_bytes": 45,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
             counters = _data_path_bytes(path)
 
         self.assertEqual(counters["capture_input_bytes"], 120)
@@ -724,9 +917,13 @@ class TestCodexAgentRunner(unittest.TestCase):
                 return self.returncode
 
         process = Process()
-        with patch("benchmarks.run_codex_agent_ab.subprocess.Popen", return_value=process), \
-                patch("benchmarks.run_codex_agent_ab.os.getpgid", return_value=4242), \
-                patch("benchmarks.run_codex_agent_ab.os.killpg") as killpg:
+        with (
+            patch(
+                "benchmarks.run_codex_agent_ab.subprocess.Popen", return_value=process
+            ),
+            patch("benchmarks.run_codex_agent_ab.os.getpgid", return_value=4242),
+            patch("benchmarks.run_codex_agent_ab.os.killpg") as killpg,
+        ):
             with self.assertRaises(subprocess.TimeoutExpired) as raised:
                 _run_codex_process(["codex"], cwd=Path("."), timeout=1)
 
@@ -754,9 +951,13 @@ class TestCodexAgentRunner(unittest.TestCase):
                 return self.returncode
 
         process = Process()
-        with patch("benchmarks.run_codex_agent_ab.subprocess.Popen", return_value=process), \
-                patch("benchmarks.run_codex_agent_ab.os.getpgid", return_value=4242), \
-                patch("benchmarks.run_codex_agent_ab.os.killpg") as killpg:
+        with (
+            patch(
+                "benchmarks.run_codex_agent_ab.subprocess.Popen", return_value=process
+            ),
+            patch("benchmarks.run_codex_agent_ab.os.getpgid", return_value=4242),
+            patch("benchmarks.run_codex_agent_ab.os.killpg") as killpg,
+        ):
             with self.assertRaises(KeyboardInterrupt):
                 _run_codex_process(["codex"], cwd=Path("."), timeout=1)
 
@@ -766,21 +967,39 @@ class TestCodexAgentRunner(unittest.TestCase):
 
     def test_timeout_emits_record_and_next_run_can_continue(self):
         item = {"sequence": 1, "repetition": 1, "task_id": "timeout", "mode": "control"}
-        next_item = {"sequence": 2, "repetition": 1, "task_id": "after-timeout", "mode": "control"}
+        next_item = {
+            "sequence": 2,
+            "repetition": 1,
+            "task_id": "after-timeout",
+            "mode": "control",
+        }
         task = {
             "prompt": "inspect the fixture",
             "signal_marker": "SUCCESS",
             "success_criteria": {"required_phrases": ["SUCCESS", "task found"]},
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=1,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=1,
             allow_mcp_approvals=False,
         )
-        timeout = subprocess.TimeoutExpired(["codex"], 1, output=b"partial", stderr=b"timed out")
-        successful = subprocess_result(stdout="SUCCESS task found\n", peak_rss_bytes=4321)
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "benchmarks.run_codex_agent_ab._run_codex_process", side_effect=[timeout, successful]
+        timeout = subprocess.TimeoutExpired(
+            ["codex"], 1, output=b"partial", stderr=b"timed out"
+        )
+        successful = subprocess_result(
+            stdout="SUCCESS task found\n", peak_rss_bytes=4321
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process",
+                side_effect=[timeout, successful],
+            ),
         ):
             repository = Path(directory) / "repo"
             repository.mkdir()
@@ -790,7 +1009,11 @@ class TestCodexAgentRunner(unittest.TestCase):
                 item, task, args=args, repository=repository, scratch=Path(directory)
             )
             continued = _run_one(
-                next_item, task, args=args, repository=repository, scratch=Path(directory)
+                next_item,
+                task,
+                args=args,
+                repository=repository,
+                scratch=Path(directory),
             )
             self.assertEqual(
                 (traces / "0001-control" / "stdout.jsonl").read_text(encoding="utf-8"),
@@ -818,8 +1041,13 @@ class TestCodexAgentRunner(unittest.TestCase):
             "success_criteria": {"required_phrases": ["SUCCESS", "task found"]},
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -830,25 +1058,44 @@ class TestCodexAgentRunner(unittest.TestCase):
             args.failure_artifacts_dir = traces
             with patch(
                 "benchmarks.run_codex_agent_ab._run_codex_process",
-                return_value=subprocess_result(returncode=2, stdout="partial event stream\n", stderr="failed\n"),
+                return_value=subprocess_result(
+                    returncode=2, stdout="partial event stream\n", stderr="failed\n"
+                ),
             ):
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
 
             artifact = traces / "0005-control"
             self.assertEqual(record["failure_reason"], "codex_exit_nonzero")
-            self.assertEqual((artifact / "stdout.jsonl").read_text(encoding="utf-8"), "partial event stream\n")
-            self.assertEqual((artifact / "stderr.txt").read_text(encoding="utf-8"), "failed\n")
+            self.assertEqual(
+                (artifact / "stdout.jsonl").read_text(encoding="utf-8"),
+                "partial event stream\n",
+            )
+            self.assertEqual(
+                (artifact / "stderr.txt").read_text(encoding="utf-8"), "failed\n"
+            )
 
     def test_codex_spawn_error_saves_failure_trace(self):
-        item = {"sequence": 6, "repetition": 1, "task_id": "spawn-error", "mode": "control"}
+        item = {
+            "sequence": 6,
+            "repetition": 1,
+            "task_id": "spawn-error",
+            "mode": "control",
+        }
         task = {
             "prompt": "inspect the fixture",
             "signal_marker": "SUCCESS",
             "success_criteria": {"required_phrases": ["SUCCESS", "task found"]},
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -861,24 +1108,35 @@ class TestCodexAgentRunner(unittest.TestCase):
                 "benchmarks.run_codex_agent_ab._run_codex_process",
                 side_effect=FileNotFoundError("codex executable not found"),
             ):
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
 
             artifact = traces / "0006-control"
             self.assertEqual(record["failure_reason"], "codex_spawn_error")
-            self.assertEqual((artifact / "stdout.jsonl").read_text(encoding="utf-8"), "")
+            self.assertEqual(
+                (artifact / "stdout.jsonl").read_text(encoding="utf-8"), ""
+            )
             self.assertEqual(
                 (artifact / "stderr.txt").read_text(encoding="utf-8"),
                 "codex executable not found",
             )
 
     def test_resume_warns_when_old_failure_trace_cannot_be_recreated(self):
-        item = {"sequence": 9, "repetition": 1, "task_id": "targeted-inspection", "mode": "mcp"}
-        records = [{
+        item = {
+            "sequence": 9,
             "repetition": 1,
             "task_id": "targeted-inspection",
             "mode": "mcp",
-            "task_success": False,
-        }]
+        }
+        records = [
+            {
+                "repetition": 1,
+                "task_id": "targeted-inspection",
+                "mode": "mcp",
+                "task_success": False,
+            }
+        ]
         schedule = {"schedule": [item]}
         with tempfile.TemporaryDirectory() as directory:
             artifact_root = Path(directory)
@@ -889,7 +1147,9 @@ class TestCodexAgentRunner(unittest.TestCase):
                     schedule,
                     artifact_root,
                 )
-            self.assertIn("completed runs are not rerun to backfill", warning.getvalue())
+            self.assertIn(
+                "completed runs are not rerun to backfill", warning.getvalue()
+            )
 
             warning = io.StringIO()
             artifact = artifact_root / "0009-mcp"
@@ -904,36 +1164,65 @@ class TestCodexAgentRunner(unittest.TestCase):
             self.assertEqual(warning.getvalue(), "")
 
     def test_status_peak_rss_parser_converts_linux_kib(self):
-        self.assertEqual(_status_peak_rss_bytes("Name:\tcodex\nVmHWM:\t1234 kB\n"), 1234 * 1024)
+        self.assertEqual(
+            _status_peak_rss_bytes("Name:\tcodex\nVmHWM:\t1234 kB\n"), 1234 * 1024
+        )
         self.assertEqual(_status_peak_rss_bytes("Name:\tcodex\n"), 0)
 
     def test_event_metrics_counts_tools_and_duplicate_commands(self):
-        output = "\n".join([
-            json.dumps({"type": "response.output_item.done", "item": {"type": "function_call", "command": "pytest"}}),
-            json.dumps({"type": "command_execution", "command": "pytest"}),
-            json.dumps({"type": "command_execution", "command": "pytest"}),
-        ])
+        output = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "response.output_item.done",
+                        "item": {"type": "function_call", "command": "pytest"},
+                    }
+                ),
+                json.dumps({"type": "command_execution", "command": "pytest"}),
+                json.dumps({"type": "command_execution", "command": "pytest"}),
+            ]
+        )
         self.assertEqual(_event_metrics(output), (3, 0, 2, None, None, [], []))
 
     def test_event_metrics_deduplicates_started_and_completed_snapshots(self):
-        output = "\n".join([
-            json.dumps({
-                "type": "item.started",
-                "item": {"id": "call-1", "type": "function_call", "command": "pytest"},
-            }),
-            json.dumps({
-                "type": "item.completed",
-                "item": {"item_id": "call-1", "type": "function_call", "command": "pytest"},
-            }),
-        ])
+        output = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "item.started",
+                        "item": {
+                            "id": "call-1",
+                            "type": "function_call",
+                            "command": "pytest",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "item_id": "call-1",
+                            "type": "function_call",
+                            "command": "pytest",
+                        },
+                    }
+                ),
+            ]
+        )
 
         self.assertEqual(_event_metrics(output), (1, 0, 0, None, None, [], []))
 
     def test_event_metrics_keeps_distinct_ids_for_repeated_commands(self):
-        output = "\n".join([
-            json.dumps({"type": "command_execution", "id": "call-1", "command": "pytest"}),
-            json.dumps({"type": "command_execution", "id": "call-2", "command": "pytest"}),
-        ])
+        output = "\n".join(
+            [
+                json.dumps(
+                    {"type": "command_execution", "id": "call-1", "command": "pytest"}
+                ),
+                json.dumps(
+                    {"type": "command_execution", "id": "call-2", "command": "pytest"}
+                ),
+            ]
+        )
 
         self.assertEqual(_event_metrics(output), (2, 0, 1, None, None, [], []))
 
@@ -968,14 +1257,22 @@ class TestCodexAgentRunner(unittest.TestCase):
             "success_criteria": {"required_phrases": ["SUCCESS", "task found"]},
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
-            allow_mcp_approvals=False, max_tool_calls=1,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
+            allow_mcp_approvals=False,
+            max_tool_calls=1,
         )
-        partial = json.dumps({
-            "type": "item.completed",
-            "item": {"type": "agent_message", "text": "SUCCESS task found"},
-        })
+        partial = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {"type": "agent_message", "text": "SUCCESS task found"},
+            }
+        )
         result = subprocess_result(
             returncode=-15,
             stdout=partial,
@@ -985,115 +1282,171 @@ class TestCodexAgentRunner(unittest.TestCase):
             root = Path(directory)
             repository = root / "repo"
             repository.mkdir()
-            with patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result):
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+            with patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
+            ):
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
 
         self.assertFalse(record["completed"])
         self.assertFalse(record["task_success"])
         self.assertEqual(record["failure_reason"], "tool_call_budget_exceeded")
 
     def test_event_metrics_merges_command_from_partial_lifecycle_snapshot(self):
-        output = "\n".join([
-            json.dumps({"type": "item.started", "item": {"id": "call-1", "type": "function_call"}}),
-            json.dumps({"type": "item.completed", "item": {"id": "call-1", "type": "function_call", "command": "pytest"}}),
-            json.dumps({"type": "command_execution", "id": "call-2", "command": "pytest"}),
-        ])
+        output = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "item.started",
+                        "item": {"id": "call-1", "type": "function_call"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "call-1",
+                            "type": "function_call",
+                            "command": "pytest",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {"type": "command_execution", "id": "call-2", "command": "pytest"}
+                ),
+            ]
+        )
 
         self.assertEqual(_event_metrics(output), (2, 0, 1, None, None, [], []))
 
     def test_event_metrics_deduplicates_mcp_snapshots_with_call_id(self):
-        output = "\n".join([
-            json.dumps({"type": "mcp_tool_call", "call_id": "mcp-1"}),
-            json.dumps({"type": "mcp_tool_call.completed", "call_id": "mcp-1"}),
-        ])
+        output = "\n".join(
+            [
+                json.dumps({"type": "mcp_tool_call", "call_id": "mcp-1"}),
+                json.dumps({"type": "mcp_tool_call.completed", "call_id": "mcp-1"}),
+            ]
+        )
 
         self.assertEqual(_event_metrics(output), (1, 1, 0, None, None, [], []))
 
     def test_event_metrics_extracts_mcp_calls_and_usage(self):
-        output = "\n".join([
-            json.dumps({"type": "mcp_tool_call", "usage": {"input_tokens": 120, "output_tokens": 9}}),
-            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 140, "output_tokens": 12}}),
-        ])
-        self.assertEqual(_event_metrics(output), (1, 1, 0, 140, 12, [120, 140], [9, 12]))
+        output = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "mcp_tool_call",
+                        "usage": {"input_tokens": 120, "output_tokens": 9},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "turn.completed",
+                        "usage": {"input_tokens": 140, "output_tokens": 12},
+                    }
+                ),
+            ]
+        )
+        self.assertEqual(
+            _event_metrics(output), (1, 1, 0, 140, 12, [120, 140], [9, 12])
+        )
 
     def test_signal_retrieval_ignores_request_only_marker(self):
-        output = json.dumps({
-            "type": "item.started",
-            "item": {
-                "type": "command_execution",
-                "command": "grep TARGETED_SIGNAL missing-file",
-                "status": "failed",
-                "exit_code": 2,
-            },
-        })
+        output = json.dumps(
+            {
+                "type": "item.started",
+                "item": {
+                    "type": "command_execution",
+                    "command": "grep TARGETED_SIGNAL missing-file",
+                    "status": "failed",
+                    "exit_code": 2,
+                },
+            }
+        )
 
         self.assertFalse(_signal_retrieved(output, "TARGETED_SIGNAL"))
 
     def test_signal_retrieval_accepts_successful_command_result(self):
-        output = json.dumps({
-            "type": "item.completed",
-            "item": {
-                "type": "command_execution",
-                "command": "grep TARGETED_SIGNAL fixture.txt",
-                "status": "completed",
-                "exit_code": 0,
-                "aggregated_output": "inspection result: TARGETED_SIGNAL found",
-            },
-        })
+        output = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "command_execution",
+                    "command": "grep TARGETED_SIGNAL fixture.txt",
+                    "status": "completed",
+                    "exit_code": 0,
+                    "aggregated_output": "inspection result: TARGETED_SIGNAL found",
+                },
+            }
+        )
 
         self.assertTrue(_signal_retrieved(output, "TARGETED_SIGNAL"))
 
     def test_signal_retrieval_accepts_nested_mcp_result_content(self):
-        output = json.dumps({
-            "type": "item.completed",
-            "item": {
-                "type": "mcp_tool_call",
-                "status": "completed",
-                "result": {
-                    "content": [
-                        {"type": "text", "text": "successful lookup found TARGETED_SIGNAL"}
-                    ]
+        output = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "mcp_tool_call",
+                    "status": "completed",
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "successful lookup found TARGETED_SIGNAL",
+                            }
+                        ]
+                    },
                 },
-            },
-        })
+            }
+        )
 
         self.assertTrue(_signal_retrieved(output, "TARGETED_SIGNAL"))
 
     def test_signal_retrieval_ignores_nested_mcp_error_result(self):
-        output = json.dumps({
-            "type": "item.completed",
-            "item": {
-                "type": "mcp_tool_call",
-                "status": "completed",
-                "result": {
-                    "isError": True,
-                    "content": [
-                        {"type": "text", "text": "lookup failed: TARGETED_SIGNAL"}
-                    ],
+        output = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "mcp_tool_call",
+                    "status": "completed",
+                    "result": {
+                        "isError": True,
+                        "content": [
+                            {"type": "text", "text": "lookup failed: TARGETED_SIGNAL"}
+                        ],
+                    },
                 },
-            },
-        })
+            }
+        )
 
         self.assertFalse(_signal_retrieved(output, "TARGETED_SIGNAL"))
 
     def test_signal_retrieval_ignores_marker_in_failed_result(self):
-        output = json.dumps({
-            "type": "item.completed",
-            "item": {
-                "type": "command_execution",
-                "status": "failed",
-                "exit_code": 1,
-                "aggregated_output": "TARGETED_SIGNAL was not found",
-            },
-        })
+        output = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "command_execution",
+                    "status": "failed",
+                    "exit_code": 1,
+                    "aggregated_output": "TARGETED_SIGNAL was not found",
+                },
+            }
+        )
 
         self.assertFalse(_signal_retrieved(output, "TARGETED_SIGNAL"))
 
     def test_signal_retrieval_accepts_agent_answer_and_plain_answer_lines(self):
-        agent_answer = json.dumps({
-            "type": "item.completed",
-            "item": {"type": "agent_message", "text": "The result is TARGETED_SIGNAL."},
-        })
+        agent_answer = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "agent_message",
+                    "text": "The result is TARGETED_SIGNAL.",
+                },
+            }
+        )
         self.assertTrue(_signal_retrieved(agent_answer, "TARGETED_SIGNAL"))
         self.assertTrue(_signal_retrieved("TARGETED_SIGNAL\n", "TARGETED_SIGNAL"))
 
@@ -1102,36 +1455,42 @@ class TestCodexAgentRunner(unittest.TestCase):
             "I could not find TEST_FAILURE_SIGNAL and cannot answer the task.",
             "I must decline to answer, but the marker is TEST_FAILURE_SIGNAL.",
         ):
-            refusal = json.dumps({
-                "type": "item.completed",
-                "item": {"type": "agent_message", "text": text},
-            })
+            refusal = json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {"type": "agent_message", "text": text},
+                }
+            )
             self.assertFalse(_signal_retrieved(refusal, "TEST_FAILURE_SIGNAL"))
 
     def test_manifest_requires_all_schedule_tasks(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tasks.json"
-            path.write_text(json.dumps({
-                "fixture_version": TASK_FIXTURE_VERSION,
-                "tasks": {
-                    "targeted-inspection": {
-                        "prompt": "inspect",
-                        "signal_marker": "SIGNAL",
-                        "success_criteria": {
-                            "description": "report the signal and location",
-                            "required_phrases": ["SIGNAL", "line 32"],
+            path.write_text(
+                json.dumps(
+                    {
+                        "fixture_version": TASK_FIXTURE_VERSION,
+                        "tasks": {
+                            "targeted-inspection": {
+                                "prompt": "inspect",
+                                "signal_marker": "SIGNAL",
+                                "success_criteria": {
+                                    "description": "report the signal and location",
+                                    "required_phrases": ["SIGNAL", "line 32"],
+                                },
+                            },
                         },
-                    },
-                },
-            }))
+                    }
+                )
+            )
             with self.assertRaises(ValueError):
                 _load_manifest(path)
 
     def test_manifest_rejects_criteria_that_only_repeat_the_marker(self):
         manifest = copy.deepcopy(build_manifest())
-        manifest["tasks"]["noisy-test-failure"]["success_criteria"]["required_phrases"] = [
-            "TEST_FAILURE_SIGNAL", " TEST_FAILURE_SIGNAL "
-        ]
+        manifest["tasks"]["noisy-test-failure"]["success_criteria"][
+            "required_phrases"
+        ] = ["TEST_FAILURE_SIGNAL", " TEST_FAILURE_SIGNAL "]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tasks.json"
             path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -1144,36 +1503,59 @@ class TestCodexAgentRunner(unittest.TestCase):
         task = {
             "prompt": "inspect the fixture",
             "signal_marker": "SUCCESS",
-            "success_criteria": {"required_phrases": ["SUCCESS"], "required_source_locations": [{"path": "private/source.py", "line": 12}]},
+            "success_criteria": {
+                "required_phrases": ["SUCCESS"],
+                "required_source_locations": [
+                    {"path": "private/source.py", "line": 12}
+                ],
+            },
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna",
+            codex="codex",
+            model="gpt-5.6-luna",
             codex_profile={
-                "name": "eval-profile", "model_id": "gpt-5.6-luna",
-                "provider_id": "self_hosted", "config_sha256": "sha256:" + "a" * 64,
+                "name": "eval-profile",
+                "model_id": "gpt-5.6-luna",
+                "provider_id": "self_hosted",
+                "config_sha256": "sha256:" + "a" * 64,
             },
-            codex_api_key_env="EVAL_API_KEY", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex_api_key_env="EVAL_API_KEY",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         result = subprocess_result(
-            stdout="\n".join([
-                json.dumps({"type": "command_execution", "command": "find"}),
-                json.dumps({
-                    "type": "item.completed",
-                    "item": {
-                        "type": "agent_message",
-                        "text": "The result is SUCCESS in private/source.py, line 12.",
-                    },
-                }),
-            ]),
+            stdout="\n".join(
+                [
+                    json.dumps({"type": "command_execution", "command": "find"}),
+                    json.dumps(
+                        {
+                            "type": "item.completed",
+                            "item": {
+                                "type": "agent_message",
+                                "text": "The result is SUCCESS in private/source.py, line 12.",
+                            },
+                        }
+                    ),
+                ]
+            ),
             peak_rss_bytes=1234,
         )
-        with tempfile.TemporaryDirectory() as directory, patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result) as run:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
+            ) as run,
+        ):
             repository = Path(directory) / "repo"
             repository.mkdir()
             (repository / "fixture.txt").write_text("fixture")
-            output = _run_one(item, task, args=args, repository=repository, scratch=Path(directory))
+            output = _run_one(
+                item, task, args=args, repository=repository, scratch=Path(directory)
+            )
         self.assertTrue(output["completed"])
         self.assertTrue(output["task_success"])
         self.assertEqual(output["criterion_passes"], [True, True])
@@ -1200,18 +1582,31 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         task = build_manifest()["tasks"]["targeted-inspection"]
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
-            allow_mcp_approvals=False, structured_final_answers=True, max_tool_calls=None,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
+            allow_mcp_approvals=False,
+            structured_final_answers=True,
+            max_tool_calls=None,
         )
-        answer = json.dumps({
-            "signal": "TARGETED_SIGNAL",
-            "command_output_line": "line 32",
-        })
-        result = subprocess_result(stdout=json.dumps({
-            "type": "item.completed",
-            "item": {"type": "agent_message", "text": answer},
-        }))
+        answer = json.dumps(
+            {
+                "signal": "TARGETED_SIGNAL",
+                "command_output_line": "line 32",
+            }
+        )
+        result = subprocess_result(
+            stdout=json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {"type": "agent_message", "text": answer},
+                }
+            )
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repository = root / "repo"
@@ -1219,10 +1614,15 @@ class TestCodexAgentRunner(unittest.TestCase):
             with patch(
                 "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
             ) as run:
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
             command = run.call_args.args[0]
             schema_path = Path(command[command.index("--output-schema") + 1])
-            self.assertEqual(json.loads(schema_path.read_text(encoding="utf-8")), task["response_schema"])
+            self.assertEqual(
+                json.loads(schema_path.read_text(encoding="utf-8")),
+                task["response_schema"],
+            )
 
         self.assertTrue(record["task_success"])
         self.assertEqual(record["criterion_passes"], [True, True])
@@ -1237,123 +1637,13 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         task = build_manifest()["tasks"]["targeted-inspection"]
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
-            allow_mcp_approvals=False,
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            repository = root / "repo"
-            repository.mkdir()
-            diagnostics = root / "diagnostics"
-            diagnostics.mkdir()
-            diagnostic_path = diagnostics / "001-mcp.jsonl"
-            diagnostic_path.write_text(json.dumps({
-                "event": "mcp_tool_result_failed",
-                "tool": "prior_run_tool",
-                "failure_category": "other",
-                "duration_ms": 99,
-            }) + "\n", encoding="utf-8")
-            failure_event = json.dumps({
-                "event": "mcp_tool_result_failed",
-                "tool": "search_capture",
-                "failure_category": "embedding",
-                "failure_kind": "result",
-                "error_code": "embedding_unavailable",
-                "request_shape": {"query": "string", "capture_id": "string"},
-                "result_status": "error",
-                "capture_id_supplied": True,
-                "cursor_supplied": False,
-                "duration_ms": 4.25,
-                "call_id": 91,
-                "message": "private capture-derived details",
-            })
-            args.diagnostic_log_dir = diagnostics
-            result = subprocess_result(stdout="no answer\n")
-            def append_failure_event(*_args, **_kwargs):
-                with diagnostic_path.open("a", encoding="utf-8") as stream:
-                    stream.write(failure_event + "\n")
-                return result
-
-            with patch(
-                "benchmarks.run_codex_agent_ab._run_codex_process",
-                side_effect=append_failure_event,
-            ):
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
-
-        self.assertEqual(record["mcp_tool_failures"], [{
-            "tool": "search_capture",
-            "category": "embedding",
-            "kind": "result",
-            "error_code": "embedding_unavailable",
-            "request_shape": {"query": "string", "capture_id": "string"},
-            "result_status": "error",
-            "capture_id_supplied": True,
-            "cursor_supplied": False,
-            "duration_ms": 4.25,
-        }])
-        self.assertNotIn("private", json.dumps(record))
-        self.assertEqual(_mcp_tool_failures(None), [])
-        with tempfile.TemporaryDirectory() as legacy_directory:
-            legacy_path = Path(legacy_directory) / "legacy-v13-events.jsonl"
-            legacy_path.write_text(json.dumps({
-                "event": "mcp_tool_failed",
-                "tool": "search_capture",
-                "failure_category": "validation",
-                "duration_ms": 3.5,
-                "call_id": 12,
-            }) + "\n", encoding="utf-8")
-            self.assertEqual(_mcp_tool_failures(legacy_path), [{
-                "tool": "search_capture",
-                "category": "validation",
-                "kind": "exception",
-                "error_code": None,
-                "request_shape": None,
-                "result_status": None,
-                "capture_id_supplied": None,
-                "cursor_supplied": None,
-                "duration_ms": 3.5,
-            }])
-
-    def test_mcp_result_failure_accepts_exception_kind(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "validation-events.jsonl"
-            path.write_text(json.dumps({
-                "event": "mcp_tool_result_failed",
-                "tool": "start_execution",
-                "failure_category": "validation",
-                "failure_kind": "exception",
-                "error_code": "input_validation",
-                "request_shape": {"cwd": "string"},
-                "result_status": "exception",
-                "capture_id_supplied": False,
-                "cursor_supplied": False,
-                "duration_ms": 1.5,
-            }) + "\n", encoding="utf-8")
-
-            self.assertEqual(_mcp_tool_failures(path), [{
-                "tool": "start_execution",
-                "category": "validation",
-                "kind": "exception",
-                "error_code": "input_validation",
-                "request_shape": {"cwd": "string"},
-                "result_status": "exception",
-                "capture_id_supplied": False,
-                "cursor_supplied": False,
-                "duration_ms": 1.5,
-            }])
-
-    def test_invocation_timeout_retains_safe_lifecycle_summary(self):
-        item = {
-            "sequence": 1,
-            "repetition": 1,
-            "task_id": "targeted-inspection",
-            "mode": "mcp",
-        }
-        task = build_manifest()["tasks"]["targeted-inspection"]
-        args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -1364,7 +1654,168 @@ class TestCodexAgentRunner(unittest.TestCase):
             diagnostics.mkdir()
             diagnostic_path = diagnostics / "001-mcp.jsonl"
             diagnostic_path.write_text(
-                json.dumps({"event": "mcp_tool_started", "tool": "prior_tool", "call_id": 1}) + "\n",
+                json.dumps(
+                    {
+                        "event": "mcp_tool_result_failed",
+                        "tool": "prior_run_tool",
+                        "failure_category": "other",
+                        "duration_ms": 99,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            failure_event = json.dumps(
+                {
+                    "event": "mcp_tool_result_failed",
+                    "tool": "search_capture",
+                    "failure_category": "embedding",
+                    "failure_kind": "result",
+                    "error_code": "embedding_unavailable",
+                    "request_shape": {"query": "string", "capture_id": "string"},
+                    "result_status": "error",
+                    "capture_id_supplied": True,
+                    "cursor_supplied": False,
+                    "duration_ms": 4.25,
+                    "call_id": 91,
+                    "message": "private capture-derived details",
+                }
+            )
+            args.diagnostic_log_dir = diagnostics
+            result = subprocess_result(stdout="no answer\n")
+
+            def append_failure_event(*_args, **_kwargs):
+                with diagnostic_path.open("a", encoding="utf-8") as stream:
+                    stream.write(failure_event + "\n")
+                return result
+
+            with patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process",
+                side_effect=append_failure_event,
+            ):
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
+
+        self.assertEqual(
+            record["mcp_tool_failures"],
+            [
+                {
+                    "tool": "search_capture",
+                    "category": "embedding",
+                    "kind": "result",
+                    "error_code": "embedding_unavailable",
+                    "request_shape": {"query": "string", "capture_id": "string"},
+                    "result_status": "error",
+                    "capture_id_supplied": True,
+                    "cursor_supplied": False,
+                    "duration_ms": 4.25,
+                }
+            ],
+        )
+        self.assertNotIn("private", json.dumps(record))
+        self.assertEqual(_mcp_tool_failures(None), [])
+        with tempfile.TemporaryDirectory() as legacy_directory:
+            legacy_path = Path(legacy_directory) / "legacy-v13-events.jsonl"
+            legacy_path.write_text(
+                json.dumps(
+                    {
+                        "event": "mcp_tool_failed",
+                        "tool": "search_capture",
+                        "failure_category": "validation",
+                        "duration_ms": 3.5,
+                        "call_id": 12,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                _mcp_tool_failures(legacy_path),
+                [
+                    {
+                        "tool": "search_capture",
+                        "category": "validation",
+                        "kind": "exception",
+                        "error_code": None,
+                        "request_shape": None,
+                        "result_status": None,
+                        "capture_id_supplied": None,
+                        "cursor_supplied": None,
+                        "duration_ms": 3.5,
+                    }
+                ],
+            )
+
+    def test_mcp_result_failure_accepts_exception_kind(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "validation-events.jsonl"
+            path.write_text(
+                json.dumps(
+                    {
+                        "event": "mcp_tool_result_failed",
+                        "tool": "start_execution",
+                        "failure_category": "validation",
+                        "failure_kind": "exception",
+                        "error_code": "input_validation",
+                        "request_shape": {"cwd": "string"},
+                        "result_status": "exception",
+                        "capture_id_supplied": False,
+                        "cursor_supplied": False,
+                        "duration_ms": 1.5,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                _mcp_tool_failures(path),
+                [
+                    {
+                        "tool": "start_execution",
+                        "category": "validation",
+                        "kind": "exception",
+                        "error_code": "input_validation",
+                        "request_shape": {"cwd": "string"},
+                        "result_status": "exception",
+                        "capture_id_supplied": False,
+                        "cursor_supplied": False,
+                        "duration_ms": 1.5,
+                    }
+                ],
+            )
+
+    def test_invocation_timeout_retains_safe_lifecycle_summary(self):
+        item = {
+            "sequence": 1,
+            "repetition": 1,
+            "task_id": "targeted-inspection",
+            "mode": "mcp",
+        }
+        task = build_manifest()["tasks"]["targeted-inspection"]
+        args = argparse.Namespace(
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
+            allow_mcp_approvals=False,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / "repo"
+            repository.mkdir()
+            diagnostics = root / "diagnostics"
+            diagnostics.mkdir()
+            diagnostic_path = diagnostics / "001-mcp.jsonl"
+            diagnostic_path.write_text(
+                json.dumps(
+                    {"event": "mcp_tool_started", "tool": "prior_tool", "call_id": 1}
+                )
+                + "\n",
                 encoding="utf-8",
             )
             args.diagnostic_log_dir = diagnostics
@@ -1372,20 +1823,38 @@ class TestCodexAgentRunner(unittest.TestCase):
             def append_events_and_timeout(*_args, **_kwargs):
                 with diagnostic_path.open("a", encoding="utf-8") as stream:
                     for event in (
-                        {"event": "mcp_tool_started", "tool": "search_capture", "call_id": 41},
-                        {"event": "mcp_tool_started", "tool": "get_capture_slice", "call_id": 42},
-                        {"event": "mcp_tool_completed", "tool": "search_capture", "call_id": 41},
+                        {
+                            "event": "mcp_tool_started",
+                            "tool": "search_capture",
+                            "call_id": 41,
+                        },
+                        {
+                            "event": "mcp_tool_started",
+                            "tool": "get_capture_slice",
+                            "call_id": 42,
+                        },
+                        {
+                            "event": "mcp_tool_completed",
+                            "tool": "search_capture",
+                            "call_id": 41,
+                        },
                     ):
                         stream.write(json.dumps(event) + "\n")
-                raise subprocess.TimeoutExpired("codex", 10, output="private output", stderr="private error")
+                raise subprocess.TimeoutExpired(
+                    "codex", 10, output="private output", stderr="private error"
+                )
 
             with patch(
                 "benchmarks.run_codex_agent_ab._run_codex_process",
                 side_effect=append_events_and_timeout,
             ):
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
 
-            timeout_event = json.loads(diagnostic_path.read_text(encoding="utf-8").splitlines()[-1])
+            timeout_event = json.loads(
+                diagnostic_path.read_text(encoding="utf-8").splitlines()[-1]
+            )
 
         expected_summary = {
             "last_tool_event": "mcp_tool_completed",
@@ -1396,17 +1865,24 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         self.assertEqual(record["failure_reason"], "timeout")
         self.assertEqual(record["mcp_invocation_timeout"], expected_summary)
-        self.assertEqual(timeout_event, {"event": "mcp_invocation_timeout", **expected_summary})
+        self.assertEqual(
+            timeout_event, {"event": "mcp_invocation_timeout", **expected_summary}
+        )
         self.assertNotIn("private", json.dumps(record))
-        self.assertEqual(_mcp_invocation_timeout_summary(root / "missing.jsonl"), {
-            "last_tool_event": None,
-            "last_tool_name": None,
-            "last_tool_call_id": None,
-            "pending_tool_calls": 0,
-            "no_tool_event": True,
-        })
+        self.assertEqual(
+            _mcp_invocation_timeout_summary(root / "missing.jsonl"),
+            {
+                "last_tool_event": None,
+                "last_tool_name": None,
+                "last_tool_call_id": None,
+                "pending_tool_calls": 0,
+                "no_tool_event": True,
+            },
+        )
 
-    def test_invocation_timeout_uses_info_scratch_lifecycle_log_without_retained_directory(self):
+    def test_invocation_timeout_uses_info_scratch_lifecycle_log_without_retained_directory(
+        self,
+    ):
         item = {
             "sequence": 1,
             "repetition": 1,
@@ -1415,8 +1891,13 @@ class TestCodexAgentRunner(unittest.TestCase):
         }
         task = build_manifest()["tasks"]["targeted-inspection"]
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
         captured_mcp_env = {}
@@ -1433,43 +1914,63 @@ class TestCodexAgentRunner(unittest.TestCase):
             def append_events_and_timeout(*_args, **_kwargs):
                 diagnostic_path = Path(captured_mcp_env["EPHEMERAL_LOG_FILE"])
                 with diagnostic_path.open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps({
-                        "event": "mcp_tool_started",
-                        "tool": "search_capture",
-                        "call_id": 41,
-                    }) + "\n")
-                    stream.write(json.dumps({
-                        "event": "mcp_tool_completed",
-                        "tool": "search_capture",
-                        "call_id": 41,
-                    }) + "\n")
+                    stream.write(
+                        json.dumps(
+                            {
+                                "event": "mcp_tool_started",
+                                "tool": "search_capture",
+                                "call_id": 41,
+                            }
+                        )
+                        + "\n"
+                    )
+                    stream.write(
+                        json.dumps(
+                            {
+                                "event": "mcp_tool_completed",
+                                "tool": "search_capture",
+                                "call_id": 41,
+                            }
+                        )
+                        + "\n"
+                    )
                 raise subprocess.TimeoutExpired(
                     "codex", 10, output="private output", stderr="private error"
                 )
 
-            with patch(
-                "benchmarks.run_codex_agent_ab._codex_command",
-                side_effect=capture_command,
-            ), patch(
-                "benchmarks.run_codex_agent_ab._run_codex_process",
-                side_effect=append_events_and_timeout,
+            with (
+                patch(
+                    "benchmarks.run_codex_agent_ab._codex_command",
+                    side_effect=capture_command,
+                ),
+                patch(
+                    "benchmarks.run_codex_agent_ab._run_codex_process",
+                    side_effect=append_events_and_timeout,
+                ),
             ):
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
 
             diagnostic_path = Path(captured_mcp_env["EPHEMERAL_LOG_FILE"])
 
         self.assertEqual(captured_mcp_env["EPHEMERAL_LOG_LEVEL"], "INFO")
         self.assertTrue(str(diagnostic_path).startswith(str(root)))
         self.assertEqual(record["failure_reason"], "timeout")
-        self.assertEqual(record["mcp_invocation_timeout"], {
-            "last_tool_event": "mcp_tool_completed",
-            "last_tool_name": "search_capture",
-            "last_tool_call_id": "41",
-            "pending_tool_calls": 0,
-            "no_tool_event": False,
-        })
+        self.assertEqual(
+            record["mcp_invocation_timeout"],
+            {
+                "last_tool_event": "mcp_tool_completed",
+                "last_tool_name": "search_capture",
+                "last_tool_call_id": "41",
+                "pending_tool_calls": 0,
+                "no_tool_event": False,
+            },
+        )
 
-    def test_task_scoring_separates_positive_partial_incorrect_refused_and_timeout(self):
+    def test_task_scoring_separates_positive_partial_incorrect_refused_and_timeout(
+        self,
+    ):
         item = {
             "sequence": 1,
             "repetition": 1,
@@ -1489,8 +1990,13 @@ class TestCodexAgentRunner(unittest.TestCase):
             },
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=1,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=1,
             allow_mcp_approvals=False,
         )
 
@@ -1498,12 +2004,22 @@ class TestCodexAgentRunner(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 repository = Path(directory) / "repo"
                 repository.mkdir()
-                result = subprocess_result(stdout=json.dumps({
-                    "type": "item.completed",
-                    "item": {"type": "agent_message", "text": answer or ""},
-                }))
-                patch_options = {"side_effect": error} if error is not None else {"return_value": result}
-                with patch("benchmarks.run_codex_agent_ab._run_codex_process", **patch_options):
+                result = subprocess_result(
+                    stdout=json.dumps(
+                        {
+                            "type": "item.completed",
+                            "item": {"type": "agent_message", "text": answer or ""},
+                        }
+                    )
+                )
+                patch_options = (
+                    {"side_effect": error}
+                    if error is not None
+                    else {"return_value": result}
+                )
+                with patch(
+                    "benchmarks.run_codex_agent_ab._run_codex_process", **patch_options
+                ):
                     return _run_one(
                         item,
                         task,
@@ -1587,7 +2103,9 @@ class TestCodexAgentRunner(unittest.TestCase):
             refused_with_evidence = score(f"{refusal_text} {complete_evidence}")
             self.assertTrue(refused_with_evidence["completed"])
             self.assertFalse(refused_with_evidence["task_success"])
-            self.assertEqual(refused_with_evidence["criterion_passes"], [False, False, False])
+            self.assertEqual(
+                refused_with_evidence["criterion_passes"], [False, False, False]
+            )
             self.assertFalse(refused_with_evidence["signal_retrieved"])
 
         timed_out = score(error=subprocess.TimeoutExpired("codex", 1, output="partial"))
@@ -1633,7 +2151,9 @@ class TestCodexAgentRunner(unittest.TestCase):
             "BUILD_FAILURE_SIGNAL at src/parser.c:917",
             "BUILD_FAILURE_SIGNAL at src/parser.c, line 917",
         ):
-            self.assertTrue(_task_success(answer, build_criteria, "BUILD_FAILURE_SIGNAL"))
+            self.assertTrue(
+                _task_success(answer, build_criteria, "BUILD_FAILURE_SIGNAL")
+            )
         self.assertFalse(
             _task_success(
                 "BUILD_FAILURE_SIGNAL at src/parser.c, line 918",
@@ -1643,47 +2163,79 @@ class TestCodexAgentRunner(unittest.TestCase):
         )
 
     def test_run_one_ignores_stderr_for_events_and_signal_markers(self):
-        item = {"sequence": 1, "repetition": 1, "task_id": "stderr-marker", "mode": "control"}
+        item = {
+            "sequence": 1,
+            "repetition": 1,
+            "task_id": "stderr-marker",
+            "mode": "control",
+        }
         task = {
             "prompt": "inspect the fixture",
             "signal_marker": "TARGETED_SIGNAL",
             "success_criteria": {"required_phrases": ["TARGETED_SIGNAL", "line 32"]},
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
         )
-        stderr = json.dumps({
-            "type": "command_execution",
-            "command": "grep TARGETED_SIGNAL missing-file",
-            "aggregated_output": "TARGETED_SIGNAL diagnostic",
-        })
+        stderr = json.dumps(
+            {
+                "type": "command_execution",
+                "command": "grep TARGETED_SIGNAL missing-file",
+                "aggregated_output": "TARGETED_SIGNAL diagnostic",
+            }
+        )
         completed = subprocess_result(stdout="normal response\n", stderr=stderr)
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "benchmarks.run_codex_agent_ab._run_codex_process", return_value=completed
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process",
+                return_value=completed,
+            ),
         ):
             repository = Path(directory) / "repo"
             repository.mkdir()
-            output = _run_one(item, task, args=args, repository=repository, scratch=Path(directory))
+            output = _run_one(
+                item, task, args=args, repository=repository, scratch=Path(directory)
+            )
 
         self.assertFalse(output["signal_retrieved"])
         self.assertEqual(output["tool_calls"], 0)
-        self.assertEqual(output["output_bytes_proxy"], len((completed.stdout + stderr).encode()))
+        self.assertEqual(
+            output["output_bytes_proxy"], len((completed.stdout + stderr).encode())
+        )
 
     def test_matched_approval_mode_uses_write_sandbox_for_both_arms(self):
         from benchmarks.run_codex_agent_ab import _codex_command
 
         mcp_command = _codex_command(
-            codex="codex", mode="mcp", fixture=Path("/tmp/fixture"),
-            mcp_python="python", mcp_module="server", mcp_server_script="/tmp/server.py",
-            allow_mcp_approvals=True, sandbox="read-only", timeout=10,
+            codex="codex",
+            mode="mcp",
+            fixture=Path("/tmp/fixture"),
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script="/tmp/server.py",
+            allow_mcp_approvals=True,
+            sandbox="read-only",
+            timeout=10,
             mcp_env={"EPHEMERAL_TEST_EMBEDDINGS": "1"},
         )
         control_command = _codex_command(
-            codex="codex", mode="control", fixture=Path("/tmp/fixture"),
-            mcp_python="python", mcp_module="server", mcp_server_script=None,
-            allow_mcp_approvals=True, sandbox="read-only", timeout=10,
+            codex="codex",
+            mode="control",
+            fixture=Path("/tmp/fixture"),
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            allow_mcp_approvals=True,
+            sandbox="read-only",
+            timeout=10,
         )
         for command in (control_command, mcp_command):
             self.assertIn("--approve-for-me", command)
@@ -1692,7 +2244,10 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertEqual(_mcp_servers_override(control_command), {})
 
         treatment_servers = _mcp_servers_override(mcp_command)
-        self.assertEqual(treatment_servers["ephemeral-buffer"]["env"]["EPHEMERAL_TEST_EMBEDDINGS"], "1")
+        self.assertEqual(
+            treatment_servers["ephemeral-buffer"]["env"]["EPHEMERAL_TEST_EMBEDDINGS"],
+            "1",
+        )
 
     def test_profile_mcp_servers_are_isolated_to_ephemeral_buffer_treatment(self):
         from benchmarks.run_codex_agent_ab import _codex_command
@@ -1739,11 +2294,18 @@ class TestCodexAgentRunner(unittest.TestCase):
         from benchmarks.run_codex_agent_ab import _codex_command
 
         command = _codex_command(
-            codex="codex", mode="mcp", fixture=Path("/tmp/fixture"),
-            mcp_python="python", mcp_module="server", mcp_server_script=None,
-            allow_mcp_approvals=False, sandbox="read-only", timeout=10,
+            codex="codex",
+            mode="mcp",
+            fixture=Path("/tmp/fixture"),
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            allow_mcp_approvals=False,
+            sandbox="read-only",
+            timeout=10,
             inherited_mcp_servers=(
-                "ephemeral-buffer", "ephemeral-buffer-agent-ab",
+                "ephemeral-buffer",
+                "ephemeral-buffer-agent-ab",
             ),
         )
         servers = _mcp_servers_override(command)
@@ -1764,9 +2326,15 @@ class TestCodexAgentRunner(unittest.TestCase):
             clear=False,
         ):
             command = _codex_command(
-                codex="codex", mode="mcp", fixture=Path("/tmp/fixture"),
-                mcp_python="python", mcp_module="server", mcp_server_script="/tmp/server.py",
-                allow_mcp_approvals=False, sandbox="read-only", timeout=10,
+                codex="codex",
+                mode="mcp",
+                fixture=Path("/tmp/fixture"),
+                mcp_python="python",
+                mcp_module="server",
+                mcp_server_script="/tmp/server.py",
+                allow_mcp_approvals=False,
+                sandbox="read-only",
+                timeout=10,
                 mcp_env={
                     name: os.environ[name]
                     for name in (
@@ -1778,15 +2346,23 @@ class TestCodexAgentRunner(unittest.TestCase):
             )
         server = _mcp_servers_override(command)["ephemeral-buffer"]
         self.assertEqual(server["env"]["EPHEMERAL_EMBEDDING_MODEL"], "custom/model")
-        self.assertEqual(server["env"]["EPHEMERAL_EMBEDDING_CACHE_DIR"], "/tmp/embedding-cache")
+        self.assertEqual(
+            server["env"]["EPHEMERAL_EMBEDDING_CACHE_DIR"], "/tmp/embedding-cache"
+        )
 
     def test_mcp_server_source_paths_are_forwarded_to_the_child(self):
         from benchmarks.run_codex_agent_ab import _codex_command
 
         command = _codex_command(
-            codex="codex", mode="mcp", fixture=Path("/tmp/fixture"),
-            mcp_python="python", mcp_module="ephemeral_buffer_mcp.server", mcp_server_script=None,
-            allow_mcp_approvals=False, sandbox="read-only", timeout=10,
+            codex="codex",
+            mode="mcp",
+            fixture=Path("/tmp/fixture"),
+            mcp_python="python",
+            mcp_module="ephemeral_buffer_mcp.server",
+            mcp_server_script=None,
+            allow_mcp_approvals=False,
+            sandbox="read-only",
+            timeout=10,
             mcp_python_path=["/tmp/revision/src", "/tmp/revision"],
         )
 
@@ -1820,7 +2396,9 @@ class TestCodexAgentRunner(unittest.TestCase):
                     run_codex_agent_ab._mcp_launch_fingerprint(args),
                     r"^sha256:[0-9a-f]{64}$",
                 )
-                with self.assertRaisesRegex(ValueError, "cannot resume.*MCP module source"):
+                with self.assertRaisesRegex(
+                    ValueError, "cannot resume.*MCP module source"
+                ):
                     run_codex_agent_ab._mcp_launch_fingerprint(
                         args,
                         require_module_source=True,
@@ -1851,9 +2429,15 @@ class TestCodexAgentRunner(unittest.TestCase):
         from benchmarks.run_codex_agent_ab import _codex_command
 
         command = _codex_command(
-            codex="codex", mode="control", fixture=Path("/tmp/fixture"),
-            mcp_python="python", mcp_module="server", mcp_server_script=None,
-            allow_mcp_approvals=False, sandbox="read-only", timeout=10,
+            codex="codex",
+            mode="control",
+            fixture=Path("/tmp/fixture"),
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            allow_mcp_approvals=False,
+            sandbox="read-only",
+            timeout=10,
         )
 
         self.assertEqual(command[:4], ["codex", "--profile", "test-profile", "exec"])
@@ -1871,9 +2455,15 @@ class TestCodexAgentRunner(unittest.TestCase):
         schema = Path("/tmp/answer-schema.json")
         for mode in ("control", "mcp"):
             command = _codex_command(
-                codex="codex", mode=mode, fixture=Path("/tmp/fixture"),
-                mcp_python="python", mcp_module="server", mcp_server_script=None,
-                allow_mcp_approvals=False, sandbox="read-only", timeout=10,
+                codex="codex",
+                mode=mode,
+                fixture=Path("/tmp/fixture"),
+                mcp_python="python",
+                mcp_module="server",
+                mcp_server_script=None,
+                allow_mcp_approvals=False,
+                sandbox="read-only",
+                timeout=10,
                 output_schema=schema,
             )
             self.assertEqual(command[command.index("--output-schema") + 1], str(schema))
@@ -1882,9 +2472,15 @@ class TestCodexAgentRunner(unittest.TestCase):
         from benchmarks.run_codex_agent_ab import _codex_command
 
         command = _codex_command(
-            codex="codex", mode="mcp", fixture=Path("/tmp/fixture"),
-            mcp_python="python", mcp_module="server", mcp_server_script="/tmp/server.py",
-            allow_mcp_approvals=True, sandbox="read-only", timeout=10,
+            codex="codex",
+            mode="mcp",
+            fixture=Path("/tmp/fixture"),
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script="/tmp/server.py",
+            allow_mcp_approvals=True,
+            sandbox="read-only",
+            timeout=10,
         )
 
         self.assertEqual(
@@ -1893,7 +2489,12 @@ class TestCodexAgentRunner(unittest.TestCase):
         )
 
     def test_profile_key_is_scoped_to_codex_and_redacted_from_failure_artifacts(self):
-        item = {"sequence": 1, "repetition": 1, "task_id": "credential-test", "mode": "control"}
+        item = {
+            "sequence": 1,
+            "repetition": 1,
+            "task_id": "credential-test",
+            "mode": "control",
+        }
         task = {
             "prompt": "inspect the fixture",
             "signal_marker": "SUCCESS",
@@ -1913,22 +2514,37 @@ class TestCodexAgentRunner(unittest.TestCase):
             key_file.write_text("test-secret-key\n", encoding="utf-8")
             traces = root / "traces"
             args = argparse.Namespace(
-                codex="codex", model="custom-model", codex_profile=profile,
-                codex_api_key_file=str(key_file), codex_api_key_env="SELF_HOSTED_API_KEY",
-                mcp_python="python", mcp_module="server", mcp_server_script=None,
-                sandbox="read-only", timeout=10, allow_mcp_approvals=False,
+                codex="codex",
+                model="custom-model",
+                codex_profile=profile,
+                codex_api_key_file=str(key_file),
+                codex_api_key_env="SELF_HOSTED_API_KEY",
+                mcp_python="python",
+                mcp_module="server",
+                mcp_server_script=None,
+                sandbox="read-only",
+                timeout=10,
+                allow_mcp_approvals=False,
                 failure_artifacts_dir=traces,
             )
             result = subprocess_result(
                 returncode=1,
-                stdout=json.dumps({"type": "item.completed", "item": {
-                    "type": "agent_message", "text": "diagnostic included test-secret-key",
-                }}),
+                stdout=json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "type": "agent_message",
+                            "text": "diagnostic included test-secret-key",
+                        },
+                    }
+                ),
                 stderr="codex diagnostic test-secret-key",
             )
             captured_process_environment = {}
 
-            def capture_codex_environment(command, *, cwd, timeout, env, max_tool_calls=None):
+            def capture_codex_environment(
+                command, *, cwd, timeout, env, max_tool_calls=None
+            ):
                 captured_process_environment.update(env)
                 return result
 
@@ -1936,7 +2552,9 @@ class TestCodexAgentRunner(unittest.TestCase):
                 "benchmarks.run_codex_agent_ab._run_codex_process",
                 side_effect=capture_codex_environment,
             ) as run:
-                record = _run_one(item, task, args=args, repository=repository, scratch=root)
+                record = _run_one(
+                    item, task, args=args, repository=repository, scratch=root
+                )
 
             command = run.call_args.args[0]
             child_environment = captured_process_environment
@@ -1946,50 +2564,81 @@ class TestCodexAgentRunner(unittest.TestCase):
                 'shell_environment_policy.filters.SELF_HOSTED_API_KEY="exclude"',
                 command,
             )
-            self.assertEqual(child_environment["SELF_HOSTED_API_KEY"], "test-secret-key")
+            self.assertEqual(
+                child_environment["SELF_HOSTED_API_KEY"], "test-secret-key"
+            )
             for variable in (
                 "AGENT_AB_CODEX_PROFILE",
                 "AGENT_AB_CODEX_API_KEY_FILE",
                 "AGENT_AB_CODEX_API_KEY_ENV",
             ):
                 self.assertNotIn(variable, child_environment)
-            self.assertNotIn(str(key_file), json.dumps(command) + json.dumps(child_environment))
+            self.assertNotIn(
+                str(key_file), json.dumps(command) + json.dumps(child_environment)
+            )
             self.assertNotIn("test-secret-key", json.dumps(record))
             self.assertNotIn(str(key_file), json.dumps(record))
             for filename in ("stdout.jsonl", "stderr.txt", "metadata.json"):
-                artifact_text = (traces / "0001-control" / filename).read_text(encoding="utf-8")
+                artifact_text = (traces / "0001-control" / filename).read_text(
+                    encoding="utf-8"
+                )
                 self.assertNotIn("test-secret-key", artifact_text)
                 self.assertNotIn(str(key_file), artifact_text)
 
     def test_required_mcp_usage_marks_mcp_bypass_as_incomplete(self):
-        item = {"sequence": 1, "repetition": 1, "task_id": "noisy-test-failure", "mode": "mcp"}
+        item = {
+            "sequence": 1,
+            "repetition": 1,
+            "task_id": "noisy-test-failure",
+            "mode": "mcp",
+        }
         task = {
             "prompt": "inspect the fixture",
             "signal_marker": "SUCCESS",
             "success_criteria": {"required_phrases": ["SUCCESS", "expected answer"]},
         }
         args = argparse.Namespace(
-            codex="codex", model="gpt-5.6-luna", mcp_python="python", mcp_module="server",
-            mcp_server_script=None, sandbox="read-only", timeout=10,
-            allow_mcp_approvals=True, require_mcp_calls=True,
+            codex="codex",
+            model="gpt-5.6-luna",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
+            allow_mcp_approvals=True,
+            require_mcp_calls=True,
         )
         result = subprocess_result(stdout="SUCCESS\n")
-        with tempfile.TemporaryDirectory() as directory, patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result) as run:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
+            ) as run,
+        ):
             repository = Path(directory) / "repo"
             repository.mkdir()
             traces = Path(directory) / "failure-traces"
             args.failure_artifacts_dir = traces
-            output = _run_one(item, task, args=args, repository=repository, scratch=Path(directory))
+            output = _run_one(
+                item, task, args=args, repository=repository, scratch=Path(directory)
+            )
             artifact = traces / "0001-mcp"
-            self.assertEqual((artifact / "stdout.jsonl").read_text(encoding="utf-8"), "SUCCESS\n")
+            self.assertEqual(
+                (artifact / "stdout.jsonl").read_text(encoding="utf-8"), "SUCCESS\n"
+            )
 
         self.assertTrue(output["completed"])
         self.assertFalse(output["task_success"])
         self.assertEqual(output["failure_reason"], "mcp_not_used")
-        self.assertIn("must use the configured ephemeral-buffer MCP tools", run.call_args.args[0][-1])
+        self.assertIn(
+            "must use the configured ephemeral-buffer MCP tools",
+            run.call_args.args[0][-1],
+        )
 
     def test_run_schedule_writes_balanced_records(self):
-        schedule = build_schedule(repetitions=1, seed=3, design={"selected_repetitions": 1})
+        schedule = build_schedule(
+            repetitions=1, seed=3, design={"selected_repetitions": 1}
+        )
         manifest = {
             task["id"]: {
                 "prompt": task["id"],
@@ -2002,42 +2651,70 @@ class TestCodexAgentRunner(unittest.TestCase):
             for task in schedule["tasks"]
         }
         args = argparse.Namespace(
-            repository=".", repository_fixture="fixture", environment="test", model="gpt-5.6-luna",
-            codex="codex", mcp_python="python", mcp_module="server", mcp_server_script=None,
-            sandbox="read-only", timeout=10,
+            repository=".",
+            repository_fixture="fixture",
+            environment="test",
+            model="gpt-5.6-luna",
+            codex="codex",
+            mcp_python="python",
+            mcp_module="server",
+            mcp_server_script=None,
+            sandbox="read-only",
+            timeout=10,
             allow_mcp_approvals=False,
             dry_run=False,
         )
-        result = subprocess_result(stdout=json.dumps({
-            "type": "item.completed",
-            "item": {"type": "agent_message", "text": "ok is the expected answer"},
-        }) + "\n")
-        with patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result), patch.dict(
-            os.environ,
-            {
-                "EPHEMERAL_TEST_EMBEDDINGS": "",
-                "EPHEMERAL_EMBEDDING_CACHE_DIR": "/private/cache/agent-ab",
-                "EPHEMERAL_FASTEMBED_CACHE_DIR": "",
-                "EPHEMERAL_EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5-fp32",
-            },
-            clear=False,
+        result = subprocess_result(
+            stdout=json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "agent_message",
+                        "text": "ok is the expected answer",
+                    },
+                }
+            )
+            + "\n"
+        )
+        with (
+            patch(
+                "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
+            ),
+            patch.dict(
+                os.environ,
+                {
+                    "EPHEMERAL_TEST_EMBEDDINGS": "",
+                    "EPHEMERAL_EMBEDDING_CACHE_DIR": "/private/cache/agent-ab",
+                    "EPHEMERAL_FASTEMBED_CACHE_DIR": "",
+                    "EPHEMERAL_EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5-fp32",
+                },
+                clear=False,
+            ),
         ):
             payload = run_schedule(schedule, manifest, args)
         self.assertEqual(len(payload["runs"]), 8)
-        self.assertTrue(all(item["criterion_passes"] == [True, True] for item in payload["runs"]))
+        self.assertTrue(
+            all(item["criterion_passes"] == [True, True] for item in payload["runs"])
+        )
         self.assertEqual(payload["records_schema_version"], 14)
         self.assertEqual(payload["protocol"]["agent_adapter"], "codex-cli")
         self.assertFalse(payload["protocol"]["structured_final_answers"])
         self.assertIsNone(payload["protocol"]["max_tool_calls"])
-        self.assertRegex(payload["protocol"]["answer_schema_sha256"], r"^sha256:[0-9a-f]{64}$")
+        self.assertRegex(
+            payload["protocol"]["answer_schema_sha256"], r"^sha256:[0-9a-f]{64}$"
+        )
         result = records_workload_result(payload, producer="run_codex_agent_ab.py")
         self.assertEqual(result["workload"]["producer"], "run_codex_agent_ab.py")
-        self.assertEqual(result["workload"]["parameters"]["protocol"]["agent_adapter"], "codex-cli")
+        self.assertEqual(
+            result["workload"]["parameters"]["protocol"]["agent_adapter"], "codex-cli"
+        )
         self.assertEqual(len(result["runs"]), 8)
         self.assertTrue(all(item["status"] == "success" for item in result["runs"]))
         self.assertIn("capture_input_bytes", result["runs"][0]["measurements"])
         self.assertEqual(payload["protocol"]["embedding_mode"], "onnx")
-        self.assertEqual(payload["protocol"]["embedding_model"], "BAAI/bge-small-en-v1.5-fp32")
+        self.assertEqual(
+            payload["protocol"]["embedding_model"], "BAAI/bge-small-en-v1.5-fp32"
+        )
         self.assertEqual(payload["protocol"]["embedding_cache"], "custom")
         self.assertEqual(payload["protocol"]["timeout_seconds"], 10)
         self.assertEqual(payload["protocol"]["effective_sandbox"], "read-only")
@@ -2064,7 +2741,9 @@ class TestCodexAgentRunner(unittest.TestCase):
             for task in schedule["tasks"]
         }
         args = argparse.Namespace(
-            repository=".", repository_fixture="fixture", model="gpt-5.6-luna",
+            repository=".",
+            repository_fixture="fixture",
+            model="gpt-5.6-luna",
             failure_artifacts_dir=None,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -2085,9 +2764,10 @@ class TestCodexAgentRunner(unittest.TestCase):
                     self.assertFalse((repository / "failure-traces").exists())
 
             args.failure_artifacts_dir = Path("fixture/failure-traces")
-            with contextlib.chdir(root), patch(
-                "benchmarks.run_codex_agent_ab._run_one"
-            ) as run_one:
+            with (
+                contextlib.chdir(root),
+                patch("benchmarks.run_codex_agent_ab._run_one") as run_one,
+            ):
                 args.repository = Path("fixture")
                 with self.assertRaisesRegex(ValueError, "failure-artifacts-dir"):
                     run_schedule(schedule, manifest, args)
@@ -2108,19 +2788,25 @@ class TestCodexAgentRunner(unittest.TestCase):
             linked_traces.symlink_to(external_target, target_is_directory=True)
             args.failure_artifacts_dir = external_target / "failure-traces"
             with patch("benchmarks.run_codex_agent_ab._run_one") as run_one:
-                with self.assertRaisesRegex(ValueError, "failure-artifacts-dir.*reachable"):
+                with self.assertRaisesRegex(
+                    ValueError, "failure-artifacts-dir.*reachable"
+                ):
                     run_schedule(schedule, manifest, args)
                 run_one.assert_not_called()
 
             outside_link = root / "outside-traces-link"
-            outside_link.symlink_to(repository / "failure-traces", target_is_directory=True)
+            outside_link.symlink_to(
+                repository / "failure-traces", target_is_directory=True
+            )
             args.failure_artifacts_dir = outside_link
             with patch("benchmarks.run_codex_agent_ab._run_one") as run_one:
                 with self.assertRaisesRegex(ValueError, "failure-artifacts-dir"):
                     run_schedule(schedule, manifest, args)
                 run_one.assert_not_called()
 
-    def test_failure_artifact_reachability_follows_nested_symlinks_and_skips_exclusions(self):
+    def test_failure_artifact_reachability_follows_nested_symlinks_and_skips_exclusions(
+        self,
+    ):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repository = root / "repo"
@@ -2129,8 +2815,12 @@ class TestCodexAgentRunner(unittest.TestCase):
             first_target.mkdir()
             second_target = root / "second-target"
             second_target.mkdir()
-            (first_target / "nested-link").symlink_to(second_target, target_is_directory=True)
-            (repository / "linked-root").symlink_to(first_target, target_is_directory=True)
+            (first_target / "nested-link").symlink_to(
+                second_target, target_is_directory=True
+            )
+            (repository / "linked-root").symlink_to(
+                first_target, target_is_directory=True
+            )
             artifact_dir = second_target / "failure-traces"
 
             with self.assertRaisesRegex(ValueError, "failure-artifacts-dir.*reachable"):
@@ -2151,7 +2841,9 @@ class TestCodexAgentRunner(unittest.TestCase):
 
             cycle_repository = root / "cycle-repo"
             cycle_repository.mkdir()
-            (cycle_repository / "cycle").symlink_to(cycle_repository, target_is_directory=True)
+            (cycle_repository / "cycle").symlink_to(
+                cycle_repository, target_is_directory=True
+            )
             run_codex_agent_ab._validate_failure_artifacts_dir(
                 cycle_repository,
                 cycle_repository.resolve(),
@@ -2173,10 +2865,18 @@ class TestCodexAgentRunner(unittest.TestCase):
             }
             for task in first_schedule["tasks"]
         }
-        result = subprocess_result(stdout=json.dumps({
-            "type": "item.completed",
-            "item": {"type": "agent_message", "text": "ok is the expected answer"},
-        }) + "\n")
+        result = subprocess_result(
+            stdout=json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "agent_message",
+                        "text": "ok is the expected answer",
+                    },
+                }
+            )
+            + "\n"
+        )
         with tempfile.TemporaryDirectory() as directory:
             records_path = Path(directory) / "records.json"
             mcp_source_dir = Path(directory) / "mcp-source"
@@ -2195,48 +2895,75 @@ class TestCodexAgentRunner(unittest.TestCase):
                 encoding="utf-8",
             )
             args = argparse.Namespace(
-                repository=".", repository_fixture="fixture", environment="test", model="gpt-5.6-luna",
-                codex="codex", mcp_python=sys.executable, mcp_module="resume_test_mcp", mcp_server_script=None,
+                repository=".",
+                repository_fixture="fixture",
+                environment="test",
+                model="gpt-5.6-luna",
+                codex="codex",
+                mcp_python=sys.executable,
+                mcp_module="resume_test_mcp",
+                mcp_server_script=None,
                 mcp_python_path=[mcp_source_dir],
-                sandbox="read-only", timeout=10, allow_mcp_approvals=False,
-                dry_run=False, output=records_path, max_repetitions=1, resume=False,
+                sandbox="read-only",
+                timeout=10,
+                allow_mcp_approvals=False,
+                dry_run=False,
+                output=records_path,
+                max_repetitions=1,
+                resume=False,
             )
-            with patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=result) as runner, patch.dict(
-                os.environ,
-                {
-                    "EPHEMERAL_TEST_EMBEDDINGS": "",
-                    "EPHEMERAL_EMBEDDING_CACHE_DIR": "/private/cache/agent-ab",
-                    "EPHEMERAL_FASTEMBED_CACHE_DIR": "",
-                    "EPHEMERAL_EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5-fp32",
-                },
-                clear=False,
+            with (
+                patch(
+                    "benchmarks.run_codex_agent_ab._run_codex_process",
+                    return_value=result,
+                ) as runner,
+                patch.dict(
+                    os.environ,
+                    {
+                        "EPHEMERAL_TEST_EMBEDDINGS": "",
+                        "EPHEMERAL_EMBEDDING_CACHE_DIR": "/private/cache/agent-ab",
+                        "EPHEMERAL_FASTEMBED_CACHE_DIR": "",
+                        "EPHEMERAL_EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5-fp32",
+                    },
+                    clear=False,
+                ),
             ):
                 first_payload = run_schedule(first_schedule, manifest, args)
                 self.assertEqual(first_payload["protocol"]["timeout_seconds"], 10)
-                self.assertEqual(first_payload["protocol"]["effective_sandbox"], "read-only")
+                self.assertEqual(
+                    first_payload["protocol"]["effective_sandbox"], "read-only"
+                )
                 self.assertEqual(first_payload["protocol"]["embedding_cache"], "custom")
                 self.assertRegex(
                     first_payload["protocol"]["mcp_launch_fingerprint"],
                     r"^sha256:[0-9a-f]{64}$",
                 )
-                self.assertNotIn("/private/cache/agent-ab", json.dumps(first_payload["protocol"]))
+                self.assertNotIn(
+                    "/private/cache/agent-ab", json.dumps(first_payload["protocol"])
+                )
                 first_result = records_workload_result(
                     first_payload,
                     producer="run_codex_agent_ab.py",
                 )
                 self.assertEqual(len(first_result["runs"]), len(first_payload["runs"]))
-                self.assertEqual(first_result["workload"]["parameters"]["repetitions"], 2)
+                self.assertEqual(
+                    first_result["workload"]["parameters"]["repetitions"], 2
+                )
                 records_path.write_text(json.dumps(first_payload), encoding="utf-8")
                 args.max_repetitions = 2
                 args.resume = True
 
                 mcp_source_file.write_text("VALUE = 'changed'\n", encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 self.assertEqual(runner.call_count, 8)
 
                 mcp_source_file.unlink()
-                with self.assertRaisesRegex(ValueError, "unable to resolve or hash.*MCP module source"):
+                with self.assertRaisesRegex(
+                    ValueError, "unable to resolve or hash.*MCP module source"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 self.assertEqual(runner.call_count, 8)
 
@@ -2246,14 +2973,20 @@ class TestCodexAgentRunner(unittest.TestCase):
                     extended_payload,
                     producer="run_codex_agent_ab.py",
                 )
-                self.assertEqual(len(extended_result["runs"]), len(extended_payload["runs"]))
+                self.assertEqual(
+                    len(extended_result["runs"]), len(extended_payload["runs"])
+                )
                 records_path.write_text(json.dumps(extended_payload), encoding="utf-8")
                 old_policy_payload = copy.deepcopy(extended_payload)
                 old_policy_payload["protocol"]["mcp_server_policy"] = (
                     "only-ephemeral-buffer-in-treatment"
                 )
-                records_path.write_text(json.dumps(old_policy_payload), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                records_path.write_text(
+                    json.dumps(old_policy_payload), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 records_path.write_text(json.dumps(extended_payload), encoding="utf-8")
                 args.max_repetitions = 1
@@ -2261,28 +2994,40 @@ class TestCodexAgentRunner(unittest.TestCase):
                     run_schedule(extended_schedule, manifest, args)
                 args.max_repetitions = 2
                 args.model = "different-model"
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 args.model = "gpt-5.6-luna"
                 args.timeout = 11
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 args.timeout = 10
                 args.sandbox = "workspace-write"
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 args.sandbox = "read-only"
                 args.mcp_python = "different-python"
-                with self.assertRaisesRegex(ValueError, "cannot resume.*MCP module source"):
+                with self.assertRaisesRegex(
+                    ValueError, "cannot resume.*MCP module source"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 args.mcp_python = sys.executable
                 args.mcp_module = "different_server_module"
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 args.mcp_module = "resume_test_mcp"
                 args.mcp_python = sys.executable
                 args.mcp_python_path = [alternate_mcp_source_dir]
-                with self.assertRaisesRegex(ValueError, "different model/configuration protocol"):
+                with self.assertRaisesRegex(
+                    ValueError, "different model/configuration protocol"
+                ):
                     run_schedule(extended_schedule, manifest, args)
                 args.mcp_python_path = [mcp_source_dir]
                 legacy_payload = copy.deepcopy(extended_payload)
@@ -2311,24 +3056,32 @@ class TestCodexAgentRunner(unittest.TestCase):
             run_schedule(
                 schedule,
                 {},
-                argparse.Namespace(model="other-model", repository_fixture="pilot-fixture"),
+                argparse.Namespace(
+                    model="other-model", repository_fixture="pilot-fixture"
+                ),
             )
         with self.assertRaisesRegex(ValueError, "schedule repository_fixture"):
             run_schedule(
                 schedule,
                 {},
-                argparse.Namespace(model="pilot-model", repository_fixture="other-fixture"),
+                argparse.Namespace(
+                    model="pilot-model", repository_fixture="other-fixture"
+                ),
             )
 
 
 def subprocess_result(**kwargs):
-    return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": "", **kwargs})()
+    return type(
+        "Completed", (), {"returncode": 0, "stdout": "", "stderr": "", **kwargs}
+    )()
 
 
 class TestCodexAgentWorkloadResult(unittest.TestCase):
     def test_main_emits_a_workload_result_next_to_the_records(self):
         manifest = build_manifest()
-        completed = subprocess_result(stdout=json.dumps({"type": "completed"}) + "\nok\n")
+        completed = subprocess_result(
+            stdout=json.dumps({"type": "completed"}) + "\nok\n"
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             codex_home = root / "codex-home"
@@ -2338,7 +3091,7 @@ class TestCodexAgentWorkloadResult(unittest.TestCase):
                 encoding="utf-8",
             )
             (codex_home / "config.toml").write_text(
-                '[model_providers.self_hosted]\n'
+                "[model_providers.self_hosted]\n"
                 'name = "Self-hosted"\n'
                 'base_url = "https://models.example.invalid/v1"\n'
                 'wire_api = "responses"\n'
@@ -2363,18 +3116,37 @@ class TestCodexAgentWorkloadResult(unittest.TestCase):
             (root / "tasks.json").write_text(json.dumps(manifest), encoding="utf-8")
             trace_dir = root / "failure-traces"
             argv = [
-                "run_codex_agent_ab.py", "--schedule", str(root / "schedule.json"), "--tasks", str(root / "tasks.json"),
-                "--output", str(root / "records.json"), "--repository", ".", "--result", str(root / "result.json"),
-                "--failure-artifacts-dir", str(trace_dir),
+                "run_codex_agent_ab.py",
+                "--schedule",
+                str(root / "schedule.json"),
+                "--tasks",
+                str(root / "tasks.json"),
+                "--output",
+                str(root / "records.json"),
+                "--repository",
+                ".",
+                "--result",
+                str(root / "result.json"),
+                "--failure-artifacts-dir",
+                str(trace_dir),
             ]
-            with patch.dict(os.environ, {
-                "CODEX_HOME": str(codex_home),
-                "AGENT_AB_CODEX_PROFILE": "local-eval",
-                "AGENT_AB_CODEX_API_KEY_FILE": str(key_file),
-                "AGENT_AB_CODEX_API_KEY_ENV": "TEST_MODEL_API_KEY",
-            }), patch("benchmarks.run_codex_agent_ab._run_codex_process", return_value=completed), patch(
-                "sys.argv", argv
-            ), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "CODEX_HOME": str(codex_home),
+                        "AGENT_AB_CODEX_PROFILE": "local-eval",
+                        "AGENT_AB_CODEX_API_KEY_FILE": str(key_file),
+                        "AGENT_AB_CODEX_API_KEY_ENV": "TEST_MODEL_API_KEY",
+                    },
+                ),
+                patch(
+                    "benchmarks.run_codex_agent_ab._run_codex_process",
+                    return_value=completed,
+                ),
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            ):
                 run_codex_agent_ab.main()
             result = wr.load_result(root / "result.json")
             records = json.loads((root / "records.json").read_text(encoding="utf-8"))

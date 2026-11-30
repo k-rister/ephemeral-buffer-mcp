@@ -15,7 +15,17 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Protocol, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Protocol,
+    Tuple,
+)
 
 from .logging_utils import get_logger, log_event
 
@@ -73,7 +83,7 @@ def _embedding_nbytes(embeddings: Any) -> int:
 class Chunk:
     chunk_id: int
     start_line: int  # 1-indexed
-    end_line: int    # 1-indexed
+    end_line: int  # 1-indexed
     text: str
 
 
@@ -110,7 +120,9 @@ class SemanticCaptureLease(Protocol):
 class SemanticCaptureStore(Protocol):
     """Engine operations used to find retained captures and publish embeddings."""
 
-    def get_retained_capture(self, capture_id: str) -> Optional[SemanticCaptureLease]: ...
+    def get_retained_capture(
+        self, capture_id: str
+    ) -> Optional[SemanticCaptureLease]: ...
 
     def publish_embeddings(
         self, capture: SemanticCaptureLease, embeddings: Any
@@ -170,7 +182,10 @@ class _DeterministicTestEmbedding:
             vector = np.zeros(384, dtype=np.float32)
             for token in re.findall(r"[a-z0-9]+", text.lower()):
                 token = self._canonical_terms.get(token, token)
-                index = int.from_bytes(hashlib.sha256(token.encode()).digest()[:4], "big") % 384
+                index = (
+                    int.from_bytes(hashlib.sha256(token.encode()).digest()[:4], "big")
+                    % 384
+                )
                 vector[index] += 1.0
             vectors.append(vector.tolist())
         return vectors
@@ -394,7 +409,12 @@ class SemanticIndexCoordinator:
             if os.environ.get("EPHEMERAL_TEST_EMBEDDINGS") == "1":
                 self.embedding_model = _DeterministicTestEmbedding()
                 self._embedding_model_load_failure = None
-                log_event(LOGGER, logging.INFO, "embedding_model_ready", model="deterministic-test")
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "embedding_model_ready",
+                    model="deterministic-test",
+                )
                 return self.embedding_model
             try:
                 _load_semantic_dependencies()
@@ -422,7 +442,9 @@ class SemanticIndexCoordinator:
                 model=self.config.embedding_model_name,
                 cache_dir=self.config.embedding_cache_path or "default",
             )
-            sys.stderr.write(f"Loading embedding model: {self.config.embedding_model_name}...\n")
+            sys.stderr.write(
+                f"Loading embedding model: {self.config.embedding_model_name}...\n"
+            )
             sys.stderr.flush()
             kwargs = {"model_name": self.config.embedding_model_name}
             if self.config.embedding_cache_path:
@@ -449,7 +471,12 @@ class SemanticIndexCoordinator:
             self._embedding_model_load_failure = None
             sys.stderr.write("Embedding model ready.\n")
             sys.stderr.flush()
-            log_event(LOGGER, logging.INFO, "embedding_model_ready", model=self.config.embedding_model_name)
+            log_event(
+                LOGGER,
+                logging.INFO,
+                "embedding_model_ready",
+                model=self.config.embedding_model_name,
+            )
             return self.embedding_model
 
     def load_embedding_model(self) -> None:
@@ -483,12 +510,14 @@ class SemanticIndexCoordinator:
                     break
                 size += line_bytes
                 end += 1
-            chunks.append(Chunk(
-                chunk_id=len(chunks),
-                start_line=start + 1,
-                end_line=end,
-                text="\n".join(lines[start:end]),
-            ))
+            chunks.append(
+                Chunk(
+                    chunk_id=len(chunks),
+                    start_line=start + 1,
+                    end_line=end,
+                    text="\n".join(lines[start:end]),
+                )
+            )
             if end >= n:
                 break
             start = max(end - overlap, start + 1)
@@ -511,9 +540,7 @@ class SemanticIndexCoordinator:
             else None
         )
         indexing_duration_ms = (
-            max(0.0, (now - started_at) * 1000)
-            if started_at is not None
-            else None
+            max(0.0, (now - started_at) * 1000) if started_at is not None else None
         )
         self.metrics.record_semantic_index(
             source,
@@ -525,7 +552,9 @@ class SemanticIndexCoordinator:
         )
         self._mark_metrics_snapshot_pending_callback()
 
-    def _mark_semantic_job_disposition_locked(self, capture_id: str, outcome: str) -> None:
+    def _mark_semantic_job_disposition_locked(
+        self, capture_id: str, outcome: str
+    ) -> None:
         """Remember why an in-flight semantic job will not publish its result."""
         if (
             capture_id in self._prefetch_queue
@@ -574,7 +603,10 @@ class SemanticIndexCoordinator:
         if not capture.semantic_chunks:
             self._flush_metrics_snapshot()
             return
-        if self._semantic_input_byte_count(capture) > self.config.semantic_max_index_input_bytes:
+        if (
+            self._semantic_input_byte_count(capture)
+            > self.config.semantic_max_index_input_bytes
+        ):
             with self._lock:
                 if capture.embeddings is None:
                     capture.semantic_index_state = "budget-exceeded"
@@ -593,7 +625,11 @@ class SemanticIndexCoordinator:
             return
         try:
             with self._lock:
-                if self._shutdown or self._capture_store.get_retained_capture(capture.capture_id) is not capture:
+                if (
+                    self._shutdown
+                    or self._capture_store.get_retained_capture(capture.capture_id)
+                    is not capture
+                ):
                     return
                 if (
                     capture.embeddings is not None
@@ -615,12 +651,20 @@ class SemanticIndexCoordinator:
                     measurement=measurement,
                 )
                 capture.semantic_index_state = "pending"
-                if self._prefetch_workers_active >= self.config.semantic_prefetch_workers:
+                if (
+                    self._prefetch_workers_active
+                    >= self.config.semantic_prefetch_workers
+                ):
                     return
                 try:
                     self._prefetch_executor.submit(self._prefetch_worker)
                 except Exception:
-                    log_event(LOGGER, logging.ERROR, "semantic_prefetch_submit_failed", capture_id=capture.capture_id)
+                    log_event(
+                        LOGGER,
+                        logging.ERROR,
+                        "semantic_prefetch_submit_failed",
+                        capture_id=capture.capture_id,
+                    )
                     LOGGER.exception("semantic_prefetch_submit_exception")
                     if self._prefetch_workers_active == 0:
                         # Nothing will drain the queue, so leave the capture to the lazy path.
@@ -669,7 +713,12 @@ class SemanticIndexCoordinator:
                 )
             except Exception:
                 capture.semantic_index_state = "failed"
-                log_event(LOGGER, logging.ERROR, "semantic_prefetch_failed", capture_id=capture_id)
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "semantic_prefetch_failed",
+                    capture_id=capture_id,
+                )
                 LOGGER.exception("semantic_prefetch_exception")
             finally:
                 with self._lock:
@@ -761,11 +810,18 @@ class SemanticIndexCoordinator:
                 )
             else:
                 capture.semantic_index_state = "failed"
-                log_event(LOGGER, logging.ERROR, "semantic_index_failed", capture_id=capture.capture_id)
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "semantic_index_failed",
+                    capture_id=capture.capture_id,
+                )
                 LOGGER.exception("semantic_index_exception")
         finally:
             with self._lock:
-                disposition = self._semantic_job_dispositions.pop(capture.capture_id, None)
+                disposition = self._semantic_job_dispositions.pop(
+                    capture.capture_id, None
+                )
                 outcome = (
                     "completed"
                     if capture.embeddings is not None
@@ -811,8 +867,12 @@ class SemanticIndexCoordinator:
         with self._lock:
             if capture.embeddings is not None:
                 return "ready"
-            retained = self._capture_store.get_retained_capture(capture.capture_id) is capture
-        if wait_seconds is not None and (not retained or (job is not None and job.cancelled)):
+            retained = (
+                self._capture_store.get_retained_capture(capture.capture_id) is capture
+            )
+        if wait_seconds is not None and (
+            not retained or (job is not None and job.cancelled)
+        ):
             # The job was cancelled (eviction or shutdown) or finished without
             # publishing for an evicted capture.  Indexing inline would ignore
             # the budget and could block behind the model lock, so a bounded
@@ -845,7 +905,9 @@ class SemanticIndexCoordinator:
             capture.semantic_index_state = "not-requested"
             self._finish_prefetch_job_locked(capture_id, capture, outcome=outcome)
 
-    def _cancel_on_demand_job(self, capture_id: str, *, outcome: str = "cancelled") -> None:
+    def _cancel_on_demand_job(
+        self, capture_id: str, *, outcome: str = "cancelled"
+    ) -> None:
         """Cancel a capture's on-demand job unless it already holds a pool thread.
 
         The caller holds ``self._lock``.  A running job finishes on its own
@@ -891,7 +953,10 @@ class SemanticIndexCoordinator:
         if executor is not None:
             executor.shutdown(wait=False, cancel_futures=True)
         on_demand_executor.shutdown(wait=False, cancel_futures=True)
-        if warmup_thread is not None and warmup_thread is not threading.current_thread():
+        if (
+            warmup_thread is not None
+            and warmup_thread is not threading.current_thread()
+        ):
             warmup_thread.join(max(0.0, deadline - time.monotonic()))
         self._wait_for_executor_workers(executor, deadline)
         self._wait_for_executor_workers(on_demand_executor, deadline)
@@ -933,7 +998,9 @@ class SemanticIndexCoordinator:
             unfinished.append(f"semantic_index:{running_on_demand}")
         return unfinished
 
-    def _semantic_embedding_batches(self, model: Any, texts: List[str]) -> List[List[Tuple[int, str]]]:
+    def _semantic_embedding_batches(
+        self, model: Any, texts: List[str]
+    ) -> List[List[Tuple[int, str]]]:
         """Group similar token lengths into batches within both configured limits."""
         backend = getattr(model, "model", None)
         tokenizer = getattr(backend, "tokenizer", None)
@@ -964,7 +1031,8 @@ class SemanticIndexCoordinator:
             candidate_max_tokens = max(batch_max_tokens, token_length)
             if batch and (
                 candidate_count > self.config.embedding_batch_size
-                or candidate_count * candidate_max_tokens > self.config.embedding_max_batch_tokens
+                or candidate_count * candidate_max_tokens
+                > self.config.embedding_max_batch_tokens
             ):
                 batches.append(batch)
                 batch = []
@@ -997,20 +1065,18 @@ class SemanticIndexCoordinator:
             # A search reader may outlive LRU admission.  Its lease keeps the
             # capture's chunks and storage alive long enough to finish lazy
             # indexing even after the capture is removed from ``self._captures``.
-            if (
-                self._capture_store.get_retained_capture(capture.capture_id) is not capture
-                and not getattr(capture, "active_readers", 0)
-            ):
+            if self._capture_store.get_retained_capture(
+                capture.capture_id
+            ) is not capture and not getattr(capture, "active_readers", 0):
                 return
             chunk_texts = [chunk.text for chunk in capture.semantic_chunks]
         with self._embedding_lock:
             with self._lock:
                 if capture.embeddings is not None:
                     return
-                if (
-                    self._capture_store.get_retained_capture(capture.capture_id) is not capture
-                    and not getattr(capture, "active_readers", 0)
-                ):
+                if self._capture_store.get_retained_capture(
+                    capture.capture_id
+                ) is not capture and not getattr(capture, "active_readers", 0):
                     return
                 if getattr(capture, "semantic_index_state", None) == "budget-exceeded":
                     raise SemanticIndexBudgetExceeded(
@@ -1030,11 +1096,15 @@ class SemanticIndexCoordinator:
             for batch in batches:
                 batch_embeddings = list(model.embed([text for _, text in batch]))
                 if len(batch_embeddings) != len(batch):
-                    raise RuntimeError("Embedding model returned an unexpected batch size.")
+                    raise RuntimeError(
+                        "Embedding model returned an unexpected batch size."
+                    )
                 if embeddings is None:
                     first_embedding = np.asarray(batch_embeddings[0], dtype=np.float32)
                     if first_embedding.ndim != 1 or first_embedding.size == 0:
-                        raise RuntimeError("Embedding model returned an invalid vector shape.")
+                        raise RuntimeError(
+                            "Embedding model returned an invalid vector shape."
+                        )
                     embeddings = np.empty(
                         (len(chunk_texts), first_embedding.size),
                         dtype=np.float32,
@@ -1042,7 +1112,9 @@ class SemanticIndexCoordinator:
                 for (index, _), embedding in zip(batch, batch_embeddings):
                     vector = np.asarray(embedding, dtype=np.float32)
                     if vector.ndim != 1 or vector.size != embeddings.shape[1]:
-                        raise RuntimeError("Embedding model returned inconsistent vector dimensions.")
+                        raise RuntimeError(
+                            "Embedding model returned inconsistent vector dimensions."
+                        )
                     embeddings[index] = vector
                 del batch_embeddings
             if embeddings is None:
@@ -1052,11 +1124,8 @@ class SemanticIndexCoordinator:
             np.divide(embeddings, norms, out=embeddings)
             with self._lock:
                 if (
-                    (
-                        self._capture_store.get_retained_capture(capture.capture_id) is capture
-                        or getattr(capture, "active_readers", 0)
-                    )
-                    and capture.embeddings is None
-                ):
+                    self._capture_store.get_retained_capture(capture.capture_id)
+                    is capture
+                    or getattr(capture, "active_readers", 0)
+                ) and capture.embeddings is None:
                     self._capture_store.publish_embeddings(capture, embeddings)
-

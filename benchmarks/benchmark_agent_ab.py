@@ -34,13 +34,39 @@ LINE_REFERENCE_DIAGNOSTIC_CATEGORIES = (
     "expected_number_present_unrecognized_format",
     "expected_number_absent",
 )
-MCP_FAILURE_CATEGORIES = ("validation", "timeout", "socket", "embedding", "eviction", "other")
-MCP_REQUEST_TYPES = ("null", "boolean", "integer", "number", "string", "bytes", "array", "object", "other")
+MCP_FAILURE_CATEGORIES = (
+    "validation",
+    "timeout",
+    "socket",
+    "embedding",
+    "eviction",
+    "other",
+)
+MCP_REQUEST_TYPES = (
+    "null",
+    "boolean",
+    "integer",
+    "number",
+    "string",
+    "bytes",
+    "array",
+    "object",
+    "other",
+)
 MCP_RESULT_STATUSES = ("error", "text_error", "exception")
 MCP_FAILURE_DIAGNOSTIC_FIELDS = (
-    "error_code", "request_shape", "result_status", "capture_id_supplied", "cursor_supplied"
+    "error_code",
+    "request_shape",
+    "result_status",
+    "capture_id_supplied",
+    "cursor_supplied",
 )
-MCP_TOOL_EVENT_NAMES = ("mcp_tool_started", "mcp_tool_completed", "mcp_tool_result_failed", "mcp_tool_failed")
+MCP_TOOL_EVENT_NAMES = (
+    "mcp_tool_started",
+    "mcp_tool_completed",
+    "mcp_tool_result_failed",
+    "mcp_tool_failed",
+)
 CODEX_PROFILE_IDENTITY_FIELDS = {"name", "model_id", "provider_id", "config_sha256"}
 DEFAULT_AGENT_AB_SEED = 20260909
 DEFAULT_EXPLORATORY_REPETITIONS = 5
@@ -139,7 +165,9 @@ PROTOCOL_FIELDS = (
     "mcp_server_policy",
 )
 LEGACY_PROTOCOL_FIELDS = PROTOCOL_FIELDS[:5]
-CONTEXT_PROXY_NOTE = "prompt plus event envelope bytes; the agent CLI does not expose context size"
+CONTEXT_PROXY_NOTE = (
+    "prompt plus event envelope bytes; the agent CLI does not expose context size"
+)
 # Record and summary field -> (workload measurement name, unit).
 RECORD_MEASUREMENTS = {
     "duration_seconds": ("wall_time_seconds", "seconds"),
@@ -177,12 +205,14 @@ def stage_repetitions(repetitions: int) -> list[dict[str, int | float]]:
             values[-1]["alpha_spending"] = float(values[-1]["alpha_spending"]) + alpha
             values[-1]["cumulative_alpha"] = cumulative_alpha
             continue
-        values.append({
-            "percent": percentage,
-            "repetitions": count,
-            "alpha_spending": alpha,
-            "cumulative_alpha": cumulative_alpha,
-        })
+        values.append(
+            {
+                "percent": percentage,
+                "repetitions": count,
+                "alpha_spending": alpha,
+                "cumulative_alpha": cumulative_alpha,
+            }
+        )
         prior = count
     return values
 
@@ -215,10 +245,13 @@ def _bootstrap_model_inputs(
         payload.get("task_fixture_version") != TASK_FIXTURE_VERSION
         or payload.get("task_rubric_version") != TASK_RUBRIC_VERSION
         or schedule.get("task_fixture_version") != TASK_FIXTURE_VERSION
-        or schedule.get("task_rubric_version", TASK_RUBRIC_VERSION) != TASK_RUBRIC_VERSION
+        or schedule.get("task_rubric_version", TASK_RUBRIC_VERSION)
+        != TASK_RUBRIC_VERSION
         or payload.get("records_schema_version", 1) < 6
     ):
-        raise ValueError("power pilot records must contain current fixture-v5/rubric-v6 paired task-success outcomes")
+        raise ValueError(
+            "power pilot records must contain current fixture-v5/rubric-v6 paired task-success outcomes"
+        )
     _resolve_pilot_identity(
         payload,
         schedule,
@@ -228,7 +261,9 @@ def _bootstrap_model_inputs(
     records = validate_records(payload, schedule)
     grouped: dict[tuple[int, str], dict[str, dict[str, Any]]] = {}
     for record in records:
-        grouped.setdefault((record["repetition"], record["task_id"]), {})[record["mode"]] = record
+        grouped.setdefault((record["repetition"], record["task_id"]), {})[
+            record["mode"]
+        ] = record
     results = {}
     insufficient = False
     for task_index, task in enumerate(TASKS):
@@ -282,7 +317,10 @@ def _scenario_model_cases(
 ) -> list[dict[str, Any]]:
     """Build conservative paired models for both directions of an effect."""
     cases = []
-    for signed_effect, name in ((abs(effect), "mcp-higher"), (-abs(effect), "mcp-lower")):
+    for signed_effect, name in (
+        (abs(effect), "mcp-higher"),
+        (-abs(effect), "mcp-lower"),
+    ):
         baselines = []
         discordances = []
         baseline_sources = []
@@ -308,7 +346,9 @@ def _scenario_model_cases(
                 lower = float(baseline_interval.get("lower", baseline))
                 upper = float(baseline_interval.get("upper", baseline))
                 if not 0.0 <= lower <= upper <= 1.0:
-                    raise ValueError("baseline success interval must be ordered probabilities")
+                    raise ValueError(
+                        "baseline success interval must be ordered probabilities"
+                    )
                 feasible_lower = max(lower, -signed_effect, 0.0)
                 feasible_upper = min(upper, 1.0 - signed_effect, 1.0)
                 if feasible_lower > feasible_upper:
@@ -335,13 +375,15 @@ def _scenario_model_cases(
             baselines.append(baseline)
             discordances.append(discordance)
             baseline_sources.append(baseline_source)
-        cases.append({
-            "name": name,
-            "effect": signed_effect,
-            "baseline_success_rates": baselines,
-            "discordance_rates": discordances,
-            "baseline_source_by_task": dict(zip(task_ids, baseline_sources)),
-        })
+        cases.append(
+            {
+                "name": name,
+                "effect": signed_effect,
+                "baseline_success_rates": baselines,
+                "discordance_rates": discordances,
+                "baseline_source_by_task": dict(zip(task_ids, baseline_sources)),
+            }
+        )
     return cases
 
 
@@ -404,18 +446,29 @@ def _pilot_cost_profile(payload: dict[str, Any] | None) -> dict[str, Any]:
     usage = payload.get("usage_interpretation", {})
     means: dict[str, float | None] = {}
     for field in ("input_tokens", "output_tokens"):
-        declared = isinstance(usage, dict) and usage.get(field) == "per-invocation-total"
+        declared = (
+            isinstance(usage, dict) and usage.get(field) == "per-invocation-total"
+        )
         values = [
             float(record[field])
             for record in runs
-            if isinstance(record, dict) and _is_nonnegative_finite_number(record.get(field))
+            if isinstance(record, dict)
+            and _is_nonnegative_finite_number(record.get(field))
         ]
-        means[field] = statistics.mean(values) if declared and values and len(values) == len(runs) else None
+        means[field] = (
+            statistics.mean(values)
+            if declared and values and len(values) == len(runs)
+            else None
+        )
     return {
-        "mean_duration_seconds_per_invocation": statistics.mean(durations) if durations else None,
+        "mean_duration_seconds_per_invocation": statistics.mean(durations)
+        if durations
+        else None,
         "mean_input_tokens_per_invocation": means["input_tokens"],
         "mean_output_tokens_per_invocation": means["output_tokens"],
-        "runtime_note": "mean duration from supplied current-protocol records" if durations else "unavailable without current-protocol timing records",
+        "runtime_note": "mean duration from supplied current-protocol records"
+        if durations
+        else "unavailable without current-protocol timing records",
         "token_estimates_note": (
             "provider usage declared per-invocation-total"
             if all(value is not None for value in means.values())
@@ -459,7 +512,9 @@ def build_power_design(
             for index in range(len(task_ids))
         ]
         for power_index, target_power in enumerate(SCENARIO_POWERS):
-            scenario_seed = seed + 100 + effect_index * len(SCENARIO_POWERS) + power_index
+            scenario_seed = (
+                seed + 100 + effect_index * len(SCENARIO_POWERS) + power_index
+            )
             if effect == DEFAULT_EFFECT and target_power == DEFAULT_TARGET_POWER:
                 selected_scenario = selected
                 repetitions = selected_scenario["repetitions"]
@@ -480,42 +535,59 @@ def build_power_design(
                 discordance - effect * effect for discordance in discordance_rates
             )
             expected_ci = 1.96 * math.sqrt(variance / repetitions)
-            adjusted_z = NormalDist().inv_cdf(1.0 - FINAL_LOOK_ALPHA / (2.0 * len(task_ids)))
+            adjusted_z = NormalDist().inv_cdf(
+                1.0 - FINAL_LOOK_ALPHA / (2.0 * len(task_ids))
+            )
             adjusted_ci = adjusted_z * math.sqrt(variance / repetitions)
             invocations = repetitions * len(task_ids) * len(MODES)
-            scenarios.append({
-                "effect_pp": round(effect * 100),
-                "target_power": target_power,
-                "family_alpha": DEFAULT_ALPHA,
-                "final_look_alpha": FINAL_LOOK_ALPHA,
-                "task_count": len(task_ids),
-                "discordance_rates": dict(zip(task_ids, discordance_rates)),
-                "paired_model_cases": model_cases,
-                "repetitions_per_task_and_mode": repetitions,
-                "simulated_power_by_task": dict(zip(task_ids, simulated["power_by_task"])),
-                "power_lower_bound_by_task": dict(zip(task_ids, simulated["power_lower_bound_by_task"])),
-                "power_lower_confidence_by_task": dict(zip(task_ids, simulated["power_lower_confidence_by_task"])),
-                "validation_simulations": simulated["simulations"],
-                "validated_power_by_model_case": simulated["validation_cases"],
-                "power_validation_attempt": selected_scenario["validation_attempt"],
-                "power_validation_alpha_spending": selected_scenario["validation_alpha_spending"],
-                "expected_paired_score_ci95_half_width_pp": expected_ci * 100,
-                "holm_first_step_adjusted_ci_half_width_pp": adjusted_ci * 100,
-                "invocations_per_variant": invocations,
-                "estimated_runtime_seconds_per_variant": (
-                    cost_profile["mean_duration_seconds_per_invocation"] * invocations
-                    if cost_profile["mean_duration_seconds_per_invocation"] is not None else None
-                ),
-                "estimated_input_tokens_per_variant": (
-                    cost_profile["mean_input_tokens_per_invocation"] * invocations
-                    if cost_profile["mean_input_tokens_per_invocation"] is not None else None
-                ),
-                "estimated_output_tokens_per_variant": (
-                    cost_profile["mean_output_tokens_per_invocation"] * invocations
-                    if cost_profile["mean_output_tokens_per_invocation"] is not None else None
-                ),
-                "token_estimates_note": cost_profile["token_estimates_note"],
-            })
+            scenarios.append(
+                {
+                    "effect_pp": round(effect * 100),
+                    "target_power": target_power,
+                    "family_alpha": DEFAULT_ALPHA,
+                    "final_look_alpha": FINAL_LOOK_ALPHA,
+                    "task_count": len(task_ids),
+                    "discordance_rates": dict(zip(task_ids, discordance_rates)),
+                    "paired_model_cases": model_cases,
+                    "repetitions_per_task_and_mode": repetitions,
+                    "simulated_power_by_task": dict(
+                        zip(task_ids, simulated["power_by_task"])
+                    ),
+                    "power_lower_bound_by_task": dict(
+                        zip(task_ids, simulated["power_lower_bound_by_task"])
+                    ),
+                    "power_lower_confidence_by_task": dict(
+                        zip(task_ids, simulated["power_lower_confidence_by_task"])
+                    ),
+                    "validation_simulations": simulated["simulations"],
+                    "validated_power_by_model_case": simulated["validation_cases"],
+                    "power_validation_attempt": selected_scenario["validation_attempt"],
+                    "power_validation_alpha_spending": selected_scenario[
+                        "validation_alpha_spending"
+                    ],
+                    "expected_paired_score_ci95_half_width_pp": expected_ci * 100,
+                    "holm_first_step_adjusted_ci_half_width_pp": adjusted_ci * 100,
+                    "invocations_per_variant": invocations,
+                    "estimated_runtime_seconds_per_variant": (
+                        cost_profile["mean_duration_seconds_per_invocation"]
+                        * invocations
+                        if cost_profile["mean_duration_seconds_per_invocation"]
+                        is not None
+                        else None
+                    ),
+                    "estimated_input_tokens_per_variant": (
+                        cost_profile["mean_input_tokens_per_invocation"] * invocations
+                        if cost_profile["mean_input_tokens_per_invocation"] is not None
+                        else None
+                    ),
+                    "estimated_output_tokens_per_variant": (
+                        cost_profile["mean_output_tokens_per_invocation"] * invocations
+                        if cost_profile["mean_output_tokens_per_invocation"] is not None
+                        else None
+                    ),
+                    "token_estimates_note": cost_profile["token_estimates_note"],
+                }
+            )
     return {
         "schema_version": 5,
         "method": (
@@ -556,12 +628,22 @@ def build_power_design(
         ),
         "final_look_alpha": FINAL_LOOK_ALPHA,
         "selected_repetitions": selected["repetitions"],
-        "selected_power_by_task": dict(zip(task_ids, selected["power_simulation"]["power_by_task"])),
-        "selected_power_lower_bound_by_task": dict(zip(task_ids, selected["power_simulation"]["power_lower_bound_by_task"])),
-        "selected_power_confidence_by_task": dict(zip(task_ids, selected["power_simulation"]["power_lower_confidence_by_task"])),
+        "selected_power_by_task": dict(
+            zip(task_ids, selected["power_simulation"]["power_by_task"])
+        ),
+        "selected_power_lower_bound_by_task": dict(
+            zip(task_ids, selected["power_simulation"]["power_lower_bound_by_task"])
+        ),
+        "selected_power_confidence_by_task": dict(
+            zip(
+                task_ids, selected["power_simulation"]["power_lower_confidence_by_task"]
+            )
+        ),
         "selected_validation_attempt": selected["validation_attempt"],
         "selected_validation_alpha_spending": selected["validation_alpha_spending"],
-        "selected_discovery_candidate_repetitions": selected["discovery_candidate_repetitions"],
+        "selected_discovery_candidate_repetitions": selected[
+            "discovery_candidate_repetitions"
+        ],
         "selected_power_rule": selected["selection_rule"],
         "stage_percentages": list(STAGE_PERCENTAGES),
         "stage_alpha_spending": list(STAGE_ALPHA_SPENDING),
@@ -591,7 +673,9 @@ def build_schedule(
     """Build a deterministic counterbalanced task/mode schedule."""
     codex_profile = _validate_codex_profile_identity(codex_profile)
     if powered and repetitions is not None:
-        raise ValueError("powered schedules cannot be combined with an explicit repetition count")
+        raise ValueError(
+            "powered schedules cannot be combined with an explicit repetition count"
+        )
     is_explicit = repetitions is not None
     power_design = design
     if powered and design is None:
@@ -614,12 +698,14 @@ def build_schedule(
             mode_order = list(MODES)
             rng.shuffle(mode_order)
             for mode in mode_order:
-                schedule.append({
-                    "sequence": sequence,
-                    "repetition": repetition,
-                    "task_id": task_id,
-                    "mode": mode,
-                })
+                schedule.append(
+                    {
+                        "sequence": sequence,
+                        "repetition": repetition,
+                        "task_id": task_id,
+                        "mode": mode,
+                    }
+                )
                 sequence += 1
     return {
         "schema_version": SCHEMA_VERSION,
@@ -629,9 +715,7 @@ def build_schedule(
         "seed": seed,
         "repetitions": selected_repetitions,
         "selected_design_repetitions": (
-            power_design["selected_repetitions"]
-            if powered
-            else selected_repetitions
+            power_design["selected_repetitions"] if powered else selected_repetitions
         ),
         "repetitions_explicit": is_explicit,
         "requested_repetitions": repetitions,
@@ -640,12 +724,14 @@ def build_schedule(
         "stage_schedule": (
             stage_repetitions(selected_repetitions)
             if powered
-            else [{
-                "percent": 100,
-                "repetitions": selected_repetitions,
-                "alpha_spending": DEFAULT_ALPHA,
-                "cumulative_alpha": DEFAULT_ALPHA,
-            }]
+            else [
+                {
+                    "percent": 100,
+                    "repetitions": selected_repetitions,
+                    "alpha_spending": DEFAULT_ALPHA,
+                    "cumulative_alpha": DEFAULT_ALPHA,
+                }
+            ]
         ),
         "model_config": model_config,
         "codex_profile": codex_profile,
@@ -714,12 +800,18 @@ def _resolve_pilot_identity(
     ):
         value = protocol.get(field)
         if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"pilot protocol field {field} must be a non-empty identifier")
+            raise ValueError(
+                f"pilot protocol field {field} must be a non-empty identifier"
+            )
         if requested is not None and requested != value:
-            raise ValueError(f"pilot records {field} does not match --{field.replace('_', '-')}")
+            raise ValueError(
+                f"pilot records {field} does not match --{field.replace('_', '-')}"
+            )
         scheduled = pilot_schedule.get(field) if pilot_schedule is not None else None
         if scheduled is not None and scheduled != value:
-            raise ValueError(f"pilot schedule {field} does not match pilot records protocol")
+            raise ValueError(
+                f"pilot schedule {field} does not match pilot records protocol"
+            )
         resolved[field] = value
     return resolved["model_config"], resolved["repository_fixture"]
 
@@ -735,9 +827,16 @@ def _resolve_pilot_codex_profile(
         raise ValueError("pilot records protocol metadata is required")
     pilot_profile = protocol.get("codex_profile")
     if pilot_profile != requested:
-        raise ValueError("pilot records Codex profile does not match the requested profile")
-    if pilot_schedule is not None and pilot_schedule.get("codex_profile") != pilot_profile:
-        raise ValueError("pilot schedule Codex profile does not match pilot records protocol")
+        raise ValueError(
+            "pilot records Codex profile does not match the requested profile"
+        )
+    if (
+        pilot_schedule is not None
+        and pilot_schedule.get("codex_profile") != pilot_profile
+    ):
+        raise ValueError(
+            "pilot schedule Codex profile does not match pilot records protocol"
+        )
     return requested
 
 
@@ -753,7 +852,9 @@ def _parse_codex_profile_json(value: str | None) -> dict[str, str] | None:
     try:
         return _validate_codex_profile_identity(profile)
     except ValueError:
-        raise ValueError("--codex-profile-json has an invalid profile identity") from None
+        raise ValueError(
+            "--codex-profile-json has an invalid profile identity"
+        ) from None
 
 
 def _validate_codex_profile_identity(value: Any) -> dict[str, str] | None:
@@ -791,15 +892,19 @@ def _validate_protocol(protocol: Any, records_schema_version: int = 1) -> None:
     for field in LEGACY_PROTOCOL_FIELDS:
         value = protocol.get(field)
         if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"records protocol field {field} must be a non-empty identifier")
+            raise ValueError(
+                f"records protocol field {field} must be a non-empty identifier"
+            )
     # Embedding metadata was added after records schema versions 1-4. Preserve
     # validation of those historical records while validating new metadata
     # whenever it is present.
-    for field in PROTOCOL_FIELDS[len(LEGACY_PROTOCOL_FIELDS):]:
+    for field in PROTOCOL_FIELDS[len(LEGACY_PROTOCOL_FIELDS) :]:
         if field in protocol:
             value = protocol[field]
             if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"records protocol field {field} must be a non-empty identifier")
+                raise ValueError(
+                    f"records protocol field {field} must be a non-empty identifier"
+                )
     if "codex_profile" in protocol:
         _validate_codex_profile_identity(protocol["codex_profile"])
     timeout = protocol.get("timeout_seconds")
@@ -808,29 +913,40 @@ def _validate_protocol(protocol: Any, records_schema_version: int = 1) -> None:
     ):
         raise ValueError("records protocol timeout_seconds must be a positive integer")
     effective_sandbox = protocol.get("effective_sandbox")
-    if effective_sandbox is not None and effective_sandbox not in ("read-only", "workspace-write"):
+    if effective_sandbox is not None and effective_sandbox not in (
+        "read-only",
+        "workspace-write",
+    ):
         raise ValueError("records protocol effective_sandbox is invalid")
     fingerprint = protocol.get("mcp_launch_fingerprint")
     if fingerprint is not None and (
         not isinstance(fingerprint, str)
         or not re.fullmatch(r"sha256:[0-9a-f]{64}", fingerprint)
     ):
-        raise ValueError("records protocol mcp_launch_fingerprint must be a SHA-256 fingerprint")
+        raise ValueError(
+            "records protocol mcp_launch_fingerprint must be a SHA-256 fingerprint"
+        )
     if records_schema_version >= 13:
         if not isinstance(protocol.get("structured_final_answers"), bool):
-            raise ValueError("records protocol structured_final_answers must be boolean")
+            raise ValueError(
+                "records protocol structured_final_answers must be boolean"
+            )
         schema_fingerprint = protocol.get("answer_schema_sha256")
         if not isinstance(schema_fingerprint, str) or not re.fullmatch(
             r"sha256:[0-9a-f]{64}", schema_fingerprint
         ):
-            raise ValueError("records protocol answer_schema_sha256 must be a SHA-256 fingerprint")
+            raise ValueError(
+                "records protocol answer_schema_sha256 must be a SHA-256 fingerprint"
+            )
         max_tool_calls = protocol.get("max_tool_calls")
         if max_tool_calls is not None and (
             isinstance(max_tool_calls, bool)
             or not isinstance(max_tool_calls, int)
             or max_tool_calls < 1
         ):
-            raise ValueError("records protocol max_tool_calls must be null or a positive integer")
+            raise ValueError(
+                "records protocol max_tool_calls must be null or a positive integer"
+            )
     if records_schema_version >= 11:
         if timeout is None:
             raise ValueError("current records protocol requires timeout_seconds")
@@ -877,13 +993,20 @@ def validate_records(
     allow_staged_prefix: bool = False,
 ) -> list[dict[str, Any]]:
     """Validate balanced metadata-only agent records against a schedule."""
-    if payload.get("schema_version") not in (1, SCHEMA_VERSION) or payload.get("benchmark") != "agent-ab":
+    if (
+        payload.get("schema_version") not in (1, SCHEMA_VERSION)
+        or payload.get("benchmark") != "agent-ab"
+    ):
         raise ValueError("records schema or benchmark name is invalid")
     if payload.get("task_fixture_version") != schedule.get("task_fixture_version"):
         raise ValueError("records task_fixture_version does not match schedule")
     payload_rubric = payload.get("task_rubric_version")
     schedule_rubric = schedule.get("task_rubric_version")
-    if payload_rubric is not None and schedule_rubric is not None and payload_rubric != schedule_rubric:
+    if (
+        payload_rubric is not None
+        and schedule_rubric is not None
+        and payload_rubric != schedule_rubric
+    ):
         raise ValueError("records task_rubric_version does not match schedule")
     records_schema_version = payload.get("records_schema_version", 1)
     if records_schema_version not in range(1, RECORDS_SCHEMA_VERSION + 1):
@@ -904,7 +1027,9 @@ def validate_records(
         or payload_rubric != TASK_RUBRIC_VERSION
         or schedule_rubric != TASK_RUBRIC_VERSION
     ):
-        raise ValueError("records schema version 13 requires matching fixture-v5/rubric-v6 metadata")
+        raise ValueError(
+            "records schema version 13 requires matching fixture-v5/rubric-v6 metadata"
+        )
     if 10 <= records_schema_version <= 11 and (
         payload_rubric != 4 or schedule_rubric != 4
     ):
@@ -943,7 +1068,9 @@ def validate_records(
     criterion_diagnostic_indices_by_task: dict[str, list[int]] = {}
     for record in runs:
         if not isinstance(record, dict) or set(record) != run_keys:
-            raise ValueError("each run must contain exactly the documented metadata fields")
+            raise ValueError(
+                "each run must contain exactly the documented metadata fields"
+            )
         key = _run_key(record)
         if key not in expected:
             raise ValueError(f"run is not present in schedule: {key}")
@@ -965,19 +1092,32 @@ def validate_records(
                 or len(criterion_passes) < 2
                 or any(not isinstance(passed, bool) for passed in criterion_passes)
             ):
-                raise ValueError(f"criterion_passes must contain at least two booleans in run: {key}")
-            prior_count = criterion_counts_by_task.setdefault(record["task_id"], len(criterion_passes))
+                raise ValueError(
+                    f"criterion_passes must contain at least two booleans in run: {key}"
+                )
+            prior_count = criterion_counts_by_task.setdefault(
+                record["task_id"], len(criterion_passes)
+            )
             if len(criterion_passes) != prior_count:
-                raise ValueError(f"criterion_passes length must be consistent for task: {record['task_id']}")
+                raise ValueError(
+                    f"criterion_passes length must be consistent for task: {record['task_id']}"
+                )
             if record["task_success"] and not all(criterion_passes):
-                raise ValueError(f"task_success requires every criterion to pass in run: {key}")
+                raise ValueError(
+                    f"task_success requires every criterion to pass in run: {key}"
+                )
         if records_schema_version >= 12:
             diagnostics = record["line_reference_diagnostics"]
             if not isinstance(diagnostics, list):
-                raise ValueError(f"line_reference_diagnostics must be a list in run: {key}")
+                raise ValueError(
+                    f"line_reference_diagnostics must be a list in run: {key}"
+                )
             diagnostic_indices = []
             for diagnostic in diagnostics:
-                if not isinstance(diagnostic, dict) or set(diagnostic) != {"criterion_index", "category"}:
+                if not isinstance(diagnostic, dict) or set(diagnostic) != {
+                    "criterion_index",
+                    "category",
+                }:
                     raise ValueError(
                         f"line-reference diagnostics may contain only criterion_index and category in run: {key}"
                     )
@@ -988,15 +1128,21 @@ def validate_records(
                     or not isinstance(criterion_index, int)
                     or not 1 <= criterion_index <= len(record["criterion_passes"])
                 ):
-                    raise ValueError(f"line-reference diagnostic criterion_index is invalid in run: {key}")
+                    raise ValueError(
+                        f"line-reference diagnostic criterion_index is invalid in run: {key}"
+                    )
                 if (
                     not isinstance(category, str)
                     or category not in LINE_REFERENCE_DIAGNOSTIC_CATEGORIES
                 ):
-                    raise ValueError(f"line-reference diagnostic category is invalid in run: {key}")
+                    raise ValueError(
+                        f"line-reference diagnostic category is invalid in run: {key}"
+                    )
                 diagnostic_indices.append(criterion_index)
             if diagnostic_indices != sorted(set(diagnostic_indices)):
-                raise ValueError(f"line-reference diagnostic criterion indexes must be unique and ordered in run: {key}")
+                raise ValueError(
+                    f"line-reference diagnostic criterion indexes must be unique and ordered in run: {key}"
+                )
             prior_indices = criterion_diagnostic_indices_by_task.setdefault(
                 record["task_id"], diagnostic_indices
             )
@@ -1009,73 +1155,107 @@ def validate_records(
             if not isinstance(failures, list):
                 raise ValueError(f"mcp_tool_failures must be a list in run: {key}")
             if record["mode"] == "control" and failures:
-                raise ValueError(f"MCP tool failures must be empty for control runs: {key}")
+                raise ValueError(
+                    f"MCP tool failures must be empty for control runs: {key}"
+                )
             failure_fields = (
                 {
-                    "tool", "category", "kind", "error_code", "request_shape",
-                    "result_status", "capture_id_supplied", "cursor_supplied", "duration_ms"
+                    "tool",
+                    "category",
+                    "kind",
+                    "error_code",
+                    "request_shape",
+                    "result_status",
+                    "capture_id_supplied",
+                    "cursor_supplied",
+                    "duration_ms",
                 }
                 if records_schema_version >= 14
                 else {"tool", "category", "kind", "duration_ms"}
             )
             for failure in failures:
                 if not isinstance(failure, dict) or set(failure) != failure_fields:
-                    raise ValueError(f"MCP tool failure fields are invalid in run: {key}")
-                if (
-                    not isinstance(failure["tool"], str)
-                    or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", failure["tool"])
+                    raise ValueError(
+                        f"MCP tool failure fields are invalid in run: {key}"
+                    )
+                if not isinstance(failure["tool"], str) or not re.fullmatch(
+                    r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", failure["tool"]
                 ):
                     raise ValueError(f"MCP tool failure tool is invalid in run: {key}")
                 if failure["category"] not in MCP_FAILURE_CATEGORIES:
-                    raise ValueError(f"MCP tool failure category is invalid in run: {key}")
+                    raise ValueError(
+                        f"MCP tool failure category is invalid in run: {key}"
+                    )
                 if failure["kind"] not in ("result", "exception"):
                     raise ValueError(f"MCP tool failure kind is invalid in run: {key}")
                 if not _is_nonnegative_finite_number(failure["duration_ms"]):
-                    raise ValueError(f"MCP tool failure duration is invalid in run: {key}")
+                    raise ValueError(
+                        f"MCP tool failure duration is invalid in run: {key}"
+                    )
                 if records_schema_version >= 14:
-                    diagnostic_values = [failure[field] for field in MCP_FAILURE_DIAGNOSTIC_FIELDS]
-                    diagnostics_available = all(value is not None for value in diagnostic_values)
-                    if any(value is not None for value in diagnostic_values) and not diagnostics_available:
-                        raise ValueError(f"MCP tool failure diagnostics are incomplete in run: {key}")
+                    diagnostic_values = [
+                        failure[field] for field in MCP_FAILURE_DIAGNOSTIC_FIELDS
+                    ]
+                    diagnostics_available = all(
+                        value is not None for value in diagnostic_values
+                    )
+                    if (
+                        any(value is not None for value in diagnostic_values)
+                        and not diagnostics_available
+                    ):
+                        raise ValueError(
+                            f"MCP tool failure diagnostics are incomplete in run: {key}"
+                        )
                     if diagnostics_available:
                         request_shape = failure["request_shape"]
-                        shape_is_valid = (
-                            isinstance(request_shape, dict)
-                            and all(
-                                isinstance(argument_name, str)
-                                and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", argument_name)
-                                and argument_type in MCP_REQUEST_TYPES
-                                for argument_name, argument_type in request_shape.items()
+                        shape_is_valid = isinstance(request_shape, dict) and all(
+                            isinstance(argument_name, str)
+                            and re.fullmatch(
+                                r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", argument_name
                             )
+                            and argument_type in MCP_REQUEST_TYPES
+                            for argument_name, argument_type in request_shape.items()
                         )
                         if (
                             not isinstance(failure["error_code"], str)
-                            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", failure["error_code"])
+                            or not re.fullmatch(
+                                r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", failure["error_code"]
+                            )
                             or not shape_is_valid
                             or failure["result_status"] not in MCP_RESULT_STATUSES
                             or not isinstance(failure["capture_id_supplied"], bool)
                             or not isinstance(failure["cursor_supplied"], bool)
                         ):
-                            raise ValueError(f"MCP tool failure diagnostics are invalid in run: {key}")
+                            raise ValueError(
+                                f"MCP tool failure diagnostics are invalid in run: {key}"
+                            )
                         if failure["kind"] == "exception" and (
                             failure["result_status"] != "exception"
                             or not failure["error_code"].startswith("exception_")
                         ):
-                            raise ValueError(f"MCP tool exception diagnostics are invalid in run: {key}")
+                            raise ValueError(
+                                f"MCP tool exception diagnostics are invalid in run: {key}"
+                            )
         if records_schema_version >= 14:
             timeout_summary = record["mcp_invocation_timeout"]
-            expected_timeout = record["mode"] == "mcp" and record["failure_reason"] == "timeout"
+            expected_timeout = (
+                record["mode"] == "mcp" and record["failure_reason"] == "timeout"
+            )
             if not expected_timeout:
                 if timeout_summary is not None:
-                    raise ValueError(f"mcp_invocation_timeout must be null in run: {key}")
-            elif (
-                not isinstance(timeout_summary, dict)
-                or set(timeout_summary) != {
-                    "last_tool_event", "last_tool_name", "last_tool_call_id",
-                    "pending_tool_calls", "no_tool_event"
-                }
-            ):
-                raise ValueError(f"mcp_invocation_timeout fields are invalid in run: {key}")
+                    raise ValueError(
+                        f"mcp_invocation_timeout must be null in run: {key}"
+                    )
+            elif not isinstance(timeout_summary, dict) or set(timeout_summary) != {
+                "last_tool_event",
+                "last_tool_name",
+                "last_tool_call_id",
+                "pending_tool_calls",
+                "no_tool_event",
+            }:
+                raise ValueError(
+                    f"mcp_invocation_timeout fields are invalid in run: {key}"
+                )
             else:
                 last_tool_event = timeout_summary["last_tool_event"]
                 last_tool_name = timeout_summary["last_tool_name"]
@@ -1087,18 +1267,33 @@ def validate_records(
                     or not isinstance(pending_tool_calls, int)
                     or pending_tool_calls < 0
                 ):
-                    raise ValueError(f"mcp_invocation_timeout summary is invalid in run: {key}")
+                    raise ValueError(
+                        f"mcp_invocation_timeout summary is invalid in run: {key}"
+                    )
                 if timeout_summary["no_tool_event"]:
-                    if any(value is not None for value in (last_tool_event, last_tool_name, last_tool_call_id)):
-                        raise ValueError(f"mcp_invocation_timeout no-tool-event summary is invalid in run: {key}")
+                    if any(
+                        value is not None
+                        for value in (
+                            last_tool_event,
+                            last_tool_name,
+                            last_tool_call_id,
+                        )
+                    ):
+                        raise ValueError(
+                            f"mcp_invocation_timeout no-tool-event summary is invalid in run: {key}"
+                        )
                 elif (
                     last_tool_event not in MCP_TOOL_EVENT_NAMES
                     or not isinstance(last_tool_name, str)
-                    or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", last_tool_name)
+                    or not re.fullmatch(
+                        r"[A-Za-z_][A-Za-z0-9_.-]{0,127}", last_tool_name
+                    )
                     or not isinstance(last_tool_call_id, str)
                     or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", last_tool_call_id)
                 ):
-                    raise ValueError(f"mcp_invocation_timeout tool summary is invalid in run: {key}")
+                    raise ValueError(
+                        f"mcp_invocation_timeout tool summary is invalid in run: {key}"
+                    )
         if records_schema_version >= 8:
             exposure_fields = (
                 "criterion_search_response_hits",
@@ -1106,9 +1301,16 @@ def validate_records(
             )
             if record["mode"] == "control":
                 if any(record[field] is not None for field in exposure_fields):
-                    raise ValueError(f"MCP response exposure must be null for control runs: {key}")
-                if record["search_capture_responses"] != 0 or record["get_capture_slice_responses"] != 0:
-                    raise ValueError(f"MCP response counts must be zero for control runs: {key}")
+                    raise ValueError(
+                        f"MCP response exposure must be null for control runs: {key}"
+                    )
+                if (
+                    record["search_capture_responses"] != 0
+                    or record["get_capture_slice_responses"] != 0
+                ):
+                    raise ValueError(
+                        f"MCP response counts must be zero for control runs: {key}"
+                    )
             else:
                 for field in exposure_fields:
                     values = record[field]
@@ -1117,12 +1319,21 @@ def validate_records(
                         or len(values) != len(record["criterion_passes"])
                         or any(not isinstance(value, bool) for value in values)
                     ):
-                        raise ValueError(f"{field} must align with criterion_passes in run: {key}")
+                        raise ValueError(
+                            f"{field} must align with criterion_passes in run: {key}"
+                        )
             for field in ("search_capture_responses", "get_capture_slice_responses"):
                 value = record[field]
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                    raise ValueError(f"{field} must be a non-negative integer in run: {key}")
-        numeric_fields = ("duration_seconds", "tool_calls", "repeated_commands", "peak_rss_bytes")
+                    raise ValueError(
+                        f"{field} must be a non-negative integer in run: {key}"
+                    )
+        numeric_fields = (
+            "duration_seconds",
+            "tool_calls",
+            "repeated_commands",
+            "peak_rss_bytes",
+        )
         if records_schema_version == 1:
             numeric_fields += ("context_bytes",)
         elif records_schema_version < 4:
@@ -1139,45 +1350,71 @@ def validate_records(
             if not _is_nonnegative_finite_number(value):
                 raise ValueError(f"{field} must be a non-negative number in run: {key}")
         if records_schema_version >= 2:
-            if record["exit_code"] is not None and (isinstance(record["exit_code"], bool) or not isinstance(record["exit_code"], int)):
+            if record["exit_code"] is not None and (
+                isinstance(record["exit_code"], bool)
+                or not isinstance(record["exit_code"], int)
+            ):
                 raise ValueError(f"exit_code must be an integer or null in run: {key}")
-            if record["failure_reason"] is not None and not isinstance(record["failure_reason"], str):
-                raise ValueError(f"failure_reason must be a string or null in run: {key}")
+            if record["failure_reason"] is not None and not isinstance(
+                record["failure_reason"], str
+            ):
+                raise ValueError(
+                    f"failure_reason must be a string or null in run: {key}"
+                )
             for field in ("input_tokens", "output_tokens"):
                 value = record[field]
                 if value is not None and not _is_nonnegative_finite_number(value):
-                    raise ValueError(f"{field} must be a non-negative number or null in run: {key}")
+                    raise ValueError(
+                        f"{field} must be a non-negative number or null in run: {key}"
+                    )
         if records_schema_version >= 3:
             for field in ("input_token_samples", "output_token_samples"):
                 samples = record[field]
                 if not isinstance(samples, list):
                     raise ValueError(f"{field} must be a list in run: {key}")
                 if any(not _is_nonnegative_finite_number(value) for value in samples):
-                    raise ValueError(f"{field} must contain non-negative numbers in run: {key}")
+                    raise ValueError(
+                        f"{field} must contain non-negative numbers in run: {key}"
+                    )
         if records_schema_version >= 4:
-            if record["prompt_bytes_proxy"] + record["output_bytes_proxy"] != record["context_bytes_proxy"]:
-                raise ValueError(f"context byte proxy components must sum to the total in run: {key}")
+            if (
+                record["prompt_bytes_proxy"] + record["output_bytes_proxy"]
+                != record["context_bytes_proxy"]
+            ):
+                raise ValueError(
+                    f"context byte proxy components must sum to the total in run: {key}"
+                )
         if records_schema_version >= 5:
             for field in DATA_PATH_BYTE_FIELDS:
                 value = record[field]
                 if not _is_nonnegative_finite_number(value):
-                    raise ValueError(f"{field} must be a non-negative number in run: {key}")
+                    raise ValueError(
+                        f"{field} must be a non-negative number in run: {key}"
+                    )
         actual[key] = record
     missing = sorted(set(expected) - set(actual))
     if missing:
         if not allow_staged_prefix or not actual:
             raise ValueError(f"records are missing scheduled runs: {missing[0]}")
-        completed_repetitions = sorted({record["repetition"] for record in actual.values()})
+        completed_repetitions = sorted(
+            {record["repetition"] for record in actual.values()}
+        )
         last_repetition = completed_repetitions[-1]
         if completed_repetitions != list(range(1, last_repetition + 1)):
-            raise ValueError("staged records must contain a contiguous repetition prefix")
+            raise ValueError(
+                "staged records must contain a contiguous repetition prefix"
+            )
         if last_repetition not in _stage_repetition_counts(schedule):
             raise ValueError("staged records must end at a planned stage look")
         expected_prefix = {
-            key for key, item in expected.items() if item["repetition"] <= last_repetition
+            key
+            for key, item in expected.items()
+            if item["repetition"] <= last_repetition
         }
         if set(actual) != expected_prefix:
-            raise ValueError("staged records must contain every matched run through the latest repetition")
+            raise ValueError(
+                "staged records must contain every matched run through the latest repetition"
+            )
     return list(actual.values())
 
 
@@ -1188,7 +1425,9 @@ def _metric_value(record: dict[str, Any], metric: str) -> float:
     return float(record.get(metric, 0))
 
 
-def _invocation_completed(record: dict[str, Any], records_schema_version: int) -> bool | None:
+def _invocation_completed(
+    record: dict[str, Any], records_schema_version: int
+) -> bool | None:
     """Return invocation completion when the records schema can distinguish it."""
     if records_schema_version >= 6:
         return record["completed"]
@@ -1207,7 +1446,9 @@ def _optional_stats(records: list[dict[str, Any]], field: str) -> dict[str, Any]
     return result
 
 
-def _optional_positive_stats(records: list[dict[str, Any]], field: str) -> dict[str, Any]:
+def _optional_positive_stats(
+    records: list[dict[str, Any]], field: str
+) -> dict[str, Any]:
     """Summarize measurements where zero is the documented unavailable sentinel."""
     values = [record[field] for record in records if record.get(field, 0) > 0]
     if not values:
@@ -1225,7 +1466,7 @@ def _stats(values: list[float]) -> dict[str, float | int]:
         "count": count,
         "mean": mean,
         "stdev": deviation,
-        "ci95_half_width": 1.96 * deviation / (count ** 0.5) if count > 1 else 0.0,
+        "ci95_half_width": 1.96 * deviation / (count**0.5) if count > 1 else 0.0,
     }
 
 
@@ -1255,8 +1496,14 @@ def _usage_accounting(records: list[dict[str, Any]], field: str) -> dict[str, An
         "monotonic_runs": monotonic_count,
         "non_monotonic_runs": non_monotonic_count,
         "first_to_last_delta": (
-            _stats([float(sequence[-1] - sequence[0]) for sequence in multi_sample_sequences])
-            if multi_sample_sequences else empty_stats
+            _stats(
+                [
+                    float(sequence[-1] - sequence[0])
+                    for sequence in multi_sample_sequences
+                ]
+            )
+            if multi_sample_sequences
+            else empty_stats
         ),
         "observation": observation,
         "interpretation": (
@@ -1273,11 +1520,12 @@ def validate_schedule_extension(
 ) -> None:
     """Require an extension to preserve the seed, rubric, and full old prefix."""
     previous_staged = schedule_uses_staged_looks(previous_schedule)
-    if (
-        not previous_staged
-        and extended_schedule.get("repetitions", 0) > previous_schedule.get("repetitions", 0)
-    ):
-        raise ValueError("exploratory schedules cannot be extended; use a powered staged schedule")
+    if not previous_staged and extended_schedule.get(
+        "repetitions", 0
+    ) > previous_schedule.get("repetitions", 0):
+        raise ValueError(
+            "exploratory schedules cannot be extended; use a powered staged schedule"
+        )
     stable_fields = (
         "benchmark",
         "seed",
@@ -1295,15 +1543,24 @@ def validate_schedule_extension(
     for field in stable_fields:
         if previous_schedule.get(field) != extended_schedule.get(field):
             raise ValueError(f"schedule extension changed {field}")
-    if previous_schedule.get("stage_schedule") != extended_schedule.get("stage_schedule"):
+    if previous_schedule.get("stage_schedule") != extended_schedule.get(
+        "stage_schedule"
+    ):
         raise ValueError("schedule extension changed stage_schedule")
     previous_items = previous_schedule.get("schedule")
     extended_items = extended_schedule.get("schedule")
     if not isinstance(previous_items, list) or not isinstance(extended_items, list):
         raise ValueError("schedule extension requires schedule item lists")
-    if len(extended_items) < len(previous_items) or extended_items[:len(previous_items)] != previous_items:
-        raise ValueError("schedule extension must preserve the previous schedule as an exact prefix")
-    if extended_schedule.get("repetitions", 0) < previous_schedule.get("repetitions", 0):
+    if (
+        len(extended_items) < len(previous_items)
+        or extended_items[: len(previous_items)] != previous_items
+    ):
+        raise ValueError(
+            "schedule extension must preserve the previous schedule as an exact prefix"
+        )
+    if extended_schedule.get("repetitions", 0) < previous_schedule.get(
+        "repetitions", 0
+    ):
         raise ValueError("schedule extension cannot reduce planned repetitions")
 
 
@@ -1342,7 +1599,9 @@ def _statistical_adequacy(
 
     grouped: dict[tuple[int, str], dict[str, dict[str, Any]]] = {}
     for record in runs:
-        grouped.setdefault((record["repetition"], record["task_id"]), {})[record["mode"]] = record
+        grouped.setdefault((record["repetition"], record["task_id"]), {})[
+            record["mode"]
+        ] = record
     pairs_by_task: dict[str, list[dict[str, Any]]] = {task["id"]: [] for task in TASKS}
     for (_, task_id), pair in grouped.items():
         if task_id in pairs_by_task and set(pair) == set(MODES):
@@ -1350,7 +1609,11 @@ def _statistical_adequacy(
     counts = {task_id: len(pairs) for task_id, pairs in pairs_by_task.items()}
     completed = min(counts.values(), default=0)
     planned = int(schedule.get("repetitions", 0))
-    target = int(schedule.get("selected_design_repetitions", design.get("selected_repetitions", planned)))
+    target = int(
+        schedule.get(
+            "selected_design_repetitions", design.get("selected_repetitions", planned)
+        )
+    )
     powered = schedule_is_powered(schedule)
     exploratory_override = not powered
     looks = schedule.get("stage_schedule", [])
@@ -1360,15 +1623,21 @@ def _statistical_adequacy(
     )
     if look is None and looks:
         look = looks[0]
-    alpha_increment = float(look.get("alpha_spending", DEFAULT_ALPHA)) if look else DEFAULT_ALPHA
-    cumulative_alpha = float(look.get("cumulative_alpha", alpha_increment)) if look else DEFAULT_ALPHA
+    alpha_increment = (
+        float(look.get("alpha_spending", DEFAULT_ALPHA)) if look else DEFAULT_ALPHA
+    )
+    cumulative_alpha = (
+        float(look.get("cumulative_alpha", alpha_increment)) if look else DEFAULT_ALPHA
+    )
     alpha = alpha_increment
     simultaneous_confidence = 1.0 - alpha / max(1, len(pairs_by_task))
     p_values: list[float | None] = []
     interim: dict[str, dict[str, Any]] = {}
     for task in TASKS:
         task_id = task["id"]
-        pairs = sorted(pairs_by_task[task_id], key=lambda pair: pair["mcp"]["repetition"])
+        pairs = sorted(
+            pairs_by_task[task_id], key=lambda pair: pair["mcp"]["repetition"]
+        )
         if not pairs:
             p_values.append(None)
             interim[task_id] = {
@@ -1418,9 +1687,8 @@ def _statistical_adequacy(
         task_id = task["id"]
         result = interim[task_id]
         interval = result.get("paired_score_interval")
-        interval_excludes_zero = (
-            isinstance(interval, dict)
-            and (interval["lower"] > 0.0 or interval["upper"] < 0.0)
+        interval_excludes_zero = isinstance(interval, dict) and (
+            interval["lower"] > 0.0 or interval["upper"] < 0.0
         )
         direction_established = (
             adjusted_p is not None
@@ -1457,7 +1725,10 @@ def _statistical_adequacy(
     if exploratory_override:
         status = "exploratory"
         should_continue = False
-    elif all(item["status"] in {"direction_established", "within_practical_range"} for item in task_results.values()):
+    elif all(
+        item["status"] in {"direction_established", "within_practical_range"}
+        for item in task_results.values()
+    ):
         status = "evidence_ready"
         should_continue = False
     elif at_cap:
@@ -1485,13 +1756,12 @@ def _statistical_adequacy(
 
 
 def _failure_group_sort_key(group: tuple[Any, ...]) -> tuple[tuple[bool, Any], ...]:
-    return tuple(
-        (value is None, value if value is not None else "")
-        for value in group
-    )
+    return tuple((value is None, value if value is not None else "") for value in group)
 
 
-def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict[str, Any]:
+def summarize_records(
+    payload: dict[str, Any], schedule: dict[str, Any]
+) -> dict[str, Any]:
     """Return aggregate and paired outcome summaries without raw agent data."""
     runs = validate_records(
         payload,
@@ -1507,7 +1777,8 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
         ]
         by_mode[mode] = {
             "runs": len(selected),
-            "completion_rate": sum(record["completed"] for record in selected) / len(selected),
+            "completion_rate": sum(record["completed"] for record in selected)
+            / len(selected),
             "invocation_completion_rate": (
                 sum(invocation_statuses) / len(invocation_statuses)
                 if all(status is not None for status in invocation_statuses)
@@ -1523,11 +1794,21 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                 if all("task_success" in record for record in selected)
                 else None
             ),
-            "duration_seconds": _stats([_metric_value(record, "duration_seconds") for record in selected]),
-            "tool_calls": _stats([_metric_value(record, "tool_calls") for record in selected]),
-            "mcp_tool_calls": _stats([_metric_value(record, "mcp_tool_calls") for record in selected]),
-            "repeated_commands": _stats([_metric_value(record, "repeated_commands") for record in selected]),
-            "context_bytes_proxy": _stats([_metric_value(record, "context_bytes_proxy") for record in selected]),
+            "duration_seconds": _stats(
+                [_metric_value(record, "duration_seconds") for record in selected]
+            ),
+            "tool_calls": _stats(
+                [_metric_value(record, "tool_calls") for record in selected]
+            ),
+            "mcp_tool_calls": _stats(
+                [_metric_value(record, "mcp_tool_calls") for record in selected]
+            ),
+            "repeated_commands": _stats(
+                [_metric_value(record, "repeated_commands") for record in selected]
+            ),
+            "context_bytes_proxy": _stats(
+                [_metric_value(record, "context_bytes_proxy") for record in selected]
+            ),
             "prompt_bytes_proxy": _optional_stats(selected, "prompt_bytes_proxy"),
             "output_bytes_proxy": _optional_stats(selected, "output_bytes_proxy"),
             "peak_rss_bytes": _optional_positive_stats(selected, "peak_rss_bytes"),
@@ -1542,20 +1823,27 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                 "output_tokens": _usage_accounting(selected, "output_token_samples"),
             },
             "failure_reasons": {
-                reason: sum(record.get("failure_reason") == reason for record in selected)
-                for reason in sorted({record.get("failure_reason") for record in selected if record.get("failure_reason")})
+                reason: sum(
+                    record.get("failure_reason") == reason for record in selected
+                )
+                for reason in sorted(
+                    {
+                        record.get("failure_reason")
+                        for record in selected
+                        if record.get("failure_reason")
+                    }
+                )
             },
         }
 
     paired = {}
     grouped: dict[tuple[int, str], dict[str, dict[str, Any]]] = {}
     for record in runs:
-        grouped.setdefault((record["repetition"], record["task_id"]), {})[record["mode"]] = record
+        grouped.setdefault((record["repetition"], record["task_id"]), {})[
+            record["mode"]
+        ] = record
 
-    task_success_by_mode = {
-        mode: {"available": False, "tasks": {}}
-        for mode in MODES
-    }
+    task_success_by_mode = {mode: {"available": False, "tasks": {}} for mode in MODES}
     paired_task_success_deltas: dict[str, Any] = {"available": False, "tasks": {}}
     if records_schema_version >= 6:
         task_success_by_mode = {}
@@ -1563,7 +1851,9 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             mode_records = [record for record in runs if record["mode"] == mode]
             task_summaries = {}
             for task_id in sorted({record["task_id"] for record in mode_records}):
-                task_records = [record for record in mode_records if record["task_id"] == task_id]
+                task_records = [
+                    record for record in mode_records if record["task_id"] == task_id
+                ]
                 successes = sum(record["task_success"] for record in task_records)
                 task_summaries[task_id] = {
                     "successes": successes,
@@ -1575,7 +1865,8 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
         paired_task_success = {}
         for task_id in sorted({task_id for _, task_id in grouped}):
             task_pairs = [
-                pair for (repetition, paired_task_id), pair in grouped.items()
+                pair
+                for (repetition, paired_task_id), pair in grouped.items()
                 if paired_task_id == task_id
             ]
             deltas = [
@@ -1588,8 +1879,7 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
         paired_task_success_deltas = {"available": True, "tasks": paired_task_success}
 
     criterion_summaries_by_mode = {
-        mode: {"available": False, "tasks": {}}
-        for mode in MODES
+        mode: {"available": False, "tasks": {}} for mode in MODES
     }
     paired_criterion_deltas: dict[str, Any] = {"available": False, "tasks": {}}
     if records_schema_version >= 7:
@@ -1598,22 +1888,36 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             mode_records = [record for record in runs if record["mode"] == mode]
             task_summaries = {}
             for task_id in sorted({record["task_id"] for record in mode_records}):
-                task_records = [record for record in mode_records if record["task_id"] == task_id]
+                task_records = [
+                    record for record in mode_records if record["task_id"] == task_id
+                ]
                 criterion_count = len(task_records[0]["criterion_passes"])
                 task_summaries[task_id] = [
                     {
                         "criterion_index": index + 1,
-                        "passed": sum(record["criterion_passes"][index] for record in task_records),
+                        "passed": sum(
+                            record["criterion_passes"][index] for record in task_records
+                        ),
                         "count": len(task_records),
-                        "pass_rate": sum(record["criterion_passes"][index] for record in task_records) / len(task_records),
+                        "pass_rate": sum(
+                            record["criterion_passes"][index] for record in task_records
+                        )
+                        / len(task_records),
                     }
                     for index in range(criterion_count)
                 ]
-            criterion_summaries_by_mode[mode] = {"available": True, "tasks": task_summaries}
+            criterion_summaries_by_mode[mode] = {
+                "available": True,
+                "tasks": task_summaries,
+            }
 
         paired_tasks = {}
         for task_id in sorted({task_id for _, task_id in grouped}):
-            task_pairs = [pair for (repetition, paired_task_id), pair in grouped.items() if paired_task_id == task_id]
+            task_pairs = [
+                pair
+                for (repetition, paired_task_id), pair in grouped.items()
+                if paired_task_id == task_id
+            ]
             criterion_count = len(task_pairs[0]["control"]["criterion_passes"])
             paired_tasks[task_id] = []
             for index in range(criterion_count):
@@ -1623,21 +1927,30 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                     for pair in task_pairs
                 ]
                 stats = _stats(deltas)
-                stats.update({
-                    "available": bool(deltas),
-                    "criterion_index": index + 1,
-                })
+                stats.update(
+                    {
+                        "available": bool(deltas),
+                        "criterion_index": index + 1,
+                    }
+                )
                 paired_tasks[task_id].append(stats)
         paired_criterion_deltas = {"available": True, "tasks": paired_tasks}
 
     criterion_exposure_summaries_by_mode = {
-        mode: {"available": False, "sources": {}}
-        for mode in MODES
+        mode: {"available": False, "sources": {}} for mode in MODES
     }
     if records_schema_version >= 8:
         source_fields = (
-            ("search_capture", "criterion_search_response_hits", "search_capture_responses"),
-            ("get_capture_slice", "criterion_slice_response_hits", "get_capture_slice_responses"),
+            (
+                "search_capture",
+                "criterion_search_response_hits",
+                "search_capture_responses",
+            ),
+            (
+                "get_capture_slice",
+                "criterion_slice_response_hits",
+                "get_capture_slice_responses",
+            ),
         )
         criterion_exposure_summaries_by_mode["mcp"] = {"available": True, "sources": {}}
         for source, hit_field, response_count_field in source_fields:
@@ -1648,10 +1961,13 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             }
             for task_id in sorted(mcp_task_ids):
                 task_records = [
-                    record for record in runs
+                    record
+                    for record in runs
                     if record["mode"] == "mcp" and record["task_id"] == task_id
                 ]
-                response_counts = [record[response_count_field] for record in task_records]
+                response_counts = [
+                    record[response_count_field] for record in task_records
+                ]
                 criterion_count = len(task_records[0][hit_field])
                 response_counts_by_task[task_id] = {
                     "total": sum(response_counts),
@@ -1660,7 +1976,9 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                 }
                 criteria = []
                 for index in range(criterion_count):
-                    exposure_count = sum(record[hit_field][index] for record in task_records)
+                    exposure_count = sum(
+                        record[hit_field][index] for record in task_records
+                    )
                     outcomes_by_state = {
                         state: {"passed": 0, "failed": 0, "count": 0, "pass_rate": None}
                         for state in EXPOSURE_STATES
@@ -1679,13 +1997,15 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                     for outcome in outcomes_by_state.values():
                         if outcome["count"]:
                             outcome["pass_rate"] = outcome["passed"] / outcome["count"]
-                    criteria.append({
-                        "criterion_index": index + 1,
-                        "exposed": exposure_count,
-                        "count": len(task_records),
-                        "exposure_rate": exposure_count / len(task_records),
-                        "answer_outcomes_by_response_state": outcomes_by_state,
-                    })
+                    criteria.append(
+                        {
+                            "criterion_index": index + 1,
+                            "exposed": exposure_count,
+                            "count": len(task_records),
+                            "exposure_rate": exposure_count / len(task_records),
+                            "answer_outcomes_by_response_state": outcomes_by_state,
+                        }
+                    )
                 source_tasks[task_id] = criteria
             criterion_exposure_summaries_by_mode["mcp"]["sources"][source] = {
                 "response_counts_by_task": response_counts_by_task,
@@ -1693,8 +2013,7 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             }
 
     line_reference_diagnostics_by_mode = {
-        mode: {"available": False, "tasks": {}}
-        for mode in MODES
+        mode: {"available": False, "tasks": {}} for mode in MODES
     }
     if records_schema_version >= 12:
         line_reference_diagnostics_by_mode = {}
@@ -1720,17 +2039,20 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                         )
                         for category in LINE_REFERENCE_DIAGNOSTIC_CATEGORIES
                     }
-                    criteria.append({
-                        "criterion_index": criterion_index,
-                        "count": len(task_records),
-                        "categories": {
-                            category: {
-                                "count": category_counts[category],
-                                "rate": category_counts[category] / len(task_records),
-                            }
-                            for category in LINE_REFERENCE_DIAGNOSTIC_CATEGORIES
-                        },
-                    })
+                    criteria.append(
+                        {
+                            "criterion_index": criterion_index,
+                            "count": len(task_records),
+                            "categories": {
+                                category: {
+                                    "count": category_counts[category],
+                                    "rate": category_counts[category]
+                                    / len(task_records),
+                                }
+                                for category in LINE_REFERENCE_DIAGNOSTIC_CATEGORIES
+                            },
+                        }
+                    )
                 task_summaries[task_id] = criteria
             line_reference_diagnostics_by_mode[mode] = {
                 "available": True,
@@ -1738,8 +2060,7 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             }
 
     mcp_tool_failures_by_mode = {
-        mode: {"available": False, "tasks": {}}
-        for mode in MODES
+        mode: {"available": False, "tasks": {}} for mode in MODES
     }
     if records_schema_version >= 13:
         mcp_tool_failures_by_mode = {}
@@ -1747,23 +2068,36 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             mode_records = [record for record in runs if record["mode"] == mode]
             task_summaries = {}
             for task_id in sorted({record["task_id"] for record in mode_records}):
-                task_records = [record for record in mode_records if record["task_id"] == task_id]
+                task_records = [
+                    record for record in mode_records if record["task_id"] == task_id
+                ]
                 grouped_failures: dict[tuple[Any, ...], list[float]] = {}
                 for record in task_records:
                     for failure in record["mcp_tool_failures"]:
                         if records_schema_version >= 14:
                             request_shape = failure["request_shape"]
                             group = (
-                                failure["tool"], failure["category"], failure["kind"],
+                                failure["tool"],
+                                failure["category"],
+                                failure["kind"],
                                 failure["error_code"],
-                                tuple(sorted(request_shape.items())) if request_shape is not None else None,
+                                tuple(sorted(request_shape.items()))
+                                if request_shape is not None
+                                else None,
                             )
                         else:
-                            group = (failure["tool"], failure["category"], failure["kind"])
-                        grouped_failures.setdefault(group, []).append(float(failure["duration_ms"]))
+                            group = (
+                                failure["tool"],
+                                failure["category"],
+                                failure["kind"],
+                            )
+                        grouped_failures.setdefault(group, []).append(
+                            float(failure["duration_ms"])
+                        )
                 failure_rows = []
                 for group, durations in sorted(
-                    grouped_failures.items(), key=lambda item: _failure_group_sort_key(item[0])
+                    grouped_failures.items(),
+                    key=lambda item: _failure_group_sort_key(item[0]),
                 ):
                     if records_schema_version >= 14:
                         tool, category, kind, error_code, request_shape = group
@@ -1771,25 +2105,37 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                         tool, category, kind = group
                         error_code = None
                         request_shape = None
-                    failure_rows.append({
-                        "tool": tool,
-                        "category": category,
-                        "kind": kind,
-                        "error_code": error_code,
-                        "request_shape": dict(request_shape) if request_shape is not None else None,
-                        "count": len(durations),
-                        "duration_ms": _stats(durations),
-                    })
+                    failure_rows.append(
+                        {
+                            "tool": tool,
+                            "category": category,
+                            "kind": kind,
+                            "error_code": error_code,
+                            "request_shape": dict(request_shape)
+                            if request_shape is not None
+                            else None,
+                            "count": len(durations),
+                            "duration_ms": _stats(durations),
+                        }
+                    )
                 task_summaries[task_id] = {
                     "runs": len(task_records),
-                    "runs_with_failures": sum(bool(record["mcp_tool_failures"]) for record in task_records),
-                    "failure_count": sum(len(record["mcp_tool_failures"]) for record in task_records),
+                    "runs_with_failures": sum(
+                        bool(record["mcp_tool_failures"]) for record in task_records
+                    ),
+                    "failure_count": sum(
+                        len(record["mcp_tool_failures"]) for record in task_records
+                    ),
                     "failures": failure_rows,
                 }
             mcp_tool_failures_by_mode[mode] = {
                 "available": True,
-                "diagnostic_fields_available": records_schema_version >= 14 and all(
-                    all(failure[field] is not None for field in MCP_FAILURE_DIAGNOSTIC_FIELDS)
+                "diagnostic_fields_available": records_schema_version >= 14
+                and all(
+                    all(
+                        failure[field] is not None
+                        for field in MCP_FAILURE_DIAGNOSTIC_FIELDS
+                    )
                     for record in task_records
                     for failure in record["mcp_tool_failures"]
                 ),
@@ -1797,8 +2143,7 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             }
 
     mcp_invocation_timeout_by_mode = {
-        mode: {"available": False, "tasks": {}}
-        for mode in MODES
+        mode: {"available": False, "tasks": {}} for mode in MODES
     }
     if records_schema_version >= 14:
         mcp_invocation_timeout_by_mode = {}
@@ -1806,7 +2151,9 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
             mode_records = [record for record in runs if record["mode"] == mode]
             task_summaries = {}
             for task_id in sorted({record["task_id"] for record in mode_records}):
-                task_records = [record for record in mode_records if record["task_id"] == task_id]
+                task_records = [
+                    record for record in mode_records if record["task_id"] == task_id
+                ]
                 timeout_records = [
                     record["mcp_invocation_timeout"]
                     for record in task_records
@@ -1818,9 +2165,15 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
                     "no_tool_event_count": sum(
                         summary["no_tool_event"] for summary in timeout_records
                     ),
-                    "last_tool_event": last_timeout["last_tool_event"] if last_timeout else None,
-                    "last_tool_name": last_timeout["last_tool_name"] if last_timeout else None,
-                    "last_tool_call_id": last_timeout["last_tool_call_id"] if last_timeout else None,
+                    "last_tool_event": last_timeout["last_tool_event"]
+                    if last_timeout
+                    else None,
+                    "last_tool_name": last_timeout["last_tool_name"]
+                    if last_timeout
+                    else None,
+                    "last_tool_call_id": last_timeout["last_tool_call_id"]
+                    if last_timeout
+                    else None,
                     "pending_tool_calls": _stats(
                         [summary["pending_tool_calls"] for summary in timeout_records]
                     ),
@@ -1834,8 +2187,7 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
         deltas = []
         for pair in grouped.values():
             if metric in {"task_success", "signal_retrieved"} and not all(
-                metric in pair[mode] and "task_success" in pair[mode]
-                for mode in MODES
+                metric in pair[mode] and "task_success" in pair[mode] for mode in MODES
             ):
                 continue
             if metric == "peak_rss_bytes" and (
@@ -1860,25 +2212,40 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
         if all(metric in record for record in runs):
             deltas = []
             for pair in grouped.values():
-                deltas.append(_metric_value(pair["mcp"], metric) - _metric_value(pair["control"], metric))
+                deltas.append(
+                    _metric_value(pair["mcp"], metric)
+                    - _metric_value(pair["control"], metric)
+                )
             paired[metric] = _stats(deltas)
     for field in DATA_PATH_BYTE_FIELDS:
         if all(field in record for record in runs):
-            paired[field] = _stats([
-                _metric_value(pair["mcp"], field) - _metric_value(pair["control"], field)
-                for pair in grouped.values()
-            ])
+            paired[field] = _stats(
+                [
+                    _metric_value(pair["mcp"], field)
+                    - _metric_value(pair["control"], field)
+                    for pair in grouped.values()
+                ]
+            )
 
     recommendations = [
         "Treat objectively scored task success and affirmative signal retrieval as primary outcomes; interpret invocation completion and cost metrics as secondary.",
         "Repeat with representative privacy-reviewed agent tasks before changing defaults.",
     ]
     if not paired["task_success"].get("available"):
-        recommendations.insert(1, "Legacy records lack objective task-success criteria and cannot support task-success or signal-retrieval comparisons.")
+        recommendations.insert(
+            1,
+            "Legacy records lack objective task-success criteria and cannot support task-success or signal-retrieval comparisons.",
+        )
     elif paired["task_success"]["mean"] > 0 or paired["signal_retrieved"]["mean"] > 0:
-        recommendations.insert(1, "MCP improved at least one paired task outcome; inspect task-level variance before generalizing.")
+        recommendations.insert(
+            1,
+            "MCP improved at least one paired task outcome; inspect task-level variance before generalizing.",
+        )
     elif paired["task_success"]["mean"] < 0 or paired["signal_retrieved"]["mean"] < 0:
-        recommendations.insert(1, "MCP reduced at least one paired task outcome; inspect failures and routing choices before enabling broader use.")
+        recommendations.insert(
+            1,
+            "MCP reduced at least one paired task outcome; inspect failures and routing choices before enabling broader use.",
+        )
 
     adequacy = _statistical_adequacy(
         runs,
@@ -1895,7 +2262,9 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
         "seed": schedule["seed"],
         "repetitions": schedule["repetitions"],
         "planned_repetitions": schedule["repetitions"],
-        "completed_repetitions_by_task": adequacy.get("completed_matched_repetitions_by_task", {}),
+        "completed_repetitions_by_task": adequacy.get(
+            "completed_matched_repetitions_by_task", {}
+        ),
         "extension_stage": adequacy.get("extension_stage"),
         "statistical_design": schedule.get("statistical_design"),
         "statistical_adequacy": adequacy,
@@ -1915,11 +2284,19 @@ def summarize_records(payload: dict[str, Any], schedule: dict[str, Any]) -> dict
     }
 
 
-def _stats_measurement(stats: dict[str, Any], unit: str, note: str | None = None) -> dict[str, Any]:
+def _stats_measurement(
+    stats: dict[str, Any], unit: str, note: str | None = None
+) -> dict[str, Any]:
     """Map an aggregate ``_stats`` block onto a workload measurement."""
     if stats.get("available") is False or not stats.get("count"):
         return wr.unavailable(unit, note)
-    return wr.measurement(unit, mean=stats["mean"], stdev=stats["stdev"], samples=stats["count"], note=note)
+    return wr.measurement(
+        unit,
+        mean=stats["mean"],
+        stdev=stats["stdev"],
+        samples=stats["count"],
+        note=note,
+    )
 
 
 def _rate_status(rate: float) -> str:
@@ -1936,41 +2313,68 @@ def summary_workload_result(summary: dict[str, Any]) -> dict[str, Any]:
             "invocation_completion_rate": (
                 wr.measurement("ratio", value=invocation_completion_rate, samples=count)
                 if invocation_completion_rate is not None
-                else wr.unavailable("ratio", "legacy records lack exit codes to determine invocation completion")
+                else wr.unavailable(
+                    "ratio",
+                    "legacy records lack exit codes to determine invocation completion",
+                )
             ),
             "success_rate": (
                 wr.measurement("ratio", value=block["task_success_rate"], samples=count)
                 if block["task_success_rate"] is not None
-                else wr.unavailable("ratio", "legacy records lack objective task-success criteria")
+                else wr.unavailable(
+                    "ratio", "legacy records lack objective task-success criteria"
+                )
             ),
             "signal_retrieval_rate": (
-                wr.measurement("ratio", value=block["signal_retrieval_rate"], samples=count)
+                wr.measurement(
+                    "ratio", value=block["signal_retrieval_rate"], samples=count
+                )
                 if block["signal_retrieval_rate"] is not None
-                else wr.unavailable("ratio", "legacy records use the prior marker-only retrieval scoring")
+                else wr.unavailable(
+                    "ratio",
+                    "legacy records use the prior marker-only retrieval scoring",
+                )
             ),
         }
         for field, (name, unit) in RECORD_MEASUREMENTS.items():
-            stats = block["data_path_bytes"].get(field) if field in DATA_PATH_BYTE_FIELDS else block.get(field)
+            stats = (
+                block["data_path_bytes"].get(field)
+                if field in DATA_PATH_BYTE_FIELDS
+                else block.get(field)
+            )
             if stats is None:
                 continue
             note = CONTEXT_PROXY_NOTE if field == "context_bytes_proxy" else None
             measurements[name] = _stats_measurement(stats, unit, note)
-        runs.append(wr.run(
-            mode,
-            labels={"mode": mode},
-            status=(
-                _rate_status(block["task_success_rate"])
-                if block["task_success_rate"] is not None
-                else "partial"
-            ),
-            measurements=measurements,
-            errors=[f"{reason}: {total}" for reason, total in block["failure_reasons"].items()],
-        ))
+        runs.append(
+            wr.run(
+                mode,
+                labels={"mode": mode},
+                status=(
+                    _rate_status(block["task_success_rate"])
+                    if block["task_success_rate"] is not None
+                    else "partial"
+                ),
+                measurements=measurements,
+                errors=[
+                    f"{reason}: {total}"
+                    for reason, total in block["failure_reasons"].items()
+                ],
+            )
+        )
     paired = {}
     for metric, stats in summary["paired_deltas_mcp_minus_control"].items():
         name, unit = PAIRED_MEASUREMENTS[metric]
-        paired[name] = _stats_measurement(stats, unit, "mcp minus control, paired by task and repetition")
-    runs.append(wr.run("paired-delta", labels={"comparison": "mcp_minus_control"}, measurements=paired))
+        paired[name] = _stats_measurement(
+            stats, unit, "mcp minus control, paired by task and repetition"
+        )
+    runs.append(
+        wr.run(
+            "paired-delta",
+            labels={"comparison": "mcp_minus_control"},
+            measurements=paired,
+        )
+    )
     return wr.build_result(
         workload="agent-ab",
         kind="evaluation",
@@ -1990,7 +2394,9 @@ def summary_workload_result(summary: dict[str, Any]) -> dict[str, Any]:
 
 
 def records_workload_result(
-    payload: dict[str, Any], schedule: dict[str, Any] | None = None, producer: str = "benchmark_agent_ab.py"
+    payload: dict[str, Any],
+    schedule: dict[str, Any] | None = None,
+    producer: str = "benchmark_agent_ab.py",
 ) -> dict[str, Any]:
     """Return one workload run per agent execution in a records envelope."""
     schedule = schedule if schedule is not None else payload["schedule"]
@@ -2014,22 +2420,36 @@ def records_workload_result(
             status = "failure"
         measurements = {
             "invocation_completion_rate": (
-                wr.measurement("ratio", value=1.0 if invocation_completed else 0.0, samples=1)
+                wr.measurement(
+                    "ratio", value=1.0 if invocation_completed else 0.0, samples=1
+                )
                 if invocation_completed is not None
-                else wr.unavailable("ratio", "legacy record lacks an exit code to determine invocation completion")
+                else wr.unavailable(
+                    "ratio",
+                    "legacy record lacks an exit code to determine invocation completion",
+                )
             ),
             "success_rate": (
                 wr.measurement("ratio", value=1.0 if task_success else 0.0, samples=1)
                 if task_success is not None
-                else wr.unavailable("ratio", "legacy record has no objective task-success score")
+                else wr.unavailable(
+                    "ratio", "legacy record has no objective task-success score"
+                )
             ),
             "signal_retrieval_rate": (
-                wr.measurement("ratio", value=1.0 if record["signal_retrieved"] else 0.0, samples=1)
+                wr.measurement(
+                    "ratio", value=1.0 if record["signal_retrieved"] else 0.0, samples=1
+                )
                 if task_success is not None
-                else wr.unavailable("ratio", "legacy record uses marker-only retrieval scoring")
+                else wr.unavailable(
+                    "ratio", "legacy record uses marker-only retrieval scoring"
+                )
             ),
             "context_bytes": wr.measurement(
-                "bytes", value=_metric_value(record, "context_bytes_proxy"), samples=1, note=CONTEXT_PROXY_NOTE
+                "bytes",
+                value=_metric_value(record, "context_bytes_proxy"),
+                samples=1,
+                note=CONTEXT_PROXY_NOTE,
             ),
         }
         for field, (name, unit) in RECORD_MEASUREMENTS.items():
@@ -2037,18 +2457,26 @@ def records_workload_result(
                 continue
             value = record[field]
             if field == "peak_rss_bytes" and (value is None or value <= 0):
-                measurements[name] = wr.unavailable(unit, "zero peak RSS means the adapter could not measure it")
+                measurements[name] = wr.unavailable(
+                    unit, "zero peak RSS means the adapter could not measure it"
+                )
             elif value is None:
                 measurements[name] = wr.unavailable(unit)
             else:
                 measurements[name] = wr.measurement(unit, value=value, samples=1)
-        runs.append(wr.run(
-            f"{record['task_id']}-r{record['repetition']}-{record['mode']}",
-            labels={"task_id": record["task_id"], "repetition": record["repetition"], "mode": record["mode"]},
-            status=status,
-            measurements=measurements,
-            errors=[failure_reason] if failure_reason else [],
-        ))
+        runs.append(
+            wr.run(
+                f"{record['task_id']}-r{record['repetition']}-{record['mode']}",
+                labels={
+                    "task_id": record["task_id"],
+                    "repetition": record["repetition"],
+                    "mode": record["mode"],
+                },
+                status=status,
+                measurements=measurements,
+                errors=[failure_reason] if failure_reason else [],
+            )
+        )
     return wr.build_result(
         workload="agent-ab",
         kind="agent-run",
@@ -2068,24 +2496,46 @@ def records_workload_result(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--schedule-output", type=Path, help="Write a deterministic run schedule")
-    parser.add_argument("--repetitions", type=int, help="Exploratory run count (default: 5; runs once)")
+    parser.add_argument(
+        "--schedule-output", type=Path, help="Write a deterministic run schedule"
+    )
+    parser.add_argument(
+        "--repetitions", type=int, help="Exploratory run count (default: 5; runs once)"
+    )
     parser.add_argument(
         "--powered",
         action="store_true",
         help="Use the powered staged design; incompatible with --repetitions and --records",
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_AGENT_AB_SEED)
-    parser.add_argument("--model-config", help="Model identifier used to validate resumable stages")
+    parser.add_argument(
+        "--model-config", help="Model identifier used to validate resumable stages"
+    )
     parser.add_argument(
         "--codex-profile-json",
         help="Privacy-safe Codex profile identity from benchmarks.codex_profile",
     )
-    parser.add_argument("--repository-fixture", help="Fixture profile used to validate resumable stages")
-    parser.add_argument("--pilot-records", type=Path, help="Current fixture-v5/rubric-v6 records used to bootstrap paired outcomes")
-    parser.add_argument("--pilot-schedule", type=Path, help="Schedule for --pilot-records when not embedded")
-    parser.add_argument("--records", type=Path, help="Analyze an external metadata-only records envelope")
-    parser.add_argument("--schedule", type=Path, help="Schedule JSON when it is not embedded in records")
+    parser.add_argument(
+        "--repository-fixture", help="Fixture profile used to validate resumable stages"
+    )
+    parser.add_argument(
+        "--pilot-records",
+        type=Path,
+        help="Current fixture-v5/rubric-v6 records used to bootstrap paired outcomes",
+    )
+    parser.add_argument(
+        "--pilot-schedule",
+        type=Path,
+        help="Schedule for --pilot-records when not embedded",
+    )
+    parser.add_argument(
+        "--records",
+        type=Path,
+        help="Analyze an external metadata-only records envelope",
+    )
+    parser.add_argument(
+        "--schedule", type=Path, help="Schedule JSON when it is not embedded in records"
+    )
     parser.add_argument("--output", type=Path, help="Write an aggregate summary JSON")
     wr.add_result_argument(parser)
     args = parser.parse_args()
@@ -2095,8 +2545,12 @@ def main() -> None:
         parser.error("--powered is only valid when generating a schedule")
     if bool(args.schedule_output) == bool(args.records):
         parser.error("provide exactly one of --schedule-output or --records")
-    if args.schedule_output and (args.result or args.experiment or args.metadata or args.redact):
-        parser.error("--result, --experiment, --metadata, and --redact require --records")
+    if args.schedule_output and (
+        args.result or args.experiment or args.metadata or args.redact
+    ):
+        parser.error(
+            "--result, --experiment, --metadata, and --redact require --records"
+        )
     if args.schedule_output:
         try:
             requested_codex_profile = _parse_codex_profile_json(args.codex_profile_json)
@@ -2105,25 +2559,32 @@ def main() -> None:
         resolved_model_config = args.model_config
         if requested_codex_profile is not None:
             profile_model = requested_codex_profile["model_id"]
-            if resolved_model_config is not None and resolved_model_config != profile_model:
+            if (
+                resolved_model_config is not None
+                and resolved_model_config != profile_model
+            ):
                 parser.error("--model-config does not match the Codex profile model")
             resolved_model_config = profile_model
         pilot_payload = _read_json(args.pilot_records) if args.pilot_records else None
         pilot_schedule = (
             _read_json(args.pilot_schedule)
             if args.pilot_schedule
-            else pilot_payload.get("schedule") if pilot_payload is not None else None
+            else pilot_payload.get("schedule")
+            if pilot_payload is not None
+            else None
         )
         if args.pilot_schedule and not args.pilot_records:
             parser.error("--pilot-schedule requires --pilot-records")
         resolved_repository_fixture = args.repository_fixture
         if pilot_payload is not None:
             try:
-                resolved_model_config, resolved_repository_fixture = _resolve_pilot_identity(
-                    pilot_payload,
-                    pilot_schedule,
-                    model_config=args.model_config,
-                    repository_fixture=args.repository_fixture,
+                resolved_model_config, resolved_repository_fixture = (
+                    _resolve_pilot_identity(
+                        pilot_payload,
+                        pilot_schedule,
+                        model_config=args.model_config,
+                        repository_fixture=args.repository_fixture,
+                    )
                 )
                 _resolve_pilot_codex_profile(
                     pilot_payload,
@@ -2150,14 +2611,23 @@ def main() -> None:
             codex_profile=requested_codex_profile,
         )
         args.schedule_output.parent.mkdir(parents=True, exist_ok=True)
-        args.schedule_output.write_text(json.dumps(schedule, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(json.dumps({
-            "schedule": str(args.schedule_output),
-            "repetitions": schedule["repetitions"],
-            "selected_design_repetitions": schedule["selected_design_repetitions"],
-            "run_label": schedule["run_label"],
-            "pilot_required": schedule["statistical_design"]["pilot_required"],
-        }, sort_keys=True))
+        args.schedule_output.write_text(
+            json.dumps(schedule, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(
+            json.dumps(
+                {
+                    "schedule": str(args.schedule_output),
+                    "repetitions": schedule["repetitions"],
+                    "selected_design_repetitions": schedule[
+                        "selected_design_repetitions"
+                    ],
+                    "run_label": schedule["run_label"],
+                    "pilot_required": schedule["statistical_design"]["pilot_required"],
+                },
+                sort_keys=True,
+            )
+        )
         return
 
     payload = _read_json(args.records)
@@ -2167,10 +2637,19 @@ def main() -> None:
     summary = summarize_records(payload, schedule)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps(summary, indent=2, sort_keys=True), file=wr.report_stream(args.result))
+        args.output.write_text(
+            json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    print(
+        json.dumps(summary, indent=2, sort_keys=True),
+        file=wr.report_stream(args.result),
+    )
     if args.result:
-        wr.write_result(summary_workload_result(summary), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            summary_workload_result(summary),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
 
 
 if __name__ == "__main__":

@@ -59,7 +59,9 @@ class TestReleaseChecks(unittest.TestCase):
     def test_mcp_sdk_dependency_declares_the_tested_2x_range(self):
         project = REPOSITORY_ROOT / "pyproject.toml"
         with project.open("rb") as stream:
-            dependencies = release_checks.tomllib.load(stream)["project"]["dependencies"]
+            dependencies = release_checks.tomllib.load(stream)["project"][
+                "dependencies"
+            ]
 
         self.assertIn("mcp>=2.3.0,<3", dependencies)
 
@@ -79,7 +81,9 @@ class TestReleaseChecks(unittest.TestCase):
             with project_path.open("rb") as stream:
                 project = release_checks.tomllib.load(stream)["project"]
             self.assertEqual(project["requires-python"], ">=3.11")
-            self.assertNotIn("Programming Language :: Python :: 3.10", project["classifiers"])
+            self.assertNotIn(
+                "Programming Language :: Python :: 3.10", project["classifiers"]
+            )
 
     def test_distribution_set_rejects_version_drift(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -106,7 +110,9 @@ class TestReleaseChecks(unittest.TestCase):
                 'dependencies=["ephemeral-buffer-mcp-core==1.2.3"]\n',
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ReleaseCheckError, "does not match release version"):
+            with self.assertRaisesRegex(
+                ReleaseCheckError, "does not match release version"
+            ):
                 validate_distribution_metadata(core, full, lexical, "1.2.3")
 
     def test_distribution_set_rejects_invalid_metadata_and_dependencies(self):
@@ -140,10 +146,10 @@ class TestReleaseChecks(unittest.TestCase):
                 f'[project]\nname="{values["core_name"]}"\n'
                 f'version="{values["version"]}"\n'
                 f'requires-python="{values["requires_python"]}"\n'
-                f'classifiers={json.dumps(values["classifiers"])}\n'
-                f'dependencies={json.dumps(values["core_dependencies"])}\n'
+                f"classifiers={json.dumps(values['classifiers'])}\n"
+                f"dependencies={json.dumps(values['core_dependencies'])}\n"
                 "[project.optional-dependencies]\n"
-                f'semantic={json.dumps(values["semantic_extra"])}\n',
+                f"semantic={json.dumps(values['semantic_extra'])}\n",
                 encoding="utf-8",
             )
             full = directory / "full.toml"
@@ -151,8 +157,8 @@ class TestReleaseChecks(unittest.TestCase):
                 f'[project]\nname="{values["full_name"]}"\n'
                 f'version="{values["version"]}"\n'
                 f'requires-python="{values["requires_python"]}"\n'
-                f'classifiers={json.dumps(values["classifiers"])}\n'
-                f'dependencies={json.dumps(values["full_dependencies"])}\n',
+                f"classifiers={json.dumps(values['classifiers'])}\n"
+                f"dependencies={json.dumps(values['full_dependencies'])}\n",
                 encoding="utf-8",
             )
             lexical = directory / "lexical.toml"
@@ -160,8 +166,8 @@ class TestReleaseChecks(unittest.TestCase):
                 f'[project]\nname="{values["lexical_name"]}"\n'
                 f'version="{values["version"]}"\n'
                 f'requires-python="{values["requires_python"]}"\n'
-                f'classifiers={json.dumps(values["classifiers"])}\n'
-                f'dependencies={json.dumps(values["lexical_dependencies"])}\n',
+                f"classifiers={json.dumps(values['classifiers'])}\n"
+                f"dependencies={json.dumps(values['lexical_dependencies'])}\n",
                 encoding="utf-8",
             )
             return core, full, lexical
@@ -169,7 +175,10 @@ class TestReleaseChecks(unittest.TestCase):
         invalid_cases = (
             ({"core_name": "wrong-core-name"}, "core distribution must be named"),
             ({"full_name": "wrong-full-name"}, "full distribution must be named"),
-            ({"lexical_name": "wrong-lexical-name"}, "lexical distribution must be named"),
+            (
+                {"lexical_name": "wrong-lexical-name"},
+                "lexical distribution must be named",
+            ),
             ({"requires_python": ">=3.10"}, "must require Python >=3.11"),
             (
                 {"classifiers": ["Programming Language :: Python :: 3.10"]},
@@ -188,7 +197,9 @@ class TestReleaseChecks(unittest.TestCase):
                     with self.assertRaisesRegex(ReleaseCheckError, message):
                         validate_distribution_metadata(core, full, lexical, "1.2.3")
 
-            with self.assertRaisesRegex(ReleaseCheckError, "unable to read project metadata"):
+            with self.assertRaisesRegex(
+                ReleaseCheckError, "unable to read project metadata"
+            ):
                 validate_distribution_metadata(
                     temporary / "missing-core.toml",
                     temporary / "missing-full.toml",
@@ -257,9 +268,13 @@ class TestReleaseChecks(unittest.TestCase):
                 package_version(malformed)
 
     def test_git_reports_command_failures(self):
-        failure = subprocess.CalledProcessError(128, ["git", "status"], stderr="bad ref")
+        failure = subprocess.CalledProcessError(
+            128, ["git", "status"], stderr="bad ref"
+        )
         with patch("scripts.release_checks.subprocess.run", side_effect=failure):
-            with self.assertRaisesRegex(ReleaseCheckError, "git status failed: bad ref"):
+            with self.assertRaisesRegex(
+                ReleaseCheckError, "git status failed: bad ref"
+            ):
                 git("status")
 
     def test_is_ancestor_reports_both_git_results(self):
@@ -273,7 +288,8 @@ class TestReleaseChecks(unittest.TestCase):
         git_result = SimpleNamespace(returncode=0, stdout="repository\n", stderr="")
         ancestor_result = SimpleNamespace(returncode=0, stdout="", stderr="")
         with patch(
-            "scripts.release_checks.subprocess.run", side_effect=[git_result, ancestor_result]
+            "scripts.release_checks.subprocess.run",
+            side_effect=[git_result, ancestor_result],
         ) as run_git:
             self.assertEqual(git("status"), "repository")
             self.assertTrue(is_ancestor("tag", "main"))
@@ -288,11 +304,16 @@ class TestReleaseChecks(unittest.TestCase):
             missing = Path(directory) / "missing.md"
             stderr = io.StringIO()
             with patch("sys.stderr", stderr):
-                result = run([
-                    "--tag", "v1.2.3",
-                    "--pyproject", str(project),
-                    "--changelog", str(missing),
-                ])
+                result = run(
+                    [
+                        "--tag",
+                        "v1.2.3",
+                        "--pyproject",
+                        str(project),
+                        "--changelog",
+                        str(missing),
+                    ]
+                )
 
         self.assertEqual(result, 1)
         self.assertIn("release guardrail failed", stderr.getvalue())
@@ -305,13 +326,23 @@ class TestReleaseChecks(unittest.TestCase):
             changelog.write_text("## 1.2.3 - 2026-09-06\n", encoding="utf-8")
 
             stderr = io.StringIO()
-            with patch("scripts.release_checks.git", side_effect=ReleaseCheckError("git failed")), \
-                    patch("sys.stderr", stderr):
-                result = run([
-                    "--tag", "v1.2.3",
-                    "--pyproject", str(project),
-                    "--changelog", str(changelog),
-                ])
+            with (
+                patch(
+                    "scripts.release_checks.git",
+                    side_effect=ReleaseCheckError("git failed"),
+                ),
+                patch("sys.stderr", stderr),
+            ):
+                result = run(
+                    [
+                        "--tag",
+                        "v1.2.3",
+                        "--pyproject",
+                        str(project),
+                        "--changelog",
+                        str(changelog),
+                    ]
+                )
         self.assertEqual(result, 1)
         self.assertIn("git failed", stderr.getvalue())
 
@@ -321,14 +352,24 @@ class TestReleaseChecks(unittest.TestCase):
             changelog = Path(directory) / "CHANGELOG.md"
             changelog.write_text("## 1.2.3 - 2026-09-06\n", encoding="utf-8")
             stderr = io.StringIO()
-            with patch("scripts.release_checks.git", side_effect=["tag", "main", " M file.py"]), \
-                    patch("scripts.release_checks.is_ancestor", return_value=True), \
-                    patch("sys.stderr", stderr):
-                result = run([
-                    "--tag", "v1.2.3",
-                    "--pyproject", str(project),
-                    "--changelog", str(changelog),
-                ])
+            with (
+                patch(
+                    "scripts.release_checks.git",
+                    side_effect=["tag", "main", " M file.py"],
+                ),
+                patch("scripts.release_checks.is_ancestor", return_value=True),
+                patch("sys.stderr", stderr),
+            ):
+                result = run(
+                    [
+                        "--tag",
+                        "v1.2.3",
+                        "--pyproject",
+                        str(project),
+                        "--changelog",
+                        str(changelog),
+                    ]
+                )
         self.assertEqual(result, 1)
         self.assertIn("not clean", stderr.getvalue())
 
@@ -340,14 +381,21 @@ class TestReleaseChecks(unittest.TestCase):
             changelog.write_text("## 1.2.3 - 2026-09-06\n", encoding="utf-8")
 
             stderr = io.StringIO()
-            with patch("scripts.release_checks.git", side_effect=["tag", "main", ""]), \
-                    patch("scripts.release_checks.is_ancestor", return_value=False), \
-                    patch("sys.stderr", stderr):
-                result = run([
-                    "--tag", "v1.2.3",
-                    "--pyproject", str(project),
-                    "--changelog", str(changelog),
-                ])
+            with (
+                patch("scripts.release_checks.git", side_effect=["tag", "main", ""]),
+                patch("scripts.release_checks.is_ancestor", return_value=False),
+                patch("sys.stderr", stderr),
+            ):
+                result = run(
+                    [
+                        "--tag",
+                        "v1.2.3",
+                        "--pyproject",
+                        str(project),
+                        "--changelog",
+                        str(changelog),
+                    ]
+                )
         self.assertEqual(result, 1)
         self.assertIn("not contained", stderr.getvalue())
 
@@ -357,14 +405,21 @@ class TestReleaseChecks(unittest.TestCase):
             changelog = Path(directory) / "CHANGELOG.md"
             changelog.write_text("## 1.2.3 - 2026-09-06\n", encoding="utf-8")
             stdout = io.StringIO()
-            with patch("scripts.release_checks.git", side_effect=["tag", "main", ""]), \
-                    patch("scripts.release_checks.is_ancestor", return_value=True), \
-                    patch("sys.stdout", stdout):
-                result = run([
-                    "--tag", "v1.2.3",
-                    "--pyproject", str(project),
-                    "--changelog", str(changelog),
-                ])
+            with (
+                patch("scripts.release_checks.git", side_effect=["tag", "main", ""]),
+                patch("scripts.release_checks.is_ancestor", return_value=True),
+                patch("sys.stdout", stdout),
+            ):
+                result = run(
+                    [
+                        "--tag",
+                        "v1.2.3",
+                        "--pyproject",
+                        str(project),
+                        "--changelog",
+                        str(changelog),
+                    ]
+                )
         self.assertEqual(result, 0)
         self.assertIn("Release guardrails passed", stdout.getvalue())
 
@@ -383,14 +438,23 @@ class TestReleaseChecks(unittest.TestCase):
                 ("git", "rev-parse", "--verify", "main"): "main",
                 ("git", "status", "--porcelain=v1", "--untracked-files=all"): "",
             }
-            return SimpleNamespace(returncode=0, stdout=outputs[tuple(command)].strip() + "\n", stderr="")
+            return SimpleNamespace(
+                returncode=0, stdout=outputs[tuple(command)].strip() + "\n", stderr=""
+            )
 
         stdout = io.StringIO()
-        with patch.object(sys, "argv", ["release_checks.py", "--tag", tag, "--main-ref", "main"]), \
-                patch.object(sys, "stdout", stdout), \
-                patch.object(subprocess, "run", side_effect=fake_git):
+        with (
+            patch.object(
+                sys, "argv", ["release_checks.py", "--tag", tag, "--main-ref", "main"]
+            ),
+            patch.object(sys, "stdout", stdout),
+            patch.object(subprocess, "run", side_effect=fake_git),
+        ):
             with self.assertRaisesRegex(SystemExit, "0"):
-                runpy.run_path(str(REPOSITORY_ROOT / "scripts" / "release_checks.py"), run_name="__main__")
+                runpy.run_path(
+                    str(REPOSITORY_ROOT / "scripts" / "release_checks.py"),
+                    run_name="__main__",
+                )
 
         self.assertIn("Release guardrails passed", stdout.getvalue())
 

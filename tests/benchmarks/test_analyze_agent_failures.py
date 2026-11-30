@@ -87,7 +87,9 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             timeout_source_payload=source,
         )
 
-        self.assertEqual(analysis["summary"]["timeout_categories"], {"not-reproduced": 1})
+        self.assertEqual(
+            analysis["summary"]["timeout_categories"], {"not-reproduced": 1}
+        )
         self.assertEqual(
             analysis["timeout_classifications"][0]["task"], "noisy-test-failure"
         )
@@ -108,9 +110,9 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
 
     def test_pending_tool_call_is_blocked(self):
         analysis = build_analysis(
-            records_payload=records_payload([
-                timeout_run(mcp_invocation_timeout={"pending_tool_calls": 1})
-            ]),
+            records_payload=records_payload(
+                [timeout_run(mcp_invocation_timeout={"pending_tool_calls": 1})]
+            ),
             lifecycle_dir=None,
             failure_traces_dir=None,
             timeout_source_payload=None,
@@ -125,7 +127,9 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                 "last_tool_call_id": None,
             },
         )
-        self.assertEqual(analysis["timeout_classifications"][0]["pending_call_count"], 1)
+        self.assertEqual(
+            analysis["timeout_classifications"][0]["pending_call_count"], 1
+        )
 
     def test_three_unresolved_identical_actions_are_a_loop(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -142,7 +146,14 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                     },
                 },
                 items=[
-                    (True, {"type": "command_execution", "id": index, "command": "private command"})
+                    (
+                        True,
+                        {
+                            "type": "command_execution",
+                            "id": index,
+                            "command": "private command",
+                        },
+                    )
                     for index in range(3)
                 ],
             )
@@ -154,31 +165,38 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             )
 
         self.assertEqual(analysis["summary"]["timeout_categories"], {"loop": 1})
-        self.assertEqual(analysis["timeout_classifications"][0]["repeated_signature_count"], 1)
-        self.assertEqual(analysis["timeout_classifications"][0]["distinct_action_count"], 1)
+        self.assertEqual(
+            analysis["timeout_classifications"][0]["repeated_signature_count"], 1
+        )
+        self.assertEqual(
+            analysis["timeout_classifications"][0]["distinct_action_count"], 1
+        )
 
     def test_long_local_activity_gap_is_external_inactivity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             lifecycle = root / "001-mcp.jsonl"
-            write_lifecycle(lifecycle, [
-                {
-                    "event": "embedding_model_ready",
-                    "timestamp": "2026-11-21T00:00:00Z",
-                },
-                {
-                    "event": "mcp_tool_started",
-                    "tool": "search_capture",
-                    "call_id": 1,
-                    "timestamp": "2026-11-21T00:00:01Z",
-                },
-                {
-                    "event": "mcp_tool_completed",
-                    "tool": "search_capture",
-                    "call_id": 1,
-                    "timestamp": "2026-11-21T00:00:02Z",
-                },
-            ])
+            write_lifecycle(
+                lifecycle,
+                [
+                    {
+                        "event": "embedding_model_ready",
+                        "timestamp": "2026-11-21T00:00:00Z",
+                    },
+                    {
+                        "event": "mcp_tool_started",
+                        "tool": "search_capture",
+                        "call_id": 1,
+                        "timestamp": "2026-11-21T00:00:01Z",
+                    },
+                    {
+                        "event": "mcp_tool_completed",
+                        "tool": "search_capture",
+                        "call_id": 1,
+                        "timestamp": "2026-11-21T00:00:02Z",
+                    },
+                ],
+            )
             write_trace(
                 root,
                 metadata={
@@ -191,7 +209,15 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                     },
                 },
                 items=[
-                    (True, {"type": "mcp_tool_call", "id": 1, "tool": "one", "arguments": {}}),
+                    (
+                        True,
+                        {
+                            "type": "mcp_tool_call",
+                            "id": 1,
+                            "tool": "one",
+                            "arguments": {},
+                        },
+                    ),
                 ],
             )
             analysis = build_analysis(
@@ -203,31 +229,35 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             )
 
         self.assertEqual(
-            analysis["summary"]["timeout_categories"], {"external-inactivity-suspected": 1}
+            analysis["summary"]["timeout_categories"],
+            {"external-inactivity-suspected": 1},
         )
 
     def test_initial_inactivity_gap_is_external_inactivity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             lifecycle = root / "001-mcp.jsonl"
-            write_lifecycle(lifecycle, [
-                {
-                    "event": "embedding_model_ready",
-                    "timestamp": "2026-11-21T00:00:00Z",
-                },
-                {
-                    "event": "mcp_tool_started",
-                    "tool": "search_capture",
-                    "call_id": 1,
-                    "timestamp": "2026-11-21T00:06:00Z",
-                },
-                {
-                    "event": "mcp_tool_completed",
-                    "tool": "search_capture",
-                    "call_id": 1,
-                    "timestamp": "2026-11-21T00:06:01Z",
-                },
-            ])
+            write_lifecycle(
+                lifecycle,
+                [
+                    {
+                        "event": "embedding_model_ready",
+                        "timestamp": "2026-11-21T00:00:00Z",
+                    },
+                    {
+                        "event": "mcp_tool_started",
+                        "tool": "search_capture",
+                        "call_id": 1,
+                        "timestamp": "2026-11-21T00:06:00Z",
+                    },
+                    {
+                        "event": "mcp_tool_completed",
+                        "tool": "search_capture",
+                        "call_id": 1,
+                        "timestamp": "2026-11-21T00:06:01Z",
+                    },
+                ],
+            )
             write_trace(
                 root,
                 metadata={
@@ -240,7 +270,15 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                     },
                 },
                 items=[
-                    (True, {"type": "mcp_tool_call", "id": 1, "tool": "one", "arguments": {}}),
+                    (
+                        True,
+                        {
+                            "type": "mcp_tool_call",
+                            "id": 1,
+                            "tool": "one",
+                            "arguments": {},
+                        },
+                    ),
                 ],
             )
             analysis = build_analysis(
@@ -252,25 +290,29 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             )
 
         self.assertEqual(
-            analysis["summary"]["timeout_categories"], {"external-inactivity-suspected": 1}
+            analysis["summary"]["timeout_categories"],
+            {"external-inactivity-suspected": 1},
         )
 
     def test_distinct_recent_actions_are_budget_limited(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             lifecycle = root / "001-mcp.jsonl"
-            write_lifecycle(lifecycle, [
-                {
-                    "event": "embedding_model_ready",
-                    "timestamp": "2026-11-21T00:00:00Z",
-                },
-                {
-                    "event": "mcp_tool_completed",
-                    "tool": "search_capture",
-                    "call_id": 1,
-                    "timestamp": "2026-11-21T00:14:30Z",
-                },
-            ])
+            write_lifecycle(
+                lifecycle,
+                [
+                    {
+                        "event": "embedding_model_ready",
+                        "timestamp": "2026-11-21T00:00:00Z",
+                    },
+                    {
+                        "event": "mcp_tool_completed",
+                        "tool": "search_capture",
+                        "call_id": 1,
+                        "timestamp": "2026-11-21T00:14:30Z",
+                    },
+                ],
+            )
             write_trace(
                 root,
                 metadata={
@@ -286,18 +328,24 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                     item
                     for index in range(3)
                     for item in (
-                        (True, {
-                            "type": "mcp_tool_call",
-                            "id": index,
-                            "tool": f"tool-{index}",
-                            "arguments": {"index": index},
-                        }),
-                        (False, {
-                            "type": "mcp_tool_call",
-                            "id": index,
-                            "tool": f"tool-{index}",
-                            "arguments": {"index": index},
-                        }),
+                        (
+                            True,
+                            {
+                                "type": "mcp_tool_call",
+                                "id": index,
+                                "tool": f"tool-{index}",
+                                "arguments": {"index": index},
+                            },
+                        ),
+                        (
+                            False,
+                            {
+                                "type": "mcp_tool_call",
+                                "id": index,
+                                "tool": f"tool-{index}",
+                                "arguments": {"index": index},
+                            },
+                        ),
                     )
                 ],
             )
@@ -308,8 +356,12 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                 timeout_source_payload=None,
             )
 
-        self.assertEqual(analysis["summary"]["timeout_categories"], {"budget-limited": 1})
-        self.assertEqual(analysis["timeout_classifications"][0]["distinct_action_count"], 3)
+        self.assertEqual(
+            analysis["summary"]["timeout_categories"], {"budget-limited": 1}
+        )
+        self.assertEqual(
+            analysis["timeout_classifications"][0]["distinct_action_count"], 3
+        )
 
     def test_timeout_without_discriminating_evidence_is_insufficient(self):
         analysis = build_analysis(
@@ -319,29 +371,34 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             timeout_source_payload=None,
         )
 
-        self.assertEqual(analysis["summary"]["timeout_categories"], {"insufficient-evidence": 1})
+        self.assertEqual(
+            analysis["summary"]["timeout_categories"], {"insufficient-evidence": 1}
+        )
 
     def test_validation_failures_are_grouped_without_values(self):
-        run = timeout_run(completed=True, mcp_tool_failures=[
-            {
-                "tool": "get_capture_slice",
-                "error_code": "invalid_range",
-                "request_shape": {"start_line": "integer", "end_line": "integer"},
-                "result_status": "error",
-                "capture_id_supplied": True,
-                "cursor_supplied": False,
-                "duration_ms": 2,
-            },
-            {
-                "tool": "get_capture_slice",
-                "error_code": "invalid_range",
-                "request_shape": {"start_line": "integer", "end_line": "integer"},
-                "result_status": "error",
-                "capture_id_supplied": True,
-                "cursor_supplied": False,
-                "duration_ms": 4,
-            },
-        ])
+        run = timeout_run(
+            completed=True,
+            mcp_tool_failures=[
+                {
+                    "tool": "get_capture_slice",
+                    "error_code": "invalid_range",
+                    "request_shape": {"start_line": "integer", "end_line": "integer"},
+                    "result_status": "error",
+                    "capture_id_supplied": True,
+                    "cursor_supplied": False,
+                    "duration_ms": 2,
+                },
+                {
+                    "tool": "get_capture_slice",
+                    "error_code": "invalid_range",
+                    "request_shape": {"start_line": "integer", "end_line": "integer"},
+                    "result_status": "error",
+                    "capture_id_supplied": True,
+                    "cursor_supplied": False,
+                    "duration_ms": 4,
+                },
+            ],
+        )
         analysis = build_analysis(
             records_payload=records_payload([run]),
             lifecycle_dir=None,
@@ -350,57 +407,68 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
         )
 
         self.assertEqual(analysis["summary"]["validation_failure_events"], 2)
-        self.assertEqual(analysis["validation_failure_groups"], [
-            {
-                "tool": "get_capture_slice",
-                "error_code": "invalid_range",
-                "request_shape": {"start_line": "integer", "end_line": "integer"},
-                "result_status": "error",
-                "capture_id_supplied": True,
-                "cursor_supplied": False,
-                "count": 2,
-                "mean_duration_ms": 3,
-            }
-        ])
+        self.assertEqual(
+            analysis["validation_failure_groups"],
+            [
+                {
+                    "tool": "get_capture_slice",
+                    "error_code": "invalid_range",
+                    "request_shape": {"start_line": "integer", "end_line": "integer"},
+                    "result_status": "error",
+                    "capture_id_supplied": True,
+                    "cursor_supplied": False,
+                    "count": 2,
+                    "mean_duration_ms": 3,
+                }
+            ],
+        )
 
     def test_lifecycle_validation_events_are_authoritative(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            write_lifecycle(root / "001-mcp.jsonl", [
-                {
-                    "event": "mcp_tool_result_failed",
-                    "tool": "execute_and_capture",
-                    "failure_category": "operation",
-                    "failure_kind": "exception",
-                    "error_code": "operation_failed",
-                    "request_shape": {"command": "string"},
-                    "result_status": "exception",
-                    "capture_id_supplied": False,
-                    "cursor_supplied": False,
-                    "duration_ms": 1,
-                },
-                {
-                    "event": "mcp_tool_result_failed",
-                    "tool": "start_execution",
-                    "failure_category": "validation",
-                    "failure_kind": "exception",
-                    "error_code": "input_validation",
-                    "request_shape": {"cwd": "string"},
-                    "result_status": "exception",
-                    "capture_id_supplied": False,
-                    "cursor_supplied": False,
-                    "duration_ms": 1.5,
-                }
-            ])
-            run = timeout_run(completed=True, mcp_tool_failures=[{
-                "tool": "search_capture",
-                "error_code": "capture_not_found",
-                "request_shape": {"capture_id": "string"},
-                "result_status": "error",
-                "capture_id_supplied": True,
-                "cursor_supplied": False,
-                "duration_ms": 2,
-            }])
+            write_lifecycle(
+                root / "001-mcp.jsonl",
+                [
+                    {
+                        "event": "mcp_tool_result_failed",
+                        "tool": "execute_and_capture",
+                        "failure_category": "operation",
+                        "failure_kind": "exception",
+                        "error_code": "operation_failed",
+                        "request_shape": {"command": "string"},
+                        "result_status": "exception",
+                        "capture_id_supplied": False,
+                        "cursor_supplied": False,
+                        "duration_ms": 1,
+                    },
+                    {
+                        "event": "mcp_tool_result_failed",
+                        "tool": "start_execution",
+                        "failure_category": "validation",
+                        "failure_kind": "exception",
+                        "error_code": "input_validation",
+                        "request_shape": {"cwd": "string"},
+                        "result_status": "exception",
+                        "capture_id_supplied": False,
+                        "cursor_supplied": False,
+                        "duration_ms": 1.5,
+                    },
+                ],
+            )
+            run = timeout_run(
+                completed=True,
+                mcp_tool_failures=[
+                    {
+                        "tool": "search_capture",
+                        "error_code": "capture_not_found",
+                        "request_shape": {"capture_id": "string"},
+                        "result_status": "error",
+                        "capture_id_supplied": True,
+                        "cursor_supplied": False,
+                        "duration_ms": 2,
+                    }
+                ],
+            )
             analysis = build_analysis(
                 records_payload=records_payload([run]),
                 lifecycle_dir=root,
@@ -409,16 +477,21 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             )
 
         self.assertEqual(analysis["summary"]["validation_failure_events"], 1)
-        self.assertEqual(analysis["validation_failure_groups"], [{
-            "tool": "start_execution",
-            "error_code": "input_validation",
-            "request_shape": {"cwd": "string"},
-            "result_status": "exception",
-            "capture_id_supplied": False,
-            "cursor_supplied": False,
-            "count": 1,
-            "mean_duration_ms": 1.5,
-        }])
+        self.assertEqual(
+            analysis["validation_failure_groups"],
+            [
+                {
+                    "tool": "start_execution",
+                    "error_code": "input_validation",
+                    "request_shape": {"cwd": "string"},
+                    "result_status": "exception",
+                    "capture_id_supplied": False,
+                    "cursor_supplied": False,
+                    "count": 1,
+                    "mean_duration_ms": 1.5,
+                }
+            ],
+        )
 
     def test_failure_metadata_versions_one_and_two(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -439,14 +512,17 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             )
             version_two = _metadata_summary(root / "0001-mcp" / "metadata.json")
 
-        self.assertEqual(version_one, {
-            "schema_version": 1,
-            "malformed": False,
-            "started_at": None,
-            "ended_at": None,
-            "duration_seconds": None,
-            "timeout_seconds": None,
-        })
+        self.assertEqual(
+            version_one,
+            {
+                "schema_version": 1,
+                "malformed": False,
+                "started_at": None,
+                "ended_at": None,
+                "duration_seconds": None,
+                "timeout_seconds": None,
+            },
+        )
         self.assertEqual(version_two["schema_version"], 2)
         self.assertEqual(version_two["duration_seconds"], 900.0)
         self.assertEqual(version_two["timeout_seconds"], 900.0)
@@ -457,7 +533,9 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             lifecycle = root / "001-mcp.jsonl"
             write_lifecycle(lifecycle, ["{not json"])
             write_trace(root, raw_lines=["{also not json"])
-            (root / "0001-mcp" / "metadata.json").write_text("not json\n", encoding="utf-8")
+            (root / "0001-mcp" / "metadata.json").write_text(
+                "not json\n", encoding="utf-8"
+            )
             analysis = build_analysis(
                 records_payload=records_payload([timeout_run()]),
                 lifecycle_dir=root,
@@ -465,13 +543,16 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                 timeout_source_payload=None,
             )
 
-        self.assertEqual(analysis["inputs"], {
-            "lifecycle_files_read": 1,
-            "failure_trace_files_read": 1,
-            "malformed_lifecycle_lines": 1,
-            "malformed_failure_trace_lines": 1,
-            "malformed_failure_metadata_files": 1,
-        })
+        self.assertEqual(
+            analysis["inputs"],
+            {
+                "lifecycle_files_read": 1,
+                "failure_trace_files_read": 1,
+                "malformed_lifecycle_lines": 1,
+                "malformed_failure_trace_lines": 1,
+                "malformed_failure_metadata_files": 1,
+            },
+        )
 
     def test_output_is_privacy_safe_and_cli_writes_result(self):
         private_values = [
@@ -494,27 +575,39 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                     },
                 },
                 items=[
-                    (True, {"type": "command_execution", "id": 1, "command": private_values[1]}),
-                    (False, {
-                        "type": "command_execution",
-                        "id": 1,
-                        "command": private_values[1],
-                        "aggregated_output": private_values[2],
-                        "signature_digest": private_values[3],
-                    }),
+                    (
+                        True,
+                        {
+                            "type": "command_execution",
+                            "id": 1,
+                            "command": private_values[1],
+                        },
+                    ),
+                    (
+                        False,
+                        {
+                            "type": "command_execution",
+                            "id": 1,
+                            "command": private_values[1],
+                            "aggregated_output": private_values[2],
+                            "signature_digest": private_values[3],
+                        },
+                    ),
                 ],
                 raw_lines=[json.dumps({"prompt": private_values[0]})],
             )
             records = records_payload([timeout_run(completed=True)])
-            records["runs"][0]["mcp_tool_failures"] = [{
-                "tool": "search_capture",
-                "error_code": "invalid_top_k",
-                "request_shape": {"query": "string"},
-                "result_status": "error",
-                "capture_id_supplied": False,
-                "cursor_supplied": False,
-                "duration_ms": 1,
-            }]
+            records["runs"][0]["mcp_tool_failures"] = [
+                {
+                    "tool": "search_capture",
+                    "error_code": "invalid_top_k",
+                    "request_shape": {"query": "string"},
+                    "result_status": "error",
+                    "capture_id_supplied": False,
+                    "cursor_supplied": False,
+                    "duration_ms": 1,
+                }
+            ]
             records_path = root / "records.json"
             records_path.write_text(json.dumps(records), encoding="utf-8")
             output = root / "analysis.json"
@@ -524,11 +617,16 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                     sys.executable,
                     "-m",
                     "benchmarks.analyze_agent_failures",
-                    "--records", str(records_path),
-                    "--lifecycle-dir", str(root),
-                    "--failure-traces-dir", str(root),
-                    "--output", str(output),
-                    "--result", str(result),
+                    "--records",
+                    str(records_path),
+                    "--lifecycle-dir",
+                    str(root),
+                    "--failure-traces-dir",
+                    str(root),
+                    "--output",
+                    str(output),
+                    "--result",
+                    str(result),
                 ],
                 capture_output=True,
                 text=True,

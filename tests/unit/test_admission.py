@@ -143,7 +143,9 @@ class TestProcessAdmissionArbiter(unittest.TestCase):
             loop_a.close()
             loop_b.close()
 
-    def test_mcp_and_socket_caps_are_shared_across_loops_with_reserved_diagnostics(self):
+    def test_mcp_and_socket_caps_are_shared_across_loops_with_reserved_diagnostics(
+        self,
+    ):
         arbiter = admission.ProcessAdmissionArbiter(
             {"mcp": 2, "socket": 2, "diagnostics": 1}
         )
@@ -153,9 +155,7 @@ class TestProcessAdmissionArbiter(unittest.TestCase):
         blocked = []
 
         async def create_gates(label):
-            mcp_gate = admission.BoundedAdmissionGate(
-                2, 1, lane="mcp", arbiter=arbiter
-            )
+            mcp_gate = admission.BoundedAdmissionGate(2, 1, lane="mcp", arbiter=arbiter)
             socket_gate = admission.BoundedAdmissionGate(
                 2, 1, lane="socket", arbiter=arbiter
             )
@@ -191,12 +191,12 @@ class TestProcessAdmissionArbiter(unittest.TestCase):
             self.fail(f"expected {count} queued waiters")
 
         try:
-            mcp_a, socket_a, mcp_ticket_a, socket_ticket_a = (
-                loop_a.submit(create_gates("a")).result(timeout=2)
-            )
-            mcp_b, socket_b, mcp_ticket_b, socket_ticket_b = (
-                loop_b.submit(create_gates("b")).result(timeout=2)
-            )
+            mcp_a, socket_a, mcp_ticket_a, socket_ticket_a = loop_a.submit(
+                create_gates("a")
+            ).result(timeout=2)
+            mcp_b, socket_b, mcp_ticket_b, socket_ticket_b = loop_b.submit(
+                create_gates("b")
+            ).result(timeout=2)
             tickets.extend(
                 (
                     (loop_a, mcp_ticket_a),
@@ -227,7 +227,9 @@ class TestProcessAdmissionArbiter(unittest.TestCase):
             self.assertEqual(snapshot["admission_active_by_type"]["mcp_b"], 1)
             self.assertEqual(snapshot["admission_active_by_type"]["socket_a"], 1)
             self.assertEqual(snapshot["admission_active_by_type"]["socket_b"], 1)
-            self.assertEqual(snapshot["admission_active_by_type"]["diagnostic_probe"], 1)
+            self.assertEqual(
+                snapshot["admission_active_by_type"]["diagnostic_probe"], 1
+            )
 
             for future in blocked:
                 future.cancel()
@@ -255,15 +257,11 @@ class TestProcessAdmissionArbiter(unittest.TestCase):
         closed_loop = asyncio.new_event_loop()
 
         async def acquire_holder():
-            gate = admission.BoundedAdmissionGate(
-                2, 1, lane="mcp", arbiter=arbiter
-            )
+            gate = admission.BoundedAdmissionGate(2, 1, lane="mcp", arbiter=arbiter)
             return gate, await gate.acquire("holder")
 
         gate, holder = closed_loop.run_until_complete(acquire_holder())
-        waiter = admission._Waiter(
-            gate, "discarded_grant", closed_loop.create_future()
-        )
+        waiter = admission._Waiter(gate, "discarded_grant", closed_loop.create_future())
         gate._waiters.append(waiter)
         gate._reserved += 1
         waiter.submitted = True
@@ -449,9 +447,7 @@ class TestBoundedAdmissionGate(unittest.IsolatedAsyncioTestCase):
             admission.ProcessAdmissionArbiter({"mcp": 0})
 
         arbiter = admission.ProcessAdmissionArbiter({"mcp": 1})
-        gate = admission.BoundedAdmissionGate(
-            1, 1, lane="mcp", arbiter=arbiter
-        )
+        gate = admission.BoundedAdmissionGate(1, 1, lane="mcp", arbiter=arbiter)
         with self.assertRaisesRegex(ValueError, "unknown process admission lane"):
             arbiter.active_count("unknown")
         gate.lane = "unknown"
@@ -464,12 +460,18 @@ class TestBoundedAdmissionGate(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(arbiter.mark_delivered(waiter))
         self.assertFalse(arbiter.cancel(waiter))
-        with self.assertRaisesRegex(RuntimeError, "process admission active counter underflow"):
+        with self.assertRaisesRegex(
+            RuntimeError, "process admission active counter underflow"
+        ):
             arbiter.release(gate)
         waiter.state = "granted"
-        with self.assertRaisesRegex(RuntimeError, "process admission active counter underflow"):
+        with self.assertRaisesRegex(
+            RuntimeError, "process admission active counter underflow"
+        ):
             arbiter.cancel(waiter)
-        with self.assertRaisesRegex(RuntimeError, "process admission active counter underflow"):
+        with self.assertRaisesRegex(
+            RuntimeError, "process admission active counter underflow"
+        ):
             arbiter._reclaim_undelivered_grant("mcp", waiter)
 
         waiter.state = "local"
@@ -505,9 +507,7 @@ class TestBoundedAdmissionGate(unittest.IsolatedAsyncioTestCase):
 
     async def test_grant_to_closed_loop_releases_process_and_local_reservations(self):
         arbiter = admission.ProcessAdmissionArbiter({"mcp": 1})
-        gate = admission.BoundedAdmissionGate(
-            2, 1, lane="mcp", arbiter=arbiter
-        )
+        gate = admission.BoundedAdmissionGate(2, 1, lane="mcp", arbiter=arbiter)
         holder = await gate.acquire("holder")
         waiter = admission._Waiter(
             gate, "closed_loop", asyncio.get_running_loop().create_future()
@@ -547,12 +547,12 @@ class TestBoundedAdmissionGate(unittest.IsolatedAsyncioTestCase):
         self.assertIs(admission.admission_gate("mcp"), mcp_gate)
         self.assertIsNot(mcp_gate, diagnostics_gate)
         self.assertIsNot(mcp_gate, socket_gate)
-        self.assertEqual((diagnostics_gate.max_active, diagnostics_gate.max_queued), (1, 0))
+        self.assertEqual(
+            (diagnostics_gate.max_active, diagnostics_gate.max_queued), (1, 0)
+        )
 
         first_loop_gate = mcp_gate
-        new_loop_gate = await asyncio.to_thread(
-            lambda: asyncio.run(_get_mcp_gate())
-        )
+        new_loop_gate = await asyncio.to_thread(lambda: asyncio.run(_get_mcp_gate()))
         self.assertIsNot(first_loop_gate, new_loop_gate)
 
 

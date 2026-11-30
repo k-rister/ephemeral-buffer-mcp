@@ -70,7 +70,10 @@ def _execution_error_json(
     *,
     details: Optional[Dict[str, Any]] = None,
 ) -> str:
-    error: Dict[str, Any] = {"code": code, "message": message or "Execution operation failed."}
+    error: Dict[str, Any] = {
+        "code": code,
+        "message": message or "Execution operation failed.",
+    }
     if details:
         error["details"] = details
     return json.dumps(
@@ -125,9 +128,9 @@ def _execution_record_error_details(
         not isinstance(schema_version, float) or math.isfinite(schema_version)
     ):
         if isinstance(schema_version, str):
-            schema_version = schema_version.encode("utf-8", errors="replace")[:64].decode(
-                "utf-8", errors="ignore"
-            )
+            schema_version = schema_version.encode("utf-8", errors="replace")[
+                :64
+            ].decode("utf-8", errors="ignore")
         details["schema_version"] = schema_version
     return details
 
@@ -177,7 +180,9 @@ def _execution_json(operation, *, max_response_bytes: Optional[int] = None) -> s
         payload = _execution_payload_with_error_codes(operation())
         result = _json_dumps_with_limit(payload, max_response_bytes)
         if result is None:
-            if isinstance(payload, dict) and isinstance(payload.get("executions"), list):
+            if isinstance(payload, dict) and isinstance(
+                payload.get("executions"), list
+            ):
                 compact = {
                     key: payload[key]
                     for key in ("status", "limit", "offset")
@@ -191,25 +196,43 @@ def _execution_json(operation, *, max_response_bytes: Optional[int] = None) -> s
                     summary = {
                         key: execution[key]
                         for key in (
-                            "status", "execution_id", "label", "execution_status", "partial",
-                            "execution_in_progress", "cancellation_requested",
-                            "background_error", "updated_at",
-                            "completed_phase_count", "phase_count",
-                            "reason_code", "schema_version", "read_only", "error",
-                            "record_file_id", "message", "record_bytes",
+                            "status",
+                            "execution_id",
+                            "label",
+                            "execution_status",
+                            "partial",
+                            "execution_in_progress",
+                            "cancellation_requested",
+                            "background_error",
+                            "updated_at",
+                            "completed_phase_count",
+                            "phase_count",
+                            "reason_code",
+                            "schema_version",
+                            "read_only",
+                            "error",
+                            "record_file_id",
+                            "message",
+                            "record_bytes",
                         )
                         if key in execution
                     }
                     candidate = dict(compact)
                     candidate["executions"] = [*compact["executions"], summary]
                     candidate["returned_count"] = len(candidate["executions"])
-                    candidate["omitted_count"] = len(payload["executions"]) - candidate["returned_count"]
-                    encoded_candidate = _json_dumps_with_limit(candidate, max_response_bytes)
+                    candidate["omitted_count"] = (
+                        len(payload["executions"]) - candidate["returned_count"]
+                    )
+                    encoded_candidate = _json_dumps_with_limit(
+                        candidate, max_response_bytes
+                    )
                     if encoded_candidate is None:
                         break
                     compact["executions"].append(summary)
                 compact["returned_count"] = len(compact["executions"])
-                compact["omitted_count"] = len(payload["executions"]) - len(compact["executions"])
+                compact["omitted_count"] = len(payload["executions"]) - len(
+                    compact["executions"]
+                )
                 compact_result = _json_dumps_with_limit(compact, max_response_bytes)
                 if compact_result is not None:
                     return compact_result
@@ -217,13 +240,28 @@ def _execution_json(operation, *, max_response_bytes: Optional[int] = None) -> s
                 compact = {
                     key: payload[key]
                     for key in (
-                        "status", "schema_version", "execution_id", "label",
-                        "execution_status", "execution_in_progress",
-                        "cancellation_requested", "partial", "summary", "created_at",
-                        "background_error", "updated_at", "resume",
-                        "completed_phase_count", "phase_count", "reason_code",
-                        "read_only", "error", "record_bytes", "record_preview",
-                        "record_preview_sanitized", "record_preview_redacted",
+                        "status",
+                        "schema_version",
+                        "execution_id",
+                        "label",
+                        "execution_status",
+                        "execution_in_progress",
+                        "cancellation_requested",
+                        "partial",
+                        "summary",
+                        "created_at",
+                        "background_error",
+                        "updated_at",
+                        "resume",
+                        "completed_phase_count",
+                        "phase_count",
+                        "reason_code",
+                        "read_only",
+                        "error",
+                        "record_bytes",
+                        "record_preview",
+                        "record_preview_sanitized",
+                        "record_preview_redacted",
                         "record_preview_truncated",
                     )
                     if key in payload
@@ -252,8 +290,12 @@ def _execution_json(operation, *, max_response_bytes: Optional[int] = None) -> s
 def _json_dumps_with_limit(payload: Any, max_bytes: Optional[int]) -> Optional[str]:
     """Encode incrementally so an oversized response never builds in full."""
     if max_bytes is None:
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+    encoder = json.JSONEncoder(
+        ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     chunks = []
     total_bytes = 0
     for chunk in encoder.iterencode(payload):
@@ -283,20 +325,27 @@ def _compact_execution_public_payload(payload: Dict[str, Any]) -> Dict[str, Any]
     compact = {
         key: payload[key]
         for key in (
-            "status", "schema_version", "execution_id", "label",
-            "execution_status", "execution_in_progress",
-            "cancellation_requested", "partial", "summary", "created_at",
-            "background_error", "updated_at", "resume",
-            "completed_phase_count", "phase_count",
+            "status",
+            "schema_version",
+            "execution_id",
+            "label",
+            "execution_status",
+            "execution_in_progress",
+            "cancellation_requested",
+            "partial",
+            "summary",
+            "created_at",
+            "background_error",
+            "updated_at",
+            "resume",
+            "completed_phase_count",
+            "phase_count",
         )
         if key in payload
     }
     compact["response_truncated"] = True
     compact["phases"] = [
-        {
-            key: phase.get(key)
-            for key in ("name", "status", "attempts", "error")
-        }
+        {key: phase.get(key) for key in ("name", "status", "attempts", "error")}
         for phase in payload.get("phases", [])
         if isinstance(phase, dict)
     ]
@@ -334,9 +383,15 @@ def _compact_execution_list_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             continue
         summary = {"status": status, "execution_id": execution_id}
         for key in (
-            "execution_status", "partial", "execution_in_progress",
-            "cancellation_requested", "completed_phase_count", "phase_count",
-            "reason_code", "schema_version", "read_only",
+            "execution_status",
+            "partial",
+            "execution_in_progress",
+            "cancellation_requested",
+            "completed_phase_count",
+            "phase_count",
+            "reason_code",
+            "schema_version",
+            "read_only",
         ):
             if key in item:
                 summary[key] = item[key]
@@ -383,7 +438,10 @@ def _compact_execution_output_payload(payload: Dict[str, Any]) -> Dict[str, Any]
 def _compact_execution_retirement_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Drop descriptive retirement fields while retaining execution IDs."""
     compact_item_keys = (
-        "execution_id", "eligible", "record_bytes", "summary_bytes",
+        "execution_id",
+        "eligible",
+        "record_bytes",
+        "summary_bytes",
         "projected_reclaimed_bytes",
     )
 
@@ -397,13 +455,20 @@ def _compact_execution_retirement_payload(payload: Dict[str, Any]) -> Dict[str, 
         ]
 
     completed = payload.get("dry_run") is False and payload.get("status") in {
-        "ok", "partial",
+        "ok",
+        "partial",
     }
     compact = {
         key: payload[key]
         for key in (
-            "status", "dry_run", "projected_reclaimed_bytes", "eligible_count",
-            "blocked_count", "retired_count", "archive_bytes", "archive_is_durable",
+            "status",
+            "dry_run",
+            "projected_reclaimed_bytes",
+            "eligible_count",
+            "blocked_count",
+            "retired_count",
+            "archive_bytes",
+            "archive_is_durable",
         )
         if key in payload
     }
@@ -423,11 +488,7 @@ def _compact_execution_retirement_payload(payload: Dict[str, Any]) -> Dict[str, 
     removal_errors = payload.get("removal_errors")
     if isinstance(removal_errors, list):
         compact["removal_errors"] = [
-            {
-                key: item[key]
-                for key in ("execution_id", "error")
-                if key in item
-            }
+            {key: item[key] for key in ("execution_id", "error") if key in item}
             for item in removal_errors
             if isinstance(item, dict)
         ]
@@ -436,10 +497,16 @@ def _compact_execution_retirement_payload(payload: Dict[str, Any]) -> Dict[str, 
 
 def _execution_compact_candidates(tool_name: str, payload: Dict[str, Any]):
     """Return typed summary shapes ordered from richest to smallest."""
-    if tool_name in {
-        "start_execution", "resume_execution", "cancel_execution", "get_execution",
-    } and isinstance(payload.get("execution_id"), str) and isinstance(
-        payload.get("phases"), list
+    if (
+        tool_name
+        in {
+            "start_execution",
+            "resume_execution",
+            "cancel_execution",
+            "get_execution",
+        }
+        and isinstance(payload.get("execution_id"), str)
+        and isinstance(payload.get("phases"), list)
     ):
         compact = _compact_execution_public_payload(payload)
         return [compact, {**compact, "phases": []}]
@@ -511,7 +578,9 @@ def _compact_execution_error_response(
     if details:
         error_payload["details"] = details
     payload = {"status": "error", "error": error_payload}
-    text = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    text = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     return response.model_copy(
         update={
             "status": "error",

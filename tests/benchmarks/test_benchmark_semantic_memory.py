@@ -76,8 +76,12 @@ class FakeEngine:
             "embedding_threads": self.options["embedding_threads"],
             "embedding_batch_size": self.options["embedding_batch_size"],
             "embedding_max_batch_tokens": self.options["embedding_max_batch_tokens"],
-            "embedding_cpu_mem_arena_enabled": self.options["embedding_cpu_mem_arena_enabled"],
-            "semantic_max_index_input_bytes": self.options["semantic_max_index_input_bytes"],
+            "embedding_cpu_mem_arena_enabled": self.options[
+                "embedding_cpu_mem_arena_enabled"
+            ],
+            "semantic_max_index_input_bytes": self.options[
+                "semantic_max_index_input_bytes"
+            ],
             "semantic_chunk_lines": self.options["semantic_chunk_lines"],
             "semantic_chunk_bytes": self.options["semantic_chunk_bytes"],
         }
@@ -105,18 +109,30 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
 
         argv = [
             "benchmark_semantic_memory.py",
-            "--line-count", "4",
-            "--line-bytes", "32",
+            "--line-count",
+            "4",
+            "--line-bytes",
+            "32",
         ]
-        with patch.object(benchmark_semantic_memory, "EphemeralEngine", SearchFakeEngine), patch.object(
-            SearchFakeEngine, "index_capture", return_value="budget_exceeded"
-        ), patch.object(
-            benchmark_semantic_memory,
-            "measure_rss_stage",
-            side_effect=lambda action, interval: (action(), 0.25, 2048),
-        ), patch.object(benchmark_semantic_memory, "process_rss_bytes", return_value=1024), patch.object(
-            benchmark_semantic_memory.time, "sleep"
-        ), patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+        with (
+            patch.object(
+                benchmark_semantic_memory, "EphemeralEngine", SearchFakeEngine
+            ),
+            patch.object(
+                SearchFakeEngine, "index_capture", return_value="budget_exceeded"
+            ),
+            patch.object(
+                benchmark_semantic_memory,
+                "measure_rss_stage",
+                side_effect=lambda action, interval: (action(), 0.25, 2048),
+            ),
+            patch.object(
+                benchmark_semantic_memory, "process_rss_bytes", return_value=1024
+            ),
+            patch.object(benchmark_semantic_memory.time, "sleep"),
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
             benchmark_semantic_memory.main()
 
         return json.loads(stdout.getvalue()), engines[0]
@@ -124,13 +140,21 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
     def test_workload_result_reports_memory_stages_and_budget_validation(self):
         converted = benchmark_semantic_memory.workload_result(sample_record("passed"))
         self.assertEqual(converted["workload"]["name"], "semantic-memory")
-        self.assertEqual([run["id"] for run in converted["runs"]], ["model-load", "semantic-index"])
+        self.assertEqual(
+            [run["id"] for run in converted["runs"]], ["model-load", "semantic-index"]
+        )
         self.assertEqual(converted["status"], "success")
         index_run = converted["runs"][1]
-        self.assertEqual(index_run["measurements"]["retained_embedding_bytes"]["value"], 128)
+        self.assertEqual(
+            index_run["measurements"]["retained_embedding_bytes"]["value"], 128
+        )
         self.assertEqual(index_run["measurements"]["rss_delta_bytes"]["value"], 200)
-        self.assertEqual(index_run["measurements"]["rss_after_clear_bytes"]["value"], 1000)
-        self.assertEqual([phase["name"] for phase in index_run["phases"]], ["semantic_index"])
+        self.assertEqual(
+            index_run["measurements"]["rss_after_clear_bytes"]["value"], 1000
+        )
+        self.assertEqual(
+            [phase["name"] for phase in index_run["phases"]], ["semantic_index"]
+        )
         wr.validate_result(converted)
 
     def test_failed_fallback_validation_marks_the_result_failed(self):
@@ -149,9 +173,15 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
             ],
         }
 
-        self.assertEqual(benchmark_semantic_memory.matched_target_rank(search_result, 5), 2)
-        self.assertIsNone(benchmark_semantic_memory.matched_target_rank(search_result, 8))
-        self.assertIsNone(benchmark_semantic_memory.matched_target_rank({"matches": []}, 1))
+        self.assertEqual(
+            benchmark_semantic_memory.matched_target_rank(search_result, 5), 2
+        )
+        self.assertIsNone(
+            benchmark_semantic_memory.matched_target_rank(search_result, 8)
+        )
+        self.assertIsNone(
+            benchmark_semantic_memory.matched_target_rank({"matches": []}, 1)
+        )
 
     def test_main_validates_budget_exceeded_fallback_searches(self):
         valid_search = {
@@ -187,42 +217,65 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
     def test_main_rejects_failed_semantic_index_status(self):
         argv = [
             "benchmark_semantic_memory.py",
-            "--line-count", "4",
-            "--line-bytes", "32",
+            "--line-count",
+            "4",
+            "--line-bytes",
+            "32",
         ]
-        with patch.object(benchmark_semantic_memory, "EphemeralEngine", FakeEngine), patch.object(
-            FakeEngine, "index_capture", return_value="failed"
-        ), patch.object(
-            benchmark_semantic_memory,
-            "measure_rss_stage",
-            side_effect=lambda action, interval: (action(), 0.25, 2048),
-        ), patch.object(benchmark_semantic_memory, "process_rss_bytes", return_value=1024), patch.object(
-            benchmark_semantic_memory.time, "sleep"
-        ), patch("sys.argv", argv):
-            with self.assertRaisesRegex(RuntimeError, "semantic indexing failed with status: failed"):
+        with (
+            patch.object(benchmark_semantic_memory, "EphemeralEngine", FakeEngine),
+            patch.object(FakeEngine, "index_capture", return_value="failed"),
+            patch.object(
+                benchmark_semantic_memory,
+                "measure_rss_stage",
+                side_effect=lambda action, interval: (action(), 0.25, 2048),
+            ),
+            patch.object(
+                benchmark_semantic_memory, "process_rss_bytes", return_value=1024
+            ),
+            patch.object(benchmark_semantic_memory.time, "sleep"),
+            patch("sys.argv", argv),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, "semantic indexing failed with status: failed"
+            ):
                 benchmark_semantic_memory.main()
 
     def test_result_stdout_contains_only_shared_json_and_report_goes_to_stderr(self):
         argv = [
             "benchmark_semantic_memory.py",
-            "--line-count", "4",
-            "--line-bytes", "32",
-            "--result", "-",
-            "--experiment", "memory-sweep",
-            "--metadata", "model=test-model",
-            "--metadata", "owner=team",
-            "--metadata", "api_key=hidden",
-            "--redact", "owner",
+            "--line-count",
+            "4",
+            "--line-bytes",
+            "32",
+            "--result",
+            "-",
+            "--experiment",
+            "memory-sweep",
+            "--metadata",
+            "model=test-model",
+            "--metadata",
+            "owner=team",
+            "--metadata",
+            "api_key=hidden",
+            "--redact",
+            "owner",
         ]
-        with patch.object(benchmark_semantic_memory, "EphemeralEngine", FakeEngine), patch.object(
-            benchmark_semantic_memory,
-            "measure_rss_stage",
-            side_effect=lambda action, interval: (action(), 0.25, 2048),
-        ), patch.object(benchmark_semantic_memory, "process_rss_bytes", return_value=1024), patch.object(
-            benchmark_semantic_memory.time, "sleep"
-        ), patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout, patch(
-            "sys.stderr", new_callable=io.StringIO
-        ) as stderr:
+        with (
+            patch.object(benchmark_semantic_memory, "EphemeralEngine", FakeEngine),
+            patch.object(
+                benchmark_semantic_memory,
+                "measure_rss_stage",
+                side_effect=lambda action, interval: (action(), 0.25, 2048),
+            ),
+            patch.object(
+                benchmark_semantic_memory, "process_rss_bytes", return_value=1024
+            ),
+            patch.object(benchmark_semantic_memory.time, "sleep"),
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             benchmark_semantic_memory.main()
 
         exported = wr.validate_result(json.loads(stdout.getvalue()))
@@ -231,7 +284,11 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
             exported["experiment"],
             {
                 "group": "memory-sweep",
-                "metadata": {"model": "test-model", "owner": wr.REDACTED, "api_key": wr.REDACTED},
+                "metadata": {
+                    "model": "test-model",
+                    "owner": wr.REDACTED,
+                    "api_key": wr.REDACTED,
+                },
             },
         )
         self.assertEqual(exported["details"]["schema_version"], 1)
@@ -243,23 +300,35 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
             result_path = Path(directory) / "nested" / "memory.result.json"
             argv = [
                 "benchmark_semantic_memory.py",
-                "--line-count", "4",
-                "--line-bytes", "32",
-                "--result", str(result_path),
+                "--line-count",
+                "4",
+                "--line-bytes",
+                "32",
+                "--result",
+                str(result_path),
             ]
-            with patch.object(benchmark_semantic_memory, "EphemeralEngine", FakeEngine), patch.object(
-                benchmark_semantic_memory,
-                "measure_rss_stage",
-                side_effect=lambda action, interval: (action(), 0.25, 2048),
-            ), patch.object(benchmark_semantic_memory, "process_rss_bytes", return_value=1024), patch.object(
-                benchmark_semantic_memory.time, "sleep"
-            ), patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            with (
+                patch.object(benchmark_semantic_memory, "EphemeralEngine", FakeEngine),
+                patch.object(
+                    benchmark_semantic_memory,
+                    "measure_rss_stage",
+                    side_effect=lambda action, interval: (action(), 0.25, 2048),
+                ),
+                patch.object(
+                    benchmark_semantic_memory, "process_rss_bytes", return_value=1024
+                ),
+                patch.object(benchmark_semantic_memory.time, "sleep"),
+                patch("sys.argv", argv),
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            ):
                 benchmark_semantic_memory.main()
 
             native = json.loads(stdout.getvalue())
             exported = wr.load_result(result_path)
             self.assertEqual(native["schema_version"], 1)
-            self.assertEqual(exported["workload"]["producer"], "benchmark_semantic_memory.py")
+            self.assertEqual(
+                exported["workload"]["producer"], "benchmark_semantic_memory.py"
+            )
             self.assertEqual(exported["details"], native)
 
 

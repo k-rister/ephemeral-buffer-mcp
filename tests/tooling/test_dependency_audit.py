@@ -40,7 +40,11 @@ class TestDependencyAudit(unittest.TestCase):
     def test_unapproved_advisory_fails_when_policy_is_empty(self):
         report = {
             "dependencies": [
-                {"name": "filelock", "version": "3.32.5", "vulns": [{"id": "CVE-2026-112906"}]}
+                {
+                    "name": "filelock",
+                    "version": "3.32.5",
+                    "vulns": [{"id": "CVE-2026-112906"}],
+                }
             ]
         }
 
@@ -98,11 +102,7 @@ class TestDependencyAudit(unittest.TestCase):
                 self.assertEqual(matched, [])
 
     def test_editable_skip_reason_requires_a_valid_name(self):
-        report = {
-            "dependencies": [
-                {"name": "", "skip_reason": EDITABLE_SKIP_REASON}
-            ]
-        }
+        report = {"dependencies": [{"name": "", "skip_reason": EDITABLE_SKIP_REASON}]}
 
         errors, matched = validate_report(report, [])
 
@@ -122,7 +122,11 @@ class TestDependencyAudit(unittest.TestCase):
         }
         report = {
             "dependencies": [
-                {"name": "example-package", "version": "1.0.0", "vulns": [{"id": "GHSA-example"}]}
+                {
+                    "name": "example-package",
+                    "version": "1.0.0",
+                    "vulns": [{"id": "GHSA-example"}],
+                }
             ]
         }
 
@@ -136,7 +140,9 @@ class TestDependencyAudit(unittest.TestCase):
             policy = Path(directory) / "policy.json"
             policy.write_text(json.dumps({"exceptions": None}), encoding="utf-8")
 
-            with self.assertRaisesRegex(ValueError, "must contain an 'exceptions' list"):
+            with self.assertRaisesRegex(
+                ValueError, "must contain an 'exceptions' list"
+            ):
                 load_exceptions(policy)
 
     def test_exception_policy_rejects_malformed_python_version_scopes(self):
@@ -201,7 +207,9 @@ class TestDependencyAudit(unittest.TestCase):
             policy = Path(directory) / "policy.json"
             policy.write_text(json.dumps({"exceptions": []}), encoding="utf-8")
 
-            with patch("scripts.dependency_audit.subprocess.run", return_value=completed) as run:
+            with patch(
+                "scripts.dependency_audit.subprocess.run", return_value=completed
+            ) as run:
                 installed_result = run_audit(requirements, policy, installed=True)
                 requirements_result = run_audit(requirements, policy)
 
@@ -215,26 +223,35 @@ class TestDependencyAudit(unittest.TestCase):
             "--aliases=off",
             "--progress-spinner=off",
         ]
-        run.assert_has_calls([
-            call(
-                [*expected_common, "--local", "--skip-editable"],
-                capture_output=True,
-                text=True,
-                check=False,
-            ),
-            call(
-                [*expected_common, "-r", str(requirements)],
-                capture_output=True,
-                text=True,
-                check=False,
-            ),
-        ])
+        run.assert_has_calls(
+            [
+                call(
+                    [*expected_common, "--local", "--skip-editable"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ),
+                call(
+                    [*expected_common, "-r", str(requirements)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ),
+            ]
+        )
 
     def test_audit_source_arguments_are_mutually_exclusive(self):
-        argv = ["dependency_audit.py", "--requirements", "requirements.txt", "--installed"]
-        with patch("scripts.dependency_audit.run_audit") as audit, patch(
-            "sys.argv", argv
-        ), patch("sys.stderr", new_callable=lambda: io.StringIO()) as stderr:
+        argv = [
+            "dependency_audit.py",
+            "--requirements",
+            "requirements.txt",
+            "--installed",
+        ]
+        with (
+            patch("scripts.dependency_audit.run_audit") as audit,
+            patch("sys.argv", argv),
+            patch("sys.stderr", new_callable=lambda: io.StringIO()) as stderr,
+        ):
             with self.assertRaises(SystemExit) as raised:
                 main()
 

@@ -127,7 +127,12 @@ def encode_frame(payload: bytes) -> bytes:
         raise TypeError("frame payload must be bytes")
     if len(payload) > MAX_FRAME_LENGTH:
         raise ValueError("frame payload is too large")
-    return FRAME_MAGIC + bytes((FRAME_VERSION,)) + struct.pack("!I", len(payload)) + payload
+    return (
+        FRAME_MAGIC
+        + bytes((FRAME_VERSION,))
+        + struct.pack("!I", len(payload))
+        + payload
+    )
 
 
 def decode_header(header: bytes) -> int:
@@ -205,7 +210,9 @@ def _normalize_socket_request(
     normalized: dict[str, Any] = dict(_REQUEST_DEFAULTS) if apply_defaults else {}
     for field, value in payload.items():
         if not _valid_request_field(field, value):
-            raise SocketRequestError(f"socket payload field '{field}' has an invalid value")
+            raise SocketRequestError(
+                f"socket payload field '{field}' has an invalid value"
+            )
         if field in _REQUEST_FIELDS:
             normalized[field] = value
     return cast(ParsedSocketRequest, normalized)
@@ -315,13 +322,19 @@ def _normalize_socket_response(
         line_count = response.get("line_count")
         byte_size = response.get("byte_size")
         if not isinstance(capture_id, str):
-            raise SocketPayloadError("socket success response requires a capture_id string")
+            raise SocketPayloadError(
+                "socket success response requires a capture_id string"
+            )
         if not isinstance(label, str):
             raise SocketPayloadError("socket success response requires a label string")
         if not _is_integer(line_count, nonnegative=True):
-            raise SocketPayloadError("socket success response requires a non-negative line_count")
+            raise SocketPayloadError(
+                "socket success response requires a non-negative line_count"
+            )
         if not _is_integer(byte_size, nonnegative=True):
-            raise SocketPayloadError("socket success response requires a non-negative byte_size")
+            raise SocketPayloadError(
+                "socket success response requires a non-negative byte_size"
+            )
 
         normalized: dict[str, Any] = {
             "status": "ok",
@@ -333,7 +346,9 @@ def _normalize_socket_response(
         if "summary" in response:
             summary = response["summary"]
             if not isinstance(summary, dict):
-                raise SocketPayloadError("socket success response summary must be a JSON object")
+                raise SocketPayloadError(
+                    "socket success response summary must be a JSON object"
+                )
             normalized["summary"] = summary
         return cast(SocketResponse, normalized)
 
