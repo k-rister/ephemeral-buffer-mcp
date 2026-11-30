@@ -11,8 +11,8 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import AsyncMock, patch
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from jsonschema import Draft202012Validator
 
@@ -21,8 +21,8 @@ from ephemeral_buffer_mcp.config import DEFAULT_MAX_BUFFER_BYTES
 os.environ.setdefault("EPHEMERAL_DISABLE_SOCKET_SERVER", "1")
 os.environ.setdefault("EPHEMERAL_TEST_EMBEDDINGS", "1")
 
-import ephemeral_buffer_mcp.server as server
 import ephemeral_buffer_mcp.mcp_transport as mcp_transport
+import ephemeral_buffer_mcp.server as server
 import ephemeral_buffer_mcp.socket_transport as socket_transport
 import ephemeral_buffer_mcp.tools.execution as execution_tools
 import ephemeral_buffer_mcp.tools.execution_responses as execution_responses
@@ -61,18 +61,34 @@ class ToolRunner:
 class TestExecutionTools(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.runner = ToolRunner()
-        self.manager = PhaseExecutionManager(
-            self.directory.name,
-            max_output_bytes=server.engine.max_buffer_bytes,
-            command_runner=self.runner,
-        )
-        self.manager_patch = patch.object(server, "execution_manager", self.manager)
-        self.manager_patch.start()
-        self.addCleanup(self.manager_patch.stop)
-        server.engine.clear("all")
-        self.addCleanup(server.engine.clear, "all")
+        self._directory_cleanup_allowed = False
+        self._setup_failed = False
+        self.addCleanup(self._cleanup_directory)
+        try:
+            self.runner = ToolRunner()
+            self.manager = PhaseExecutionManager(
+                self.directory.name,
+                max_output_bytes=server.engine.max_buffer_bytes,
+                command_runner=self.runner,
+            )
+            self.manager_patch = patch.object(server, "execution_manager", self.manager)
+            self.manager_patch.start()
+            self.addCleanup(self.manager_patch.stop)
+            server.engine.clear("all")
+            self.addCleanup(server.engine.clear, "all")
+        except BaseException:
+            self._setup_failed = True
+            self._directory_cleanup_allowed = True
+            raise
+
+    def _cleanup_directory(self):
+        if not self._directory_cleanup_allowed:
+            return
+        try:
+            self.directory.cleanup()
+        except BaseException:
+            if not self._setup_failed:
+                raise
 
     def tearDown(self):
         shutdown_result = self.manager.shutdown(grace_seconds=10.0)
@@ -81,6 +97,7 @@ class TestExecutionTools(unittest.TestCase):
             [],
             "execution manager must finish background state writes before fixture cleanup",
         )
+        self._directory_cleanup_allowed = True
 
     @staticmethod
     def phase(name, command, **overrides):
@@ -2474,6 +2491,63 @@ class TestExecutionTools(unittest.TestCase):
 
         _started, result = asyncio.run(invoke())
         self.assertEqual(result["execution_status"], "completed")
+
+
+class CleanupPolicyProbe(TestExecutionTools):
+    def probe(self):
+        pass
+
+
+class TestExecutionToolsCleanupPolicy(unittest.TestCase):
+    def test_cleanup_waits_for_successful_shutdown(self):
+        directory = MagicMock()
+        manager = MagicMock()
+        manager.shutdown.return_value = {"unfinished_execution_ids": []}
+        case = CleanupPolicyProbe("probe")
+        case.directory = directory
+        case.manager = manager
+        case._directory_cleanup_allowed = False
+        case._setup_failed = False
+        case.addCleanup(case._cleanup_directory)
+
+        case.tearDown()
+        case.doCleanups()
+
+        directory.cleanup.assert_called_once_with()
+
+    def test_cleanup_is_skipped_when_shutdown_is_unfinished(self):
+        directory = MagicMock()
+        manager = MagicMock()
+        manager.shutdown.return_value = {"unfinished_execution_ids": ["execution"]}
+        case = CleanupPolicyProbe("probe")
+        case.directory = directory
+        case.manager = manager
+        case._directory_cleanup_allowed = False
+        case._setup_failed = False
+        case.addCleanup(case._cleanup_directory)
+
+        with self.assertRaises(AssertionError):
+            case.tearDown()
+        case.doCleanups()
+
+        directory.cleanup.assert_not_called()
+
+    def test_setup_failure_cleans_directory(self):
+        directory = MagicMock()
+        case = CleanupPolicyProbe("probe")
+        with (
+            patch.object(tempfile, "TemporaryDirectory", return_value=directory),
+            patch.object(
+                sys.modules[__name__],
+                "PhaseExecutionManager",
+                side_effect=RuntimeError("setup failed"),
+            ),
+        ):
+            with self.assertRaises(RuntimeError):
+                case.setUp()
+            case.doCleanups()
+
+        directory.cleanup.assert_called_once_with()
 
 
 if __name__ == "__main__":

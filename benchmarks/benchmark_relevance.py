@@ -12,7 +12,6 @@ from typing import Any
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
-
 SCHEMA_VERSION = 1
 FIXTURE_VERSION = 2
 SEMANTIC_CANDIDATE_LINES = 8
@@ -379,6 +378,8 @@ def load_baseline(path: Path) -> dict[str, Any]:
         baseline = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"invalid relevance baseline {path}: {exc}") from exc
+    if not isinstance(baseline, dict):
+        raise ValueError("relevance baseline must be a JSON object")
     if baseline.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("relevance baseline schema_version does not match benchmark")
     if baseline.get("fixture_version") != FIXTURE_VERSION:

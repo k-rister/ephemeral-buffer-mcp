@@ -4,9 +4,9 @@ import io
 import json
 import os
 import runpy
-import socket
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -14,17 +14,16 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import ephemeral_buffer_mcp.cli as cli
+import ephemeral_buffer_mcp.socket_protocol as socket_protocol
+from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
+from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.socket_protocol import (
     FRAME_HEADER_SIZE,
     decode_header,
     encode_frame,
 )
-import ephemeral_buffer_mcp.socket_protocol as socket_protocol
-from ephemeral_buffer_mcp.config import load_settings
-from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
-
-import ephemeral_buffer_mcp.cli as cli
-
 from tests.paths import REPOSITORY_ROOT
 
 TEST_ENV_WRAPPER = REPOSITORY_ROOT / "scripts" / "with-test-env.sh"

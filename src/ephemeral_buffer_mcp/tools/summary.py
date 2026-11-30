@@ -6,10 +6,10 @@ import json
 from typing import Any, Optional
 
 from ..mcp_response import ToolErrorEnvelope, ToolResponseEnvelope
-from ._context import active_engine
-from .formatting import summary_payload
 from ..response_formatting import bounded_summary_text
 from ..response_limits import SUMMARY_LABEL_MAX_BYTES
+from ._context import active_engine
+from .formatting import summary_payload
 
 
 def summary_json(

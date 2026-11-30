@@ -2,9 +2,9 @@
 
 import ctypes
 import errno
-import os
 import logging
 import math
+import os
 import select
 import selectors
 import signal
@@ -15,8 +15,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Callable, Iterable, Optional, Tuple
-from .logging_utils import get_logger, log_event
 
+from .logging_utils import get_logger, log_event
 
 LOGGER = get_logger("capture")
 PROCESS_MARKER_ENV = "EPHEMERAL_EXECUTION_PROCESS_MARKER"

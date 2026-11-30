@@ -3,7 +3,6 @@
 import io
 import json
 import unittest
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -11,7 +10,6 @@ from unittest.mock import patch
 import benchmarks.benchmark_relevance as benchmark_relevance
 import benchmarks.workload_results as wr
 import ephemeral_buffer_mcp.semantic_index as semantic_index
-from ephemeral_buffer_mcp.engine import EphemeralEngine
 from benchmarks.benchmark_relevance import (
     _expected_range_rank,
     compare_relevance,
@@ -20,6 +18,7 @@ from benchmarks.benchmark_relevance import (
     run_relevance_benchmark,
     workload_result,
 )
+from ephemeral_buffer_mcp.engine import EphemeralEngine
 from tests.paths import REPOSITORY_ROOT
 
 RELEVANCE_BASELINE = (
@@ -152,6 +151,13 @@ class TestRelevanceBenchmark(unittest.TestCase):
                 '"tolerances": {}, "summaries": {}}',
                 encoding="utf-8",
             )
+            with self.assertRaises(ValueError):
+                load_baseline(path)
+
+    def test_baseline_loader_rejects_non_object_json(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline.json"
+            path.write_text("[]", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_baseline(path)
 

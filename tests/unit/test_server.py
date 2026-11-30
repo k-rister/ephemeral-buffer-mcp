@@ -1,8 +1,6 @@
 """Unit tests for MCP tool validation, response formatting, and socket IPC."""
 
 import asyncio
-from contextvars import ContextVar
-from concurrent.futures import Future
 import io
 import json
 import math
@@ -17,15 +15,25 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
+from concurrent.futures import Future
+from contextvars import ContextVar
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call, patch
 
 from pydantic import ValidationError
 
 import ephemeral_buffer_mcp
+import ephemeral_buffer_mcp.admission as admission
+import ephemeral_buffer_mcp.config as config
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
+from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.metrics import LocalMetrics
+from ephemeral_buffer_mcp.schema_versions import (
+    CAPTURE_SUMMARY_SCHEMA_VERSION,
+    CONSOLIDATED_CAPTURE_SCHEMA_VERSION,
+    TOOL_RESPONSE_SCHEMA_VERSION,
+)
 from ephemeral_buffer_mcp.socket_protocol import (
     FRAME_HEADER_SIZE,
     FRAME_MAGIC,
@@ -33,14 +41,6 @@ from ephemeral_buffer_mcp.socket_protocol import (
     decode_socket_response,
     encode_frame,
     encode_socket_request,
-)
-import ephemeral_buffer_mcp.config as config
-import ephemeral_buffer_mcp.admission as admission
-from ephemeral_buffer_mcp.config import load_settings
-from ephemeral_buffer_mcp.schema_versions import (
-    CAPTURE_SUMMARY_SCHEMA_VERSION,
-    CONSOLIDATED_CAPTURE_SCHEMA_VERSION,
-    TOOL_RESPONSE_SCHEMA_VERSION,
 )
 
 
@@ -79,31 +79,31 @@ CAPTURE_SUMMARY_BASE_KEYS = {
 }
 
 os.environ.setdefault("EPHEMERAL_DISABLE_SOCKET_SERVER", "1")
+import ephemeral_buffer_mcp.mcp_transport as mcp_transport
 import ephemeral_buffer_mcp.server as server
 import ephemeral_buffer_mcp.socket_transport as socket_transport
-import ephemeral_buffer_mcp.mcp_transport as mcp_transport
-from ephemeral_buffer_mcp.mcp_response import _query_marker_line
 import ephemeral_buffer_mcp.tools.capture as capture_tools
 import ephemeral_buffer_mcp.tools.configuration as configuration_tools
-import ephemeral_buffer_mcp.tools.formatting as formatting_tools
 import ephemeral_buffer_mcp.tools.diagnostics as diagnostics_tools
 import ephemeral_buffer_mcp.tools.execution as execution_tools
+import ephemeral_buffer_mcp.tools.formatting as formatting_tools
 import ephemeral_buffer_mcp.tools.instrumentation as instrumentation_tools
+import ephemeral_buffer_mcp.tools.registry as tool_registry
 import ephemeral_buffer_mcp.tools.retrieval as retrieval_tools
 import ephemeral_buffer_mcp.tools.search as search_tools
-import ephemeral_buffer_mcp.tools.registry as tool_registry
+from ephemeral_buffer_mcp.admission import (
+    AdmissionBusyError,
+    AdmissionMetrics,
+    BoundedAdmissionGate,
+    admission_snapshot,
+)
+from ephemeral_buffer_mcp.mcp_response import _query_marker_line
 from ephemeral_buffer_mcp.tools.registry import (
     get_socket_tool_registration,
     get_tool_categories,
     get_tool_names,
     get_tool_registration,
     register_tool,
-)
-from ephemeral_buffer_mcp.admission import (
-    AdmissionBusy,
-    AdmissionMetrics,
-    BoundedAdmissionGate,
-    admission_snapshot,
 )
 
 
@@ -698,7 +698,7 @@ class TestServerTools(unittest.TestCase):
     def test_admission_busy_responses_match_tool_return_shapes_and_reserved_lane(self):
         class BusyGate:
             async def acquire(self, work_type):
-                raise AdmissionBusy(work_type)
+                raise AdmissionBusyError(work_type)
 
         async def exercise():
             adapters = {}
@@ -3327,6 +3327,7 @@ class TestServerTools(unittest.TestCase):
 
     def test_metrics_snapshot_file_refreshes_after_async_index_completion(self):
         import numpy as numpy_module
+
         import ephemeral_buffer_mcp.semantic_index as semantic_index
         from ephemeral_buffer_mcp.engine import EphemeralEngine
 

@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import benchmarks.workload_results as wr
-from .benchmark_latency import _nearest_rank
 from ephemeral_buffer_mcp.capture_utils import run_command_bounded
 from ephemeral_buffer_mcp.engine import EphemeralEngine
+
+from .benchmark_latency import _nearest_rank
 
 SCHEMA_VERSION = 1
 DEFAULT_LINE_COUNTS = (16, 256, 2048)

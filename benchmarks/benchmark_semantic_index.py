@@ -20,7 +20,6 @@ from typing import Any
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
-
 SCHEMA_VERSION = 3
 FIXTURE_VERSION = 2
 DEFAULT_LINE_COUNTS = (16, 256, 2048, 8192)

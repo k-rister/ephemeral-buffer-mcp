@@ -9,7 +9,6 @@ from functools import lru_cache
 from statistics import NormalDist
 from typing import Any, Sequence
 
-
 _NORMAL = NormalDist()
 
 

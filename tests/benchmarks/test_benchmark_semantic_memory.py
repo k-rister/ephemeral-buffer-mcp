@@ -186,7 +186,7 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
     def test_main_validates_budget_exceeded_fallback_searches(self):
         valid_search = {
             "semantic_coverage": "unavailable",
-            "semantic_fallback": "SemanticIndexBudgetExceeded",
+            "semantic_fallback": "SemanticIndexBudgetExceededError",
             "matches": [{"matched_range": "L00001-L00004"}],
         }
         valid, engine = self._run_budget_exceeded_main(
