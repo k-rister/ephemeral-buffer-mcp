@@ -3,23 +3,24 @@ MCP Server for Ephemeral Command Output Hybrid Search.
 Supports stdio MCP protocol and Unix Domain Socket IPC for CLI piping.
 """
 
+import asyncio
 import atexit
 import dataclasses
-import asyncio
 import json
-import os
-from contextvars import ContextVar, copy_context
-import threading
 import logging
-import time
+import os
 import tempfile
+import threading
+import time
 import uuid
-from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from functools import partial
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Dict, Optional
+
 from .config import (
     DEFAULT_SHUTDOWN_GRACE_SECONDS,
     cleanup_execution_state_dir,
@@ -35,36 +36,56 @@ if __name__ == "__main__":
     raise SystemExit(0)
 
 SETTINGS = startup_settings()
+from .admission import (
+    ADMISSION_METRICS,
+    MAX_ACTIVE_DIAGNOSTIC_WORK,
+    MAX_ACTIVE_SOCKET_CLIENTS,
+    MAX_ACTIVE_TOOL_WORK,
+    AdmissionBusyError,
+)
 from .engine import (
-    EphemeralEngine,
     MAX_CAPTURE_EVICTION_DETAILS as MAX_CAPTURE_EVICTION_DETAILS,
 )
-from .mcp_response import (
-    call_tool_result_bytes,
-    ToolErrorEnvelope as ToolErrorEnvelope,
-    ToolResponseEnvelope as ToolResponseEnvelope,
-)
-from .response_limits import (
-    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES as MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-    MCP_TOOL_RESPONSE_MAX_BYTES as MCP_TOOL_RESPONSE_MAX_BYTES,
-    SEARCH_QUERY_MAX_BYTES as SEARCH_QUERY_MAX_BYTES,
-    SEARCH_RESPONSE_MAX_BYTES as SEARCH_RESPONSE_MAX_BYTES,
-    SUMMARY_COMMAND_MAX_BYTES as SUMMARY_COMMAND_MAX_BYTES,
-    SUMMARY_COMMAND_TRUNCATION_MARKER as SUMMARY_COMMAND_TRUNCATION_MARKER,
-    SUMMARY_LABEL_MAX_BYTES as SUMMARY_LABEL_MAX_BYTES,
-    SUMMARY_LABEL_TRUNCATION_MARKER as SUMMARY_LABEL_TRUNCATION_MARKER,
+from .engine import (
+    EphemeralEngine,
 )
 from .execution import (
     PhaseExecutionManager,
 )
 from .logging_utils import get_logger, log_event
+from .mcp_response import (
+    ToolErrorEnvelope as ToolErrorEnvelope,
+)
+from .mcp_response import (
+    ToolResponseEnvelope as ToolResponseEnvelope,
+)
+from .mcp_response import (
+    call_tool_result_bytes,
+)
 from .metrics import LocalMetrics
-from .admission import (
-    ADMISSION_METRICS,
-    AdmissionBusy,
-    MAX_ACTIVE_DIAGNOSTIC_WORK,
-    MAX_ACTIVE_SOCKET_CLIENTS,
-    MAX_ACTIVE_TOOL_WORK,
+from .response_limits import (
+    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES as MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+)
+from .response_limits import (
+    MCP_TOOL_RESPONSE_MAX_BYTES as MCP_TOOL_RESPONSE_MAX_BYTES,
+)
+from .response_limits import (
+    SEARCH_QUERY_MAX_BYTES as SEARCH_QUERY_MAX_BYTES,
+)
+from .response_limits import (
+    SEARCH_RESPONSE_MAX_BYTES as SEARCH_RESPONSE_MAX_BYTES,
+)
+from .response_limits import (
+    SUMMARY_COMMAND_MAX_BYTES as SUMMARY_COMMAND_MAX_BYTES,
+)
+from .response_limits import (
+    SUMMARY_COMMAND_TRUNCATION_MARKER as SUMMARY_COMMAND_TRUNCATION_MARKER,
+)
+from .response_limits import (
+    SUMMARY_LABEL_MAX_BYTES as SUMMARY_LABEL_MAX_BYTES,
+)
+from .response_limits import (
+    SUMMARY_LABEL_TRUNCATION_MARKER as SUMMARY_LABEL_TRUNCATION_MARKER,
 )
 
 _call_tool_result_bytes = call_tool_result_bytes
@@ -159,7 +180,7 @@ async def _run_admitted_tool_call(
     call_id, cancellation_event = registered_call
     try:
         ticket = await admission_gate_factory(lane).acquire(work_type)
-    except AdmissionBusy:
+    except AdmissionBusyError:
         service_context.finish_tool_call(call_id)
         log_event(
             LOGGER,

@@ -7,17 +7,20 @@ from typing import Any, Dict, List, Optional
 from ..engine import MAX_CAPTURE_EVICTION_DETAILS
 from ..response_formatting import (
     bounded_json_text as bounded_json_text,
+)
+from ..response_formatting import (
     bounded_summary_text,
+)
+from ..response_formatting import (
     truncate_utf8_with_marker as truncate_utf8_with_marker,
 )
-from ..schema_versions import CAPTURE_SUMMARY_SCHEMA_VERSION
-
 from ..response_limits import (
     SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
     SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
     SUMMARY_LABEL_MAX_BYTES,
     SUMMARY_LABEL_TRUNCATION_MARKER,
 )
+from ..schema_versions import CAPTURE_SUMMARY_SCHEMA_VERSION
 
 
 def _bounded_diff_file_map(

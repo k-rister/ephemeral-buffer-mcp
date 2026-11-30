@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 from .response_formatting import bounded_summary_text
 from .schema_versions import TOOL_RESPONSE_SCHEMA_VERSION
 
-
 COMPACT_MATCH_LIMIT = 5
 COMPACT_MATCH_SNIPPET_MAX_BYTES = 1024
 COMPACT_PREVIEW_MAX_BYTES = 1024

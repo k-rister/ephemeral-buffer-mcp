@@ -1,8 +1,8 @@
 """Tests for the Codex-specific agent A/B runner."""
 
 import argparse
-import copy
 import contextlib
+import copy
 import io
 import json
 import os
@@ -16,7 +16,6 @@ from unittest.mock import patch
 
 import benchmarks.run_codex_agent_ab as run_codex_agent_ab
 import benchmarks.workload_results as wr
-from benchmarks.codex_profile import validate_codex_profile
 from benchmarks.benchmark_agent_ab import (
     TASK_FIXTURE_VERSION,
     build_schedule,
@@ -26,18 +25,19 @@ from benchmarks.benchmark_agent_ab_fixtures import build_manifest
 from benchmarks.benchmark_agent_ab_repository_fixture import (
     build_manifest as build_repository_manifest,
 )
+from benchmarks.codex_profile import validate_codex_profile
 from benchmarks.run_codex_agent_ab import (
+    _criterion_text_hits,
     _data_path_bytes,
     _event_metrics,
-    _mcp_tool_failures,
-    _mcp_invocation_timeout_summary,
-    _criterion_text_hits,
     _line_reference_diagnostics,
     _load_manifest,
+    _mcp_invocation_timeout_summary,
     _mcp_result_criterion_exposure,
+    _mcp_tool_failures,
     _run_codex_process,
-    _signal_retrieved,
     _run_one,
+    _signal_retrieved,
     _status_peak_rss_bytes,
     _task_success,
     run_schedule,

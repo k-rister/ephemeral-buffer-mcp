@@ -8,9 +8,12 @@ from unittest.mock import patch
 
 import benchmarks.benchmark_routing as benchmark_routing
 import benchmarks.workload_results as wr
-from benchmarks.benchmark_latency import _nearest_rank, _summary as latency_summary
+from benchmarks.benchmark_latency import _nearest_rank
+from benchmarks.benchmark_latency import _summary as latency_summary
 from benchmarks.benchmark_routing import (
     _summary as routing_summary,
+)
+from benchmarks.benchmark_routing import (
     run_benchmark,
     workload_result,
 )

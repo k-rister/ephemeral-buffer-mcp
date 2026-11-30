@@ -1,15 +1,15 @@
 import asyncio
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from mcp import Client
 
+import ephemeral_buffer_mcp.tools.retrieval as retrieval
 from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.mcp_response import ToolErrorEnvelope, ToolResponseEnvelope
 from ephemeral_buffer_mcp.response_limits import SEARCH_QUERY_MAX_BYTES
 from ephemeral_buffer_mcp.tools import instrumentation
-import ephemeral_buffer_mcp.tools.retrieval as retrieval
 from ephemeral_buffer_mcp.tools.request_context import current_mcp_supplied_arguments
 
 
