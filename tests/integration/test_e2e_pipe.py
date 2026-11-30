@@ -5,13 +5,14 @@ Test the end-to-end socket IPC and CLI piping against the running server.
 import os
 import select
 import socket
+import subprocess
 import sys
 import tempfile
 import time
-import subprocess
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+
 from ephemeral_buffer_mcp.server import (
     SOCKET_JSON_MAX_EXPANSION,
     SOCKET_PAYLOAD_OVERHEAD,

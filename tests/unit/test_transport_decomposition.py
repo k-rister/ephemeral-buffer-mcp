@@ -1,19 +1,22 @@
 """Regression checks for lazy transports and the stable MCP tool contract."""
 
-import asyncio
 import ast
-from importlib import import_module
+import asyncio
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from importlib import import_module
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from jsonschema import Draft202012Validator
 
+import ephemeral_buffer_mcp.mcp_transport as mcp_transport
+import ephemeral_buffer_mcp.server as server
+import ephemeral_buffer_mcp.tools.retrieval as retrieval_tools
 from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.mcp_response import (
@@ -22,9 +25,10 @@ from ephemeral_buffer_mcp.mcp_response import (
     structured_tool_output_schema,
 )
 from ephemeral_buffer_mcp.mcp_transport import _record_tool_response_bytes
-import ephemeral_buffer_mcp.server as server
-import ephemeral_buffer_mcp.mcp_transport as mcp_transport
-import ephemeral_buffer_mcp.tools.retrieval as retrieval_tools
+from ephemeral_buffer_mcp.tools.payloads import (
+    PAYLOAD_CONTRACTS,
+    PAYLOAD_SCHEMA_VERSIONS,
+)
 from ephemeral_buffer_mcp.tools.registry import (
     TOOL_CATEGORIES,
     get_tool_categories,
@@ -32,10 +36,6 @@ from ephemeral_buffer_mcp.tools.registry import (
     get_tool_registration,
     get_tool_registrations,
     register_tool,
-)
-from ephemeral_buffer_mcp.tools.payloads import (
-    PAYLOAD_CONTRACTS,
-    PAYLOAD_SCHEMA_VERSIONS,
 )
 
 

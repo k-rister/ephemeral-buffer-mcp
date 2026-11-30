@@ -657,8 +657,7 @@ if ! {
         printf 'Native JSON is under `baseline/native/` and `candidate/native/` where supported; common result JSON is under each revision’s `results/`.\n'
     fi
     printf 'Compare JSON is under `comparisons/`; command logs are under `logs/`. Missing or incompatible results are recorded above or in each comparison.\n'
-} > "$output_dir/REPORT.md"
-then
+} > "$output_dir/REPORT.md"; then
     failures=$((failures + 1))
     record_status failed write-report - "report generation failed"
     printf 'Failed to write REPORT.md.\n' >&2

@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from typing import Any
 
-
 _SUPPLIED_ARGUMENTS: ContextVar[frozenset[str] | None] = ContextVar(
     "ephemeral_mcp_supplied_arguments", default=None
 )

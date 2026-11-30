@@ -5,9 +5,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from pathlib import Path
 
 import scripts.release_checks as release_checks
 from scripts.release_checks import (
@@ -19,8 +19,8 @@ from scripts.release_checks import (
     package_version,
     run,
     tag_version,
-    validate_metadata,
     validate_distribution_metadata,
+    validate_metadata,
     validate_source_state,
 )
 from tests.paths import REPOSITORY_ROOT
@@ -45,7 +45,7 @@ class TestReleaseChecks(unittest.TestCase):
             with project.open("rb") as stream:
                 build_system = release_checks.tomllib.load(stream)["build-system"]
 
-            self.assertIn("setuptools>=77", build_system["requires"])
+            self.assertIn("setuptools==84.2.1", build_system["requires"])
 
     def test_wheel_discovers_the_runtime_package_from_src(self):
         project = REPOSITORY_ROOT / "pyproject.toml"

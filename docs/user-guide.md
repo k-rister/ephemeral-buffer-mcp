@@ -6,7 +6,7 @@ This guide covers installation, client setup, command capture, and privacy contr
 
 ### Requirements
 
-- Python 3.11 or newer
+- Python 3.11 or 3.12 (3.11 is the minimum supported version)
 - MCP Python SDK (`mcp`) 2.3.0 or newer within the 2.x series
 - A supported MCP client if you want to use the server from an AI coding assistant
 - Network access on first use if the full install needs to download its embedding model
@@ -488,7 +488,7 @@ with `EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES`. It counts UTF-8 bytes across
 semantic windows, including overlap. Above the limit, EB skips embedding
 inference for that capture and returns BM25 results for semantic and hybrid
 requests with `semantic_coverage: unavailable` and
-`semantic_fallback: SemanticIndexBudgetExceeded`. The capture remains fully
+`semantic_fallback: SemanticIndexBudgetExceededError`. The capture remains fully
 available to lexical search and exact slices. These are inference-work bounds,
 not a process RSS limit; effective values and over-budget capture counts appear
 in buffer stats and runtime diagnostics.

@@ -8,7 +8,8 @@ import os
 import platform
 import re
 import time
-from importlib.metadata import PackageNotFoundError, version as package_version
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Optional
 
@@ -17,10 +18,20 @@ from ..config import startup_settings
 from ..logging_utils import get_logger
 from ._context import (
     active_engine as _active_engine,
+)
+from ._context import (
     active_metrics as _active_metrics,
+)
+from ._context import (
     active_service_context as _active_service_context,
+)
+from ._context import (
     active_settings as _active_settings,
+)
+from ._context import (
     metrics_snapshot as _metrics_snapshot,
+)
+from ._context import (
     server_started_at as _server_started_at,
 )
 from .instrumentation import _instrument_tool

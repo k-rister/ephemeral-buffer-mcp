@@ -2,7 +2,6 @@
 
 import ctypes
 import errno
-from concurrent.futures import Future
 import io
 import json
 import os
@@ -11,9 +10,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import threading
+import time
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -22,11 +22,11 @@ import ephemeral_buffer_mcp.execution as execution
 import ephemeral_buffer_mcp.process_control as process_control
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
 from ephemeral_buffer_mcp.execution import (
+    MAX_EXECUTION_PHASES,
+    MAX_PHASE_ATTEMPTS,
+    MAX_PHASE_NAME_BYTES,
     ExecutionBusyError,
     ExecutionStore,
-    MAX_EXECUTION_PHASES,
-    MAX_PHASE_NAME_BYTES,
-    MAX_PHASE_ATTEMPTS,
     PhaseExecutionManager,
 )
 

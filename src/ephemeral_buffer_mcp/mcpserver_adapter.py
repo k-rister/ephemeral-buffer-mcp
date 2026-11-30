@@ -16,14 +16,13 @@ from contextlib import ExitStack
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Callable
 
-from pydantic import PrivateAttr, ValidationError
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
+from pydantic import PrivateAttr, ValidationError
 
 from .tools.request_context import (
     capture_mcp_supplied_arguments,
     reset_mcp_supplied_arguments,
 )
-
 
 _LOGGER = logging.getLogger("mcpserver_adapter")
 _STATE_LOCK = threading.Lock()
