@@ -93,13 +93,15 @@ def _render_search_text(
             if exact_lines
             else "Exact lexical hit lines: none (semantic-only match or no exact token hit)"
         )
-        out.extend([
-            f"### Match #{index} (Score: {match.get('score', 0)}, Range: {match.get('matched_range', 'unknown')}, Context: {match.get('context_range', 'unknown')})",
-            line_summary,
-            "```text",
-            str(match.get("snippet", "")),
-            "```\n",
-        ])
+        out.extend(
+            [
+                f"### Match #{index} (Score: {match.get('score', 0)}, Range: {match.get('matched_range', 'unknown')}, Context: {match.get('context_range', 'unknown')})",
+                line_summary,
+                "```text",
+                str(match.get("snippet", "")),
+                "```\n",
+            ]
+        )
     if omitted:
         out.append(
             "Additional matches omitted because the structured search response reached "
@@ -120,12 +122,18 @@ def _search_capture_response(
     if not isinstance(query, str):
         message = "Search Error: query must be a string"
         return ToolResponseEnvelope(
-            status="error", error=ToolErrorEnvelope(code="invalid_query", message=message), text=message
+            status="error",
+            error=ToolErrorEnvelope(code="invalid_query", message=message),
+            text=message,
         )
     if len(query.encode("utf-8")) > SEARCH_QUERY_MAX_BYTES:
-        message = f"Search Error: query exceeds the {SEARCH_QUERY_MAX_BYTES:,}-byte limit"
+        message = (
+            f"Search Error: query exceeds the {SEARCH_QUERY_MAX_BYTES:,}-byte limit"
+        )
         return ToolResponseEnvelope(
-            status="error", error=ToolErrorEnvelope(code="query_too_large", message=message), text=message
+            status="error",
+            error=ToolErrorEnvelope(code="query_too_large", message=message),
+            text=message,
         )
     response_budget = SEARCH_RESPONSE_MAX_BYTES
     payload_schema_version = (
@@ -163,8 +171,16 @@ def _search_capture_response(
     metadata = {
         key: res[key]
         for key in (
-            "capture_id", "label", "total_lines", "mode", "query", "semantic_coverage",
-            "semantic_fallback", "semantic_index_state", "semantic_wait_seconds", "message",
+            "capture_id",
+            "label",
+            "total_lines",
+            "mode",
+            "query",
+            "semantic_coverage",
+            "semantic_fallback",
+            "semantic_index_state",
+            "semantic_wait_seconds",
+            "message",
         )
         if key in res
     }
@@ -189,19 +205,30 @@ def _search_capture_response(
             SEARCH_STRUCTURED_CONTEXT_MAX_BYTES,
             "... [raw context truncated; use get_capture_slice for full content] ...",
         )
-        structured_matches.append({
-            key: match[key]
-            for key in (
-                "chunk_id", "chunk_index", "score", "matched_range", "matched_line_numbers", "context_range",
-                "context_start_line", "context_end_line",
-            )
-            if key in match
-        } | {
-            "snippet": snippet,
-            "snippet_truncated": snippet_truncated or bool(match.get("snippet_truncated")),
-            "context": context,
-            "context_truncated": context_truncated or bool(match.get("context_truncated")),
-        })
+        structured_matches.append(
+            {
+                key: match[key]
+                for key in (
+                    "chunk_id",
+                    "chunk_index",
+                    "score",
+                    "matched_range",
+                    "matched_line_numbers",
+                    "context_range",
+                    "context_start_line",
+                    "context_end_line",
+                )
+                if key in match
+            }
+            | {
+                "snippet": snippet,
+                "snippet_truncated": snippet_truncated
+                or bool(match.get("snippet_truncated")),
+                "context": context,
+                "context_truncated": context_truncated
+                or bool(match.get("context_truncated")),
+            }
+        )
 
     selected: List[Dict[str, Any]] = []
     best: Optional[ToolResponseEnvelope] = None
@@ -217,14 +244,19 @@ def _search_capture_response(
         candidate = ToolResponseEnvelope(
             status="ok",
             data=data,
-            text=_render_search_text(text_result, candidate_matches, omitted=omitted, query=query),
+            text=_render_search_text(
+                text_result, candidate_matches, omitted=omitted, query=query
+            ),
             truncated=omitted,
             payload_schema_version=payload_schema_version,
         )
-        if _call_tool_result_bytes(
-            candidate,
-            compact_text=_compact_tool_results_enabled_for_mcp(__invocation_mode),
-        ) > response_budget:
+        if (
+            _call_tool_result_bytes(
+                candidate,
+                compact_text=_compact_tool_results_enabled_for_mcp(__invocation_mode),
+            )
+            > response_budget
+        ):
             break
         selected.append(match)
         best = candidate
@@ -232,7 +264,12 @@ def _search_capture_response(
     if best is None and engine_matches:
         # The normal per-match caps leave room for the first match, but retain a
         # stable bounded response if a future metadata field changes that.
-        data = {**metadata, "matches": [], "match_count": 0, "available_match_count": len(engine_matches)}
+        data = {
+            **metadata,
+            "matches": [],
+            "match_count": 0,
+            "available_match_count": len(engine_matches),
+        }
         text = _render_search_text(text_result, [], omitted=True, query=query)
         best = ToolResponseEnvelope(
             status="ok",
@@ -267,7 +304,12 @@ def _search_capture_response(
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["search_capture"],
 )
 def search_capture(
-    query: Annotated[str, Field(description=f"Search text; at most {SEARCH_QUERY_MAX_BYTES:,} UTF-8 bytes.")],
+    query: Annotated[
+        str,
+        Field(
+            description=f"Search text; at most {SEARCH_QUERY_MAX_BYTES:,} UTF-8 bytes."
+        ),
+    ],
     mode: Literal["hybrid", "bm25", "semantic"] = "hybrid",
     capture_id: Annotated[
         str,
@@ -292,7 +334,9 @@ def search_capture(
     `semantic_coverage: complete` means indexed; not every token is embedded.
     Long lines may be token-truncated.
     """
-    return search_capture_result(query, mode, capture_id, top_k, context_lines).text or ""
+    return (
+        search_capture_result(query, mode, capture_id, top_k, context_lines).text or ""
+    )
 
 
 def search_capture_result(

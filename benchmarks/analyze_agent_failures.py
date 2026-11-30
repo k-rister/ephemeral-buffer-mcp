@@ -72,7 +72,9 @@ def _schedule_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
-def _sequence_by_key(items: Iterable[dict[str, Any]]) -> dict[tuple[str, int, str], int]:
+def _sequence_by_key(
+    items: Iterable[dict[str, Any]],
+) -> dict[tuple[str, int, str], int]:
     result = {}
     for item in items:
         try:
@@ -88,7 +90,9 @@ def _lifecycle_path(root: Path | None, sequence: int | None, mode: str) -> Path 
     return Path(root) / f"{sequence:03d}-{mode}.jsonl"
 
 
-def _failure_trace_path(root: Path | None, sequence: int | None, mode: str) -> Path | None:
+def _failure_trace_path(
+    root: Path | None, sequence: int | None, mode: str
+) -> Path | None:
     if root is None or sequence is None:
         return None
     return Path(root) / f"{sequence:04d}-{mode}" / "stdout.jsonl"
@@ -112,7 +116,11 @@ def _parse_timestamp(value: Any) -> datetime_module.datetime | None:
 def _timestamp_text(value: datetime_module.datetime | None) -> str | None:
     if value is None:
         return None
-    return value.astimezone(datetime_module.timezone.utc).isoformat().replace("+00:00", "Z")
+    return (
+        value.astimezone(datetime_module.timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
 
 
 def _safe_call_id(value: Any) -> str | None:
@@ -282,7 +290,9 @@ def _last_tool_state(
     return {
         "last_tool_event": summary.get("last_tool_event", lifecycle["last_tool_event"]),
         "last_tool_name": summary.get("last_tool_name", lifecycle["last_tool_name"]),
-        "last_tool_call_id": summary.get("last_tool_call_id", lifecycle["last_tool_call_id"]),
+        "last_tool_call_id": summary.get(
+            "last_tool_call_id", lifecycle["last_tool_call_id"]
+        ),
     }
 
 
@@ -351,8 +361,24 @@ def _classify_timeout(
     inactivity_threshold_seconds: float,
 ) -> dict[str, Any]:
     timing = _timing(record, metadata, lifecycle)
-    pending_calls = int(record.get("mcp_invocation_timeout", {}).get("pending_tool_calls", lifecycle["pending_tool_calls"])) if isinstance(record.get("mcp_invocation_timeout"), dict) else lifecycle["pending_tool_calls"]
-    no_tool_event = bool(record.get("mcp_invocation_timeout", {}).get("no_tool_event", lifecycle["no_tool_event"])) if isinstance(record.get("mcp_invocation_timeout"), dict) else lifecycle["no_tool_event"]
+    pending_calls = (
+        int(
+            record.get("mcp_invocation_timeout", {}).get(
+                "pending_tool_calls", lifecycle["pending_tool_calls"]
+            )
+        )
+        if isinstance(record.get("mcp_invocation_timeout"), dict)
+        else lifecycle["pending_tool_calls"]
+    )
+    no_tool_event = (
+        bool(
+            record.get("mcp_invocation_timeout", {}).get(
+                "no_tool_event", lifecycle["no_tool_event"]
+            )
+        )
+        if isinstance(record.get("mcp_invocation_timeout"), dict)
+        else lifecycle["no_tool_event"]
+    )
     if source_timeout and replay is not None and replay.get("completed") is True:
         category = "not-reproduced"
     elif pending_calls > 0 or no_tool_event:
@@ -450,17 +476,21 @@ def _validation_groups(
             grouped[key].append(duration)
     result = []
     for key, durations in sorted(grouped.items(), key=lambda item: repr(item[0])):
-        tool, error_code, shape, result_status, capture_id_supplied, cursor_supplied = key
-        result.append({
-            "tool": tool,
-            "error_code": error_code,
-            "request_shape": dict(shape),
-            "result_status": result_status,
-            "capture_id_supplied": capture_id_supplied,
-            "cursor_supplied": cursor_supplied,
-            "count": len(durations),
-            "mean_duration_ms": sum(durations) / len(durations),
-        })
+        tool, error_code, shape, result_status, capture_id_supplied, cursor_supplied = (
+            key
+        )
+        result.append(
+            {
+                "tool": tool,
+                "error_code": error_code,
+                "request_shape": dict(shape),
+                "result_status": result_status,
+                "capture_id_supplied": capture_id_supplied,
+                "cursor_supplied": cursor_supplied,
+                "count": len(durations),
+                "mean_duration_ms": sum(durations) / len(durations),
+            }
+        )
     return result
 
 
@@ -511,7 +541,9 @@ def build_analysis(
         sequence = sequences.get(key)
         lifecycle_path = _lifecycle_path(lifecycle_dir, sequence, key[2])
         trace_path = _failure_trace_path(failure_traces_dir, sequence, key[2])
-        metadata_path = trace_path.parent / "metadata.json" if trace_path is not None else None
+        metadata_path = (
+            trace_path.parent / "metadata.json" if trace_path is not None else None
+        )
         lifecycle = _lifecycle_summary(lifecycle_path)
         trace = _trace_summary(trace_path)
         metadata = _metadata_summary(metadata_path)
@@ -635,11 +667,17 @@ def main() -> None:
         encoding="utf-8",
     )
     print(
-        json.dumps({
-            "timeout_classifications": analysis["summary"]["timeout_classifications"],
-            "validation_failure_events": analysis["summary"]["validation_failure_events"],
-            "output": str(args.output),
-        }),
+        json.dumps(
+            {
+                "timeout_classifications": analysis["summary"][
+                    "timeout_classifications"
+                ],
+                "validation_failure_events": analysis["summary"][
+                    "validation_failure_events"
+                ],
+                "output": str(args.output),
+            }
+        ),
         file=wr.report_stream(args.result),
     )
     if args.result:

@@ -92,9 +92,7 @@ SOCKET_JSON_MAX_EXPANSION = 6
 # executor, so EB work does not accumulate in asyncio's default executor queue.
 _WORK_EXECUTOR = ThreadPoolExecutor(
     max_workers=(
-        MAX_ACTIVE_TOOL_WORK
-        + MAX_ACTIVE_SOCKET_CLIENTS
-        + MAX_ACTIVE_DIAGNOSTIC_WORK
+        MAX_ACTIVE_TOOL_WORK + MAX_ACTIVE_SOCKET_CLIENTS + MAX_ACTIVE_DIAGNOSTIC_WORK
     ),
     thread_name_prefix="ephemeral-work",
 )
@@ -156,9 +154,7 @@ async def _run_admitted_tool_call(
             tool=tool_name,
             lane=lane,
         )
-        return await on_rejection(
-            "server_shutting_down", shutdown_message, call_id
-        )
+        return await on_rejection("server_shutting_down", shutdown_message, call_id)
 
     call_id, cancellation_event = registered_call
     try:
@@ -191,9 +187,7 @@ async def _run_admitted_tool_call(
             tool=tool_name,
             lane=lane,
         )
-        return await on_rejection(
-            "server_shutting_down", shutdown_message, call_id
-        )
+        return await on_rejection("server_shutting_down", shutdown_message, call_id)
 
     cancel_token = (
         _REQUEST_CANCEL_EVENT.set(cancellation_event)
@@ -252,7 +246,12 @@ _ENGINE_SETTING_ORIGIN_FIELDS = (
         "semantic_max_index_input_bytes",
         False,
     ),
-    ("semantic_prefetch_enabled", "semantic_prefetch_enabled", "semantic_prefetch", False),
+    (
+        "semantic_prefetch_enabled",
+        "semantic_prefetch_enabled",
+        "semantic_prefetch",
+        False,
+    ),
     (
         "semantic_prefetch_workers",
         "semantic_prefetch_workers",
@@ -261,7 +260,12 @@ _ENGINE_SETTING_ORIGIN_FIELDS = (
     ),
     ("semantic_chunk_lines", "semantic_chunk_lines", "semantic_chunk_lines", False),
     ("semantic_chunk_bytes", "semantic_chunk_bytes", "semantic_chunk_bytes", False),
-    ("semantic_chunk_overlap", "semantic_chunk_overlap", "semantic_chunk_overlap", False),
+    (
+        "semantic_chunk_overlap",
+        "semantic_chunk_overlap",
+        "semantic_chunk_overlap",
+        False,
+    ),
     ("semantic_wait_seconds", "semantic_wait_seconds", "semantic_wait_seconds", False),
 )
 
@@ -274,8 +278,10 @@ def _engine_setting_origins(settings, engine_options, supplied_engine):
         setting = getattr(settings, setting_name)
         if supplied_engine:
             origin = {"kind": "unknown", "reason": "engine supplied directly"}
-        elif option_name in options and options[option_name] is not None and (
-            not truthy_only or bool(options[option_name])
+        elif (
+            option_name in options
+            and options[option_name] is not None
+            and (not truthy_only or bool(options[option_name]))
         ):
             origin = {"kind": "engine_options", "option": option_name}
         else:
@@ -316,10 +322,14 @@ class ServiceContext:
         self.settings = settings
         self.metrics = metrics or LocalMetrics(enabled=settings.metrics_enabled.value)
         supplied_engine = engine is not None
-        self.engine = engine if supplied_engine else EphemeralEngine(
-            settings=settings,
-            metrics=self.metrics,
-            **(engine_options or {}),
+        self.engine = (
+            engine
+            if supplied_engine
+            else EphemeralEngine(
+                settings=settings,
+                metrics=self.metrics,
+                **(engine_options or {}),
+            )
         )
         self._engine_setting_origins = _engine_setting_origins(
             settings, engine_options, supplied_engine
@@ -369,7 +379,9 @@ class ServiceContext:
             if self._closing:
                 return None
             call_id = uuid.uuid4().hex
-            cancellation_event = threading.Event() if name == "execute_and_capture" else None
+            cancellation_event = (
+                threading.Event() if name == "execute_and_capture" else None
+            )
             self._active_tool_calls[call_id] = (name, cancellation_event)
             return call_id, cancellation_event
 
@@ -463,9 +475,7 @@ class ServiceContext:
             0.0,
             deadline - time.monotonic() - engine_grace,
         )
-        admission_drained = self.wait_for_tool_calls(
-            admission_wait
-        )
+        admission_drained = self.wait_for_tool_calls(admission_wait)
         engine_shutdown = self.engine.shutdown(
             timeout_seconds=max(0.0, deadline - time.monotonic())
         )
@@ -474,7 +484,9 @@ class ServiceContext:
             _write_metrics_snapshot(self)
         finally:
             with self._lifecycle_lock:
-                active_names = [name for name, _event in self._active_tool_calls.values()]
+                active_names = [
+                    name for name, _event in self._active_tool_calls.values()
+                ]
             is_private_state_dir = (
                 self.settings.identity.state_source
                 == "process:private temporary directory"
@@ -490,8 +502,12 @@ class ServiceContext:
                 "active_tool_types": sorted(set(active_names)),
                 "admission_active": admission_shutdown["admission_active"],
                 "admission_queued": admission_shutdown["admission_queued"],
-                "admission_active_by_type": admission_shutdown["admission_active_by_type"],
-                "admission_queued_by_type": admission_shutdown["admission_queued_by_type"],
+                "admission_active_by_type": admission_shutdown[
+                    "admission_active_by_type"
+                ],
+                "admission_queued_by_type": admission_shutdown[
+                    "admission_queued_by_type"
+                ],
                 "execution_state_dir_cleanup_skipped": state_dir_cleanup_skipped,
                 **execution_shutdown,
                 **engine_shutdown,
@@ -567,7 +583,9 @@ def create_service_context(
         )
         settings = dataclasses.replace(settings, identity=identity)
     if state_dir is not None:
-        identity = dataclasses.replace(settings.identity, state_dir=os.path.abspath(state_dir))
+        identity = dataclasses.replace(
+            settings.identity, state_dir=os.path.abspath(state_dir)
+        )
         identity = dataclasses.replace(
             identity,
             state_source="context:state_dir",
@@ -616,12 +634,16 @@ def _server_started_at() -> float:
 
 def _active_settings():
     context = _SERVICE_CONTEXT_OVERRIDE.get()
-    return SETTINGS if context is None or context is DEFAULT_SERVICES else context.settings
+    return (
+        SETTINGS if context is None or context is DEFAULT_SERVICES else context.settings
+    )
 
 
 def _active_metrics() -> LocalMetrics:
     context = _SERVICE_CONTEXT_OVERRIDE.get()
-    return METRICS if context is None or context is DEFAULT_SERVICES else context.metrics
+    return (
+        METRICS if context is None or context is DEFAULT_SERVICES else context.metrics
+    )
 
 
 def _active_engine() -> EphemeralEngine:
@@ -635,27 +657,11 @@ def _active_engine() -> EphemeralEngine:
 
 def _active_execution_manager():
     context = _SERVICE_CONTEXT_OVERRIDE.get()
-    return execution_manager if context is None or context is DEFAULT_SERVICES else context.execution_manager
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    return (
+        execution_manager
+        if context is None or context is DEFAULT_SERVICES
+        else context.execution_manager
+    )
 
 
 def _metrics_snapshot(
@@ -682,7 +688,9 @@ def _metrics_snapshot(
 
 def _write_metrics_snapshot(service_context: ServiceContext | None = None) -> None:
     """Persist an opt-in, content-free metrics snapshot for benchmark runners."""
-    context = service_context if service_context is not None else _active_service_context()
+    context = (
+        service_context if service_context is not None else _active_service_context()
+    )
     if service_context is None and context is DEFAULT_SERVICES:
         path = _active_settings().metrics_file.value
         metrics = _active_metrics()
@@ -705,16 +713,25 @@ def _write_metrics_snapshot(service_context: ServiceContext | None = None) -> No
                 delete=False,
             ) as temporary:
                 temporary_path = Path(temporary.name)
-                temporary.write(json.dumps(
-                    _metrics_snapshot(service_context=service_context, scope_key="process"),
-                    sort_keys=True,
-                ))
+                temporary.write(
+                    json.dumps(
+                        _metrics_snapshot(
+                            service_context=service_context, scope_key="process"
+                        ),
+                        sort_keys=True,
+                    )
+                )
                 temporary.flush()
                 os.fsync(temporary.fileno())
             os.replace(temporary_path, destination)
             temporary_path = None
         except Exception as exc:
-            log_event(LOGGER, logging.WARNING, "metrics_snapshot_write_failed", error_type=type(exc).__name__)
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "metrics_snapshot_write_failed",
+                error_type=type(exc).__name__,
+            )
         finally:
             if temporary_path is not None:
                 try:
@@ -799,7 +816,12 @@ def __getattr__(name: str):
         registrations = module.load_tool_handlers()
         if name == "_MCP_TOOL_REGISTRATIONS":
             return [
-                (item.function, item.name, item.category, item.structured_result_factory)
+                (
+                    item.function,
+                    item.name,
+                    item.category,
+                    item.structured_result_factory,
+                )
                 for item in registrations
             ]
         if name == "_REGISTERED_MCP_TOOL_NAMES":
@@ -812,6 +834,7 @@ def __getattr__(name: str):
         # Keep tool registration order stable even when a legacy domain alias
         # is requested before either transport has loaded the handlers.
         from .tools import load_tool_handlers
+
         load_tool_handlers()
         module = import_module(module_name, __package__)
         return getattr(module, name)

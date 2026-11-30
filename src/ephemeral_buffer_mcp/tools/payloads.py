@@ -31,7 +31,9 @@ class ExecutionBlockedReason(PayloadModel):
 
 class ExecutionPhase(PayloadModel):
     name: str
-    status: Literal["pending", "started", "completed", "failed", "interrupted", "timed_out"]
+    status: Literal[
+        "pending", "started", "completed", "failed", "interrupted", "timed_out"
+    ]
     side_effects: Optional[Literal["none", "unsafe"]] = None
     unsafe_side_effects: Optional[bool] = None
     attempts: Optional[int] = None
@@ -65,7 +67,9 @@ class ExecutionPublic(PayloadModel):
     schema_version: int
     execution_id: str
     label: str
-    execution_status: Literal["pending", "running", "completed", "partial", "interrupted"]
+    execution_status: Literal[
+        "pending", "running", "completed", "partial", "interrupted"
+    ]
     execution_in_progress: bool
     partial: bool
     summary: str
@@ -164,7 +168,9 @@ class ExecutionCancelAcknowledgement(PayloadModel):
 
 class ExecutionOutputPhase(PayloadModel):
     name: str
-    status: Literal["pending", "started", "completed", "failed", "interrupted", "timed_out"]
+    status: Literal[
+        "pending", "started", "completed", "failed", "interrupted", "timed_out"
+    ]
     output: str
     output_byte_size: int
     offset: int
@@ -176,7 +182,9 @@ class ExecutionOutputPhase(PayloadModel):
 class ExecutionOutput(PayloadModel):
     status: Literal["ok"]
     execution_id: str
-    execution_status: Literal["pending", "running", "completed", "partial", "interrupted"]
+    execution_status: Literal[
+        "pending", "running", "completed", "partial", "interrupted"
+    ]
     partial: bool
     max_bytes: int
     phases: list[ExecutionOutputPhase]
@@ -186,7 +194,9 @@ class ExecutionOutputPhaseSummary(PayloadModel):
     """Phase identity retained by the compact oversized-output fallback."""
 
     name: str
-    status: Literal["pending", "started", "completed", "failed", "interrupted", "timed_out"]
+    status: Literal[
+        "pending", "started", "completed", "failed", "interrupted", "timed_out"
+    ]
     attempts: Optional[int] = None
     error: Optional[str] = None
 
@@ -196,7 +206,9 @@ class ExecutionOutputCompact(PayloadModel):
 
     status: Literal["ok"]
     execution_id: str
-    execution_status: Literal["pending", "running", "completed", "partial", "interrupted"]
+    execution_status: Literal[
+        "pending", "running", "completed", "partial", "interrupted"
+    ]
     partial: bool
     response_truncated: Literal[True]
     phases: list[ExecutionOutputPhaseSummary]
@@ -466,43 +478,53 @@ class CaptureListPayload(PayloadModel):
 
 
 PAYLOAD_CONTRACTS: dict[str, TypeAdapter] = {
-    "start_execution": TypeAdapter(Union[
-        ExecutionPublicTruncated,
-        ExecutionPublic,
-        ExecutionFailure,
-    ]),
-    "resume_execution": TypeAdapter(Union[
-        ExecutionPublicTruncated,
-        ExecutionPublic,
-        ExecutionFailure,
-    ]),
-    "cancel_execution": TypeAdapter(Union[
-        ExecutionPublicTruncated,
-        ExecutionPublic,
-        ExecutionCancelAcknowledgement,
-        ExecutionRecordDiagnostic,
-        ExecutionFailure,
-    ]),
-    "get_execution": TypeAdapter(Union[
-        ExecutionPublicTruncated,
-        ExecutionPublic,
-        ExecutionRecordDiagnostic,
-        ExecutionFailure,
-    ]),
+    "start_execution": TypeAdapter(
+        Union[
+            ExecutionPublicTruncated,
+            ExecutionPublic,
+            ExecutionFailure,
+        ]
+    ),
+    "resume_execution": TypeAdapter(
+        Union[
+            ExecutionPublicTruncated,
+            ExecutionPublic,
+            ExecutionFailure,
+        ]
+    ),
+    "cancel_execution": TypeAdapter(
+        Union[
+            ExecutionPublicTruncated,
+            ExecutionPublic,
+            ExecutionCancelAcknowledgement,
+            ExecutionRecordDiagnostic,
+            ExecutionFailure,
+        ]
+    ),
+    "get_execution": TypeAdapter(
+        Union[
+            ExecutionPublicTruncated,
+            ExecutionPublic,
+            ExecutionRecordDiagnostic,
+            ExecutionFailure,
+        ]
+    ),
     "get_execution_output": TypeAdapter(
         Union[ExecutionOutput, ExecutionOutputCompact, ExecutionFailure]
     ),
     "list_executions": TypeAdapter(Union[ExecutionList, ExecutionFailure]),
     "get_execution_capacity": TypeAdapter(Union[ExecutionCapacity, ExecutionFailure]),
-    "retire_executions": TypeAdapter(Union[
-        ExecutionRetirementPreviewCompact,
-        ExecutionRetirementRefusedCompact,
-        ExecutionRetirementCompletedCompact,
-        ExecutionRetirementPreview,
-        ExecutionRetirementRefused,
-        ExecutionRetirementCompleted,
-        ExecutionFailure,
-    ]),
+    "retire_executions": TypeAdapter(
+        Union[
+            ExecutionRetirementPreviewCompact,
+            ExecutionRetirementRefusedCompact,
+            ExecutionRetirementCompletedCompact,
+            ExecutionRetirementPreview,
+            ExecutionRetirementRefused,
+            ExecutionRetirementCompleted,
+            ExecutionFailure,
+        ]
+    ),
     "search_capture": TypeAdapter(SearchPayload),
     "get_capture_slice": TypeAdapter(CaptureSlicePayload),
     "get_capture_summary": TypeAdapter(CaptureSummaryPayload),
@@ -511,13 +533,15 @@ PAYLOAD_CONTRACTS: dict[str, TypeAdapter] = {
 
 PAYLOAD_SCHEMA_VERSIONS = {
     name: 2
-    if name in {
+    if name
+    in {
         "start_execution",
         "resume_execution",
         "cancel_execution",
         "get_execution",
         "list_executions",
-    } or name == "search_capture"
+    }
+    or name == "search_capture"
     else 1
     for name in PAYLOAD_CONTRACTS
 }

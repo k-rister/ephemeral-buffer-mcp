@@ -90,14 +90,18 @@ def _capture_failed_payload(
         "capture_error": _bounded_capture_error(error),
     }
     if exit_code is not None:
-        payload.update({
-            "command_status": _command_status(exit_code, timed_out, command_cancelled),
-            "exit_code": exit_code,
-            "timed_out": timed_out,
-            "command_cancelled": command_cancelled,
-            "duration_ms": duration_ms,
-            "cleanup_confirmed": cleanup_confirmed,
-        })
+        payload.update(
+            {
+                "command_status": _command_status(
+                    exit_code, timed_out, command_cancelled
+                ),
+                "exit_code": exit_code,
+                "timed_out": timed_out,
+                "command_cancelled": command_cancelled,
+                "duration_ms": duration_ms,
+                "cleanup_confirmed": cleanup_confirmed,
+            }
+        )
     if command is not None:
         bounded_command, command_truncated = _bounded_command(command)
         payload["command"] = bounded_command
@@ -121,16 +125,22 @@ def _with_socket_command_outcome(
         return result
     timed_out = bool(metadata.get("timed_out", False))
     command_cancelled = bool(metadata.get("command_cancelled", False))
-    payload.update({
-        "command_status": _command_status(exit_code, timed_out, command_cancelled),
-        "capture_status": "failed" if payload.get("status") == "capture_failed" else "captured",
-        "exit_code": exit_code,
-        "timed_out": timed_out,
-        "command_cancelled": command_cancelled,
-        "duration_ms": metadata.get("duration_ms"),
-        "cleanup_confirmed": metadata.get("cleanup_confirmed"),
-    })
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    payload.update(
+        {
+            "command_status": _command_status(exit_code, timed_out, command_cancelled),
+            "capture_status": "failed"
+            if payload.get("status") == "capture_failed"
+            else "captured",
+            "exit_code": exit_code,
+            "timed_out": timed_out,
+            "command_cancelled": command_cancelled,
+            "duration_ms": metadata.get("duration_ms"),
+            "cleanup_confirmed": metadata.get("cleanup_confirmed"),
+        }
+    )
+    return json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
 
 
 def _capture_text(
@@ -207,7 +217,9 @@ def _socket_capture_response(result):
         response = {
             "status": "error",
             "code": "capture_failed",
-            "message": payload.get("capture_error", "Command output could not be retained."),
+            "message": payload.get(
+                "capture_error", "Command output could not be retained."
+            ),
         }
         for field in (
             "command_status",
@@ -410,7 +422,10 @@ def execute_and_capture(
 
     try:
         active_engine = _active_engine()
-        if max_output_bytes is not None and max_output_bytes > active_engine.max_buffer_bytes:
+        if (
+            max_output_bytes is not None
+            and max_output_bytes > active_engine.max_buffer_bytes
+        ):
             log_event(
                 LOGGER,
                 logging.WARNING,
@@ -422,7 +437,11 @@ def execute_and_capture(
                 f"Error: max_output_bytes ({max_output_bytes:,}) exceeds the configured "
                 f"buffer limit ({active_engine.max_buffer_bytes:,})."
             )
-        output_limit = active_engine.max_buffer_bytes if max_output_bytes is None else max_output_bytes
+        output_limit = (
+            active_engine.max_buffer_bytes
+            if max_output_bytes is None
+            else max_output_bytes
+        )
         command_started = time.perf_counter()
         command_result = run_command_bounded(
             command,
@@ -484,12 +503,21 @@ def execute_and_capture(
         payload["command"] = bounded_command
         payload["command_truncated"] = command_truncated
         payload["command_cancelled"] = command_cancelled
-        payload["command_status"] = _command_status(exit_code, timed_out, command_cancelled)
+        payload["command_status"] = _command_status(
+            exit_code, timed_out, command_cancelled
+        )
         payload["capture_status"] = "captured"
         payload["cleanup_confirmed"] = cleanup_confirmed
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
     except Exception as e:
-        log_event(LOGGER, logging.ERROR, "command_execution_failed", error_type=type(e).__name__)
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "command_execution_failed",
+            error_type=type(e).__name__,
+        )
         return f"Error executing command: {str(e)}"
 
 
@@ -530,7 +558,9 @@ def consolidate_captures(
             )
         if capture_ids is not None:
             if not isinstance(capture_ids, list):
-                return "Error consolidating captures: capture_ids must be a list or null"
+                return (
+                    "Error consolidating captures: capture_ids must be a list or null"
+                )
             if len(capture_ids) > CONSOLIDATION_MAX_CAPTURES:
                 return (
                     f"Error consolidating captures: at most "
@@ -538,7 +568,9 @@ def consolidate_captures(
                 )
             for capture_id in capture_ids:
                 if not isinstance(capture_id, str):
-                    return "Error consolidating captures: capture_ids must contain strings"
+                    return (
+                        "Error consolidating captures: capture_ids must contain strings"
+                    )
                 if len(capture_id.encode("utf-8")) > CONSOLIDATION_CAPTURE_ID_MAX_BYTES:
                     return "Error consolidating captures: capture ID exceeds the 256-byte limit"
         active_engine = _active_engine()
@@ -551,23 +583,32 @@ def consolidate_captures(
             protected_capture_ids=result["source_capture_ids"],
         )
         payload = summary_payload(summary)
-        payload.update({
-            "source_capture_ids": result["source_capture_ids"],
-            "requested_capture_count": result["requested_capture_count"],
-            "selected_capture_count": result["selected_capture_count"],
-            "source_count": result["source_count"],
-            "record_count": result["record_count"],
-            "omitted_record_count": result["omitted_record_count"],
-            "missing_capture_ids": result["missing_capture_ids"],
-            "next_steps": {
-                "search": f"search_capture(query='...', capture_id='{capture.capture_id}')",
-                "slice": f"get_capture_slice(start_line=..., end_line=..., capture_id='{capture.capture_id}')",
-                "source_detail": "Use the original source capture IDs for complete omitted records.",
-            },
-        })
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        payload.update(
+            {
+                "source_capture_ids": result["source_capture_ids"],
+                "requested_capture_count": result["requested_capture_count"],
+                "selected_capture_count": result["selected_capture_count"],
+                "source_count": result["source_count"],
+                "record_count": result["record_count"],
+                "omitted_record_count": result["omitted_record_count"],
+                "missing_capture_ids": result["missing_capture_ids"],
+                "next_steps": {
+                    "search": f"search_capture(query='...', capture_id='{capture.capture_id}')",
+                    "slice": f"get_capture_slice(start_line=..., end_line=..., capture_id='{capture.capture_id}')",
+                    "source_detail": "Use the original source capture IDs for complete omitted records.",
+                },
+            }
+        )
+        return json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
     except Exception as exc:
-        log_event(LOGGER, logging.ERROR, "capture_consolidation_failed", error_type=type(exc).__name__)
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "capture_consolidation_failed",
+            error_type=type(exc).__name__,
+        )
         message, _ = bounded_summary_text(
             str(exc),
             SUMMARY_LABEL_MAX_BYTES,

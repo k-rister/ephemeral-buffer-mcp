@@ -16,25 +16,36 @@ from ephemeral_buffer_mcp.engine import EphemeralEngine, process_rss_bytes
 
 
 SCHEMA_VERSION = 1
-TIMING_FIELDS = ("engine_init_seconds", "startup_ready_seconds", "embedding_ready_seconds", "first_search_seconds")
+TIMING_FIELDS = (
+    "engine_init_seconds",
+    "startup_ready_seconds",
+    "embedding_ready_seconds",
+    "first_search_seconds",
+)
 
 
 def _measure_in_process(warmup: bool) -> dict[str, Any]:
     rss_before = process_rss_bytes()
     started = time.perf_counter()
     # Prefetch is disabled so first-search latency isolates model warm-up.
-    engine = EphemeralEngine(max_captures=1, embedding_warmup=warmup, semantic_prefetch=False)
+    engine = EphemeralEngine(
+        max_captures=1, embedding_warmup=warmup, semantic_prefetch=False
+    )
     engine_init_seconds = time.perf_counter() - started
     try:
         started = time.perf_counter()
         if warmup:
             engine.start_embedding_warmup()
-            startup_ready_seconds = engine_init_seconds + (time.perf_counter() - started)
+            startup_ready_seconds = engine_init_seconds + (
+                time.perf_counter() - started
+            )
             embedding_ready_started = time.perf_counter()
             warmup_state = engine.wait_for_embedding_warmup()
             embedding_ready_seconds = time.perf_counter() - embedding_ready_started
         else:
-            startup_ready_seconds = engine_init_seconds + (time.perf_counter() - started)
+            startup_ready_seconds = engine_init_seconds + (
+                time.perf_counter() - started
+            )
             # Diagnostics include RSS and scheduler accounting; keep that work
             # outside the startup-readiness interval.
             warmup_state = engine.get_buffer_stats()["embedding_warmup_state"]
@@ -42,7 +53,9 @@ def _measure_in_process(warmup: bool) -> dict[str, Any]:
 
         capture = engine.ingest("embedding warmup benchmark", label=f"warmup-{warmup}")
         started = time.perf_counter()
-        engine.search("embedding benchmark", mode="semantic", capture_id=capture.capture_id)
+        engine.search(
+            "embedding benchmark", mode="semantic", capture_id=capture.capture_id
+        )
         first_search_seconds = time.perf_counter() - started
         if not warmup:
             # Lazy mode becomes embedding-ready only when its first semantic
@@ -115,7 +128,9 @@ def run_benchmark(samples: int) -> dict[str, Any]:
             if record["rss_delta_bytes"] is not None
         ]
         summary["rss_samples"] = len(rss_values)
-        summary["rss_delta_bytes"] = statistics.median(rss_values) if rss_values else None
+        summary["rss_delta_bytes"] = (
+            statistics.median(rss_values) if rss_values else None
+        )
         summaries[str(warmup).lower()] = summary
     return {
         "schema_version": SCHEMA_VERSION,
@@ -133,17 +148,25 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
     for mode, summary in result["summaries"].items():
         warmup = mode == "true"
         measurements = {
-            field: wr.measurement("seconds", median=summary[field], samples=result["samples"])
+            field: wr.measurement(
+                "seconds", median=summary[field], samples=result["samples"]
+            )
             for field in TIMING_FIELDS
         }
         measurements["rss_delta_bytes"] = wr.measurement(
             "bytes", median=summary["rss_delta_bytes"], samples=summary["rss_samples"]
         )
-        runs.append(wr.run(
-            "warmup-on" if warmup else "warmup-off",
-            labels={"mode": "warmup" if warmup else "lazy", "warmup": warmup, "cache_state": "cold"},
-            measurements=measurements,
-        ))
+        runs.append(
+            wr.run(
+                "warmup-on" if warmup else "warmup-off",
+                labels={
+                    "mode": "warmup" if warmup else "lazy",
+                    "warmup": warmup,
+                    "cache_state": "cold",
+                },
+                measurements=measurements,
+            )
+        )
     return wr.build_result(
         workload="embedding-warmup",
         kind="benchmark",
@@ -181,9 +204,15 @@ def main() -> None:
         )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.output.write_text(
+            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     if args.result:
-        wr.write_result(workload_result(result), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(result),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
 
 
 if __name__ == "__main__":

@@ -42,7 +42,9 @@ class AdmissionMetrics:
         with self._lock:
             updated = values.get(work_type, 0) + amount
             if updated < 0:
-                raise RuntimeError(f"admission {state} counter underflow for {work_type}")
+                raise RuntimeError(
+                    f"admission {state} counter underflow for {work_type}"
+                )
             if updated:
                 values[work_type] = updated
             else:
@@ -290,7 +292,9 @@ class BoundedAdmissionGate:
         arbiter: ProcessAdmissionArbiter | None = None,
     ) -> None:
         if max_active < 1 or max_queued < 0:
-            raise ValueError("admission limits must be positive active and non-negative queued values")
+            raise ValueError(
+                "admission limits must be positive active and non-negative queued values"
+            )
         self.max_active = max_active
         self.max_queued = max_queued
         self.lane = lane
@@ -386,7 +390,9 @@ class BoundedAdmissionGate:
 
 
 _GATES_LOCK = threading.Lock()
-_GATES: Dict[str, weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, BoundedAdmissionGate]] = {
+_GATES: Dict[
+    str, weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, BoundedAdmissionGate]
+] = {
     "mcp": weakref.WeakKeyDictionary(),
     "socket": weakref.WeakKeyDictionary(),
     "diagnostics": weakref.WeakKeyDictionary(),

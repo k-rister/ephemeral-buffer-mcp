@@ -74,31 +74,50 @@ class TestConfigSettings(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(max_active_tool_work(), DEFAULT_MAX_ACTIVE_TOOL_WORK)
             self.assertEqual(max_queued_tool_work(), DEFAULT_MAX_QUEUED_TOOL_WORK)
-            self.assertEqual(max_active_socket_clients(), DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS)
-            self.assertEqual(max_queued_socket_clients(), DEFAULT_MAX_QUEUED_SOCKET_CLIENTS)
+            self.assertEqual(
+                max_active_socket_clients(), DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS
+            )
+            self.assertEqual(
+                max_queued_socket_clients(), DEFAULT_MAX_QUEUED_SOCKET_CLIENTS
+            )
 
-        with patch.dict(os.environ, {
-            "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "3",
-            "EPHEMERAL_MAX_QUEUED_TOOL_WORK": "0",
-            "EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS": "2",
-            "EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS": "5",
-        }, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "3",
+                "EPHEMERAL_MAX_QUEUED_TOOL_WORK": "0",
+                "EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS": "2",
+                "EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS": "5",
+            },
+            clear=True,
+        ):
             self.assertEqual(max_active_tool_work(), 3)
             self.assertEqual(max_queued_tool_work(), 0)
             self.assertEqual(max_active_socket_clients(), 2)
             self.assertEqual(max_queued_socket_clients(), 5)
 
         stderr = io.StringIO()
-        with patch.dict(os.environ, {
-            "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "0",
-            "EPHEMERAL_MAX_QUEUED_TOOL_WORK": "-1",
-            "EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS": "invalid",
-            "EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS": "-2",
-        }, clear=True), redirect_stderr(stderr):
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "0",
+                    "EPHEMERAL_MAX_QUEUED_TOOL_WORK": "-1",
+                    "EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS": "invalid",
+                    "EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS": "-2",
+                },
+                clear=True,
+            ),
+            redirect_stderr(stderr),
+        ):
             self.assertEqual(max_active_tool_work(), DEFAULT_MAX_ACTIVE_TOOL_WORK)
             self.assertEqual(max_queued_tool_work(), DEFAULT_MAX_QUEUED_TOOL_WORK)
-            self.assertEqual(max_active_socket_clients(), DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS)
-            self.assertEqual(max_queued_socket_clients(), DEFAULT_MAX_QUEUED_SOCKET_CLIENTS)
+            self.assertEqual(
+                max_active_socket_clients(), DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS
+            )
+            self.assertEqual(
+                max_queued_socket_clients(), DEFAULT_MAX_QUEUED_SOCKET_CLIENTS
+            )
         self.assertIn("EPHEMERAL_MAX_ACTIVE_TOOL_WORK", stderr.getvalue())
         self.assertIn("EPHEMERAL_MAX_QUEUED_TOOL_WORK", stderr.getvalue())
         self.assertIn("EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS", stderr.getvalue())
@@ -114,12 +133,17 @@ class TestConfigSettings(unittest.TestCase):
 
     def test_invalid_value_warns_and_uses_default(self):
         stderr = io.StringIO()
-        with patch.dict(os.environ, {"TEST_LIMIT": "0"}, clear=True), redirect_stderr(stderr):
+        with (
+            patch.dict(os.environ, {"TEST_LIMIT": "0"}, clear=True),
+            redirect_stderr(stderr),
+        ):
             self.assertEqual(positive_int_env("TEST_LIMIT", 25), 25)
         self.assertIn("Ignoring invalid TEST_LIMIT", stderr.getvalue())
 
     def test_socket_path_can_be_overridden(self):
-        with patch.dict(os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/test-ephemeral.sock"}):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/test-ephemeral.sock"}
+        ):
             self.assertEqual(socket_path(), "/tmp/test-ephemeral.sock")
 
         with patch.dict(os.environ, {}, clear=True):
@@ -128,23 +152,33 @@ class TestConfigSettings(unittest.TestCase):
     def test_execution_state_directory_defaults_and_can_be_overridden(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(execution_state_dir(), DEFAULT_EXECUTION_STATE_DIR)
-        with patch.dict(os.environ, {"EPHEMERAL_EXECUTION_STATE_DIR": "/tmp/executions"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_EXECUTION_STATE_DIR": "/tmp/executions"}, clear=True
+        ):
             self.assertEqual(execution_state_dir(), "/tmp/executions")
-        with patch.dict(os.environ, {"EPHEMERAL_EXECUTION_STATE_DIR": "~/executions"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_EXECUTION_STATE_DIR": "~/executions"}, clear=True
+        ):
             self.assertEqual(
                 execution_state_dir(),
                 os.path.abspath(os.path.expanduser("~/executions")),
             )
         with patch.dict(os.environ, {"EPHEMERAL_SESSION_ID": "session-1"}, clear=True):
             self.assertIn("ephemeral_buffer_executions-", execution_state_dir())
-        with patch.dict(os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/session-a.sock"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/session-a.sock"}, clear=True
+        ):
             first = execution_state_dir()
-        with patch.dict(os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/session-b.sock"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/session-b.sock"}, clear=True
+        ):
             second = execution_state_dir()
         self.assertIn("ephemeral_buffer_executions-socket-", first)
         self.assertNotEqual(first, second)
 
-    def test_explicit_execution_state_directory_rejects_memory_and_relative_values(self):
+    def test_explicit_execution_state_directory_rejects_memory_and_relative_values(
+        self,
+    ):
         for value in (":memory:", "executions", "./executions"):
             with self.subTest(value=value):
                 with patch.dict(
@@ -161,7 +195,10 @@ class TestConfigSettings(unittest.TestCase):
     def test_loading_settings_does_not_allocate_execution_storage(self):
         with tempfile.TemporaryDirectory() as directory:
             state_dir = os.path.join(directory, "ephemeral_buffer_executions-lazy")
-            with patch("ephemeral_buffer_mcp.config.tempfile.mkdtemp", side_effect=AssertionError("eager allocation")):
+            with patch(
+                "ephemeral_buffer_mcp.config.tempfile.mkdtemp",
+                side_effect=AssertionError("eager allocation"),
+            ):
                 settings = load_settings(
                     {},
                     warn_on_legacy_state_transition=False,
@@ -172,15 +209,21 @@ class TestConfigSettings(unittest.TestCase):
 
     def test_execution_storage_limits_default_and_can_be_overridden(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(execution_state_quota_bytes(), DEFAULT_EXECUTION_STATE_QUOTA_BYTES)
+            self.assertEqual(
+                execution_state_quota_bytes(), DEFAULT_EXECUTION_STATE_QUOTA_BYTES
+            )
             self.assertEqual(
                 execution_checkpoint_reserve_bytes(),
                 DEFAULT_EXECUTION_CHECKPOINT_RESERVE_BYTES,
             )
-        with patch.dict(os.environ, {
-            "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES": "8589934592",
-            "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES": "268435456",
-        }, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES": "8589934592",
+                "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES": "268435456",
+            },
+            clear=True,
+        ):
             self.assertEqual(execution_state_quota_bytes(), 8 * 1024 * 1024 * 1024)
             self.assertEqual(execution_checkpoint_reserve_bytes(), 256 * 1024 * 1024)
 
@@ -189,8 +232,12 @@ class TestConfigSettings(unittest.TestCase):
             state_dir = os.path.join(directory, "ephemeral_buffer_executions-lazy")
             settings = load_settings(
                 {
-                    "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES": str(MAX_EXECUTION_STATE_BYTES + 1),
-                    "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES": str(MAX_EXECUTION_STATE_BYTES),
+                    "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES": str(
+                        MAX_EXECUTION_STATE_BYTES + 1
+                    ),
+                    "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES": str(
+                        MAX_EXECUTION_STATE_BYTES
+                    ),
                 },
                 warn_on_legacy_state_transition=False,
                 default_state_dir=state_dir,
@@ -218,8 +265,12 @@ class TestConfigSettings(unittest.TestCase):
                     with self.assertRaises(ValueError) as raised:
                         load_settings(
                             {
-                                "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES": str(quota_bytes),
-                                "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES": str(reserve_bytes),
+                                "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES": str(
+                                    quota_bytes
+                                ),
+                                "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES": str(
+                                    reserve_bytes
+                                ),
                             },
                             warn_on_legacy_state_transition=False,
                             default_state_dir=state_dir,
@@ -233,16 +284,26 @@ class TestConfigSettings(unittest.TestCase):
                         f"EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES={quota_bytes}",
                         message,
                     )
-                    self.assertIn(f"at least {MAX_EXECUTION_STATE_BYTES} bytes", message)
+                    self.assertIn(
+                        f"at least {MAX_EXECUTION_STATE_BYTES} bytes", message
+                    )
                     self.assertFalse(os.path.exists(state_dir))
 
     def test_default_execution_state_cleanup_only_removes_private_default(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "ephemeral_buffer_executions-test")
             os.mkdir(path, 0o700)
-            with patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path), \
-                    patch("ephemeral_buffer_mcp.config.tempfile.gettempdir", return_value=directory), \
-                    patch("ephemeral_buffer_mcp.config.os.getuid", return_value=os.stat(path).st_uid):
+            with (
+                patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path),
+                patch(
+                    "ephemeral_buffer_mcp.config.tempfile.gettempdir",
+                    return_value=directory,
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.config.os.getuid",
+                    return_value=os.stat(path).st_uid,
+                ),
+            ):
                 cleanup_default_execution_state_dir()
             self.assertFalse(os.path.exists(path))
 
@@ -250,34 +311,61 @@ class TestConfigSettings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "ephemeral_buffer_executions-test")
             os.mkdir(path, 0o755)
-            with patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path), \
-                    patch("ephemeral_buffer_mcp.config.tempfile.gettempdir", return_value=directory):
+            with (
+                patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path),
+                patch(
+                    "ephemeral_buffer_mcp.config.tempfile.gettempdir",
+                    return_value=directory,
+                ),
+            ):
                 cleanup_default_execution_state_dir()
             self.assertTrue(os.path.isdir(path))
 
     def test_default_execution_state_cleanup_ignores_unexpected_path_and_errors(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", os.path.join(directory, "other")), \
-                    patch("ephemeral_buffer_mcp.config.tempfile.gettempdir", return_value=directory):
+            with (
+                patch(
+                    "ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR",
+                    os.path.join(directory, "other"),
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.config.tempfile.gettempdir",
+                    return_value=directory,
+                ),
+            ):
                 cleanup_default_execution_state_dir()
             path = os.path.join(directory, "ephemeral_buffer_executions-test")
-            with patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path), \
-                    patch("ephemeral_buffer_mcp.config.tempfile.gettempdir", return_value=directory), \
-                    patch("ephemeral_buffer_mcp.config.os.stat", side_effect=OSError("gone")):
+            with (
+                patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path),
+                patch(
+                    "ephemeral_buffer_mcp.config.tempfile.gettempdir",
+                    return_value=directory,
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.config.os.stat", side_effect=OSError("gone")
+                ),
+            ):
                 cleanup_default_execution_state_dir()
 
     def test_default_execution_state_cleanup_handles_platform_without_getuid(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "ephemeral_buffer_executions-test")
             os.mkdir(path, 0o700)
-            with patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path), \
-                    patch("ephemeral_buffer_mcp.config.tempfile.gettempdir", return_value=directory), \
-                    patch.object(config.os, "getuid", None):
+            with (
+                patch("ephemeral_buffer_mcp.config.DEFAULT_EXECUTION_STATE_DIR", path),
+                patch(
+                    "ephemeral_buffer_mcp.config.tempfile.gettempdir",
+                    return_value=directory,
+                ),
+                patch.object(config.os, "getuid", None),
+            ):
                 cleanup_default_execution_state_dir()
             self.assertTrue(os.path.isdir(path))
 
     def test_session_id_derives_stable_socket_path(self):
-        with patch.dict(os.environ, {"EPHEMERAL_SESSION_ID": "agent-session-1"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SESSION_ID": "agent-session-1"}, clear=True
+        ):
             first_path = socket_path()
             second_path = socket_path()
 
@@ -310,9 +398,11 @@ class TestConfigSettings(unittest.TestCase):
             self.assertIn("ephemeral_buffer_executions-socket-", descriptor.state_dir)
             self.assertIn("ephemeral_buffer_executions-", descriptor.legacy_state_dir)
 
-            relative_descriptor = config.resolve_session_descriptor({
-                "EPHEMERAL_SOCKET_PATH": "relative.sock",
-            })
+            relative_descriptor = config.resolve_session_descriptor(
+                {
+                    "EPHEMERAL_SOCKET_PATH": "relative.sock",
+                }
+            )
             self.assertEqual(
                 relative_descriptor.legacy_state_dir,
                 os.path.join(
@@ -323,13 +413,17 @@ class TestConfigSettings(unittest.TestCase):
             )
 
     def test_explicit_state_directory_overrides_resolved_identity(self):
-        descriptor = config.resolve_session_descriptor({
-            "EPHEMERAL_SOCKET_PATH": "/tmp/explicit.sock",
-            "EPHEMERAL_SESSION_ID": "agent-session-1",
-            "EPHEMERAL_EXECUTION_STATE_DIR": "/var/tmp/continued-state",
-        })
+        descriptor = config.resolve_session_descriptor(
+            {
+                "EPHEMERAL_SOCKET_PATH": "/tmp/explicit.sock",
+                "EPHEMERAL_SESSION_ID": "agent-session-1",
+                "EPHEMERAL_EXECUTION_STATE_DIR": "/var/tmp/continued-state",
+            }
+        )
         self.assertEqual(descriptor.state_dir, "/var/tmp/continued-state")
-        self.assertEqual(descriptor.state_source, "environment:EPHEMERAL_EXECUTION_STATE_DIR")
+        self.assertEqual(
+            descriptor.state_source, "environment:EPHEMERAL_EXECUTION_STATE_DIR"
+        )
         self.assertIsNone(descriptor.legacy_state_dir)
 
     def test_existing_session_state_reports_explicit_continuation_path(self):
@@ -339,7 +433,9 @@ class TestConfigSettings(unittest.TestCase):
                 "EPHEMERAL_SESSION_ID": "legacy-session-1",
             }
             with patch.object(config.tempfile, "gettempdir", return_value=directory):
-                legacy_state = config.resolve_session_descriptor(environment).legacy_state_dir
+                legacy_state = config.resolve_session_descriptor(
+                    environment
+                ).legacy_state_dir
                 os.mkdir(legacy_state)
                 stderr = io.StringIO()
                 with redirect_stderr(stderr):
@@ -358,11 +454,14 @@ class TestConfigSettings(unittest.TestCase):
 
         stderr = io.StringIO()
         with redirect_stderr(stderr):
-            settings = load_settings({
-                "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "3",
-                "EPHEMERAL_SEMANTIC_PREFETCH": "perhaps",
-                "EPHEMERAL_COMPACT_TOOL_RESULTS": "perhaps",
-            }, warn_on_legacy_state_transition=False)
+            settings = load_settings(
+                {
+                    "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "3",
+                    "EPHEMERAL_SEMANTIC_PREFETCH": "perhaps",
+                    "EPHEMERAL_COMPACT_TOOL_RESULTS": "perhaps",
+                },
+                warn_on_legacy_state_transition=False,
+            )
 
         self.assertEqual(settings.max_active_tool_work.value, 3)
         self.assertEqual(settings.max_active_tool_work.source, "environment")
@@ -370,8 +469,12 @@ class TestConfigSettings(unittest.TestCase):
         self.assertEqual(settings.semantic_prefetch_enabled.status, "invalid-fallback")
         self.assertIn("Ignoring invalid EPHEMERAL_SEMANTIC_PREFETCH", stderr.getvalue())
         self.assertTrue(settings.compact_tool_results_enabled.value)
-        self.assertEqual(settings.compact_tool_results_enabled.status, "invalid-fallback")
-        self.assertIn("Ignoring invalid EPHEMERAL_COMPACT_TOOL_RESULTS", stderr.getvalue())
+        self.assertEqual(
+            settings.compact_tool_results_enabled.status, "invalid-fallback"
+        )
+        self.assertIn(
+            "Ignoring invalid EPHEMERAL_COMPACT_TOOL_RESULTS", stderr.getvalue()
+        )
         legacy = load_settings(
             {"EPHEMERAL_COMPACT_TOOL_RESULTS": "false"},
             warn_on_legacy_state_transition=False,
@@ -386,7 +489,9 @@ class TestConfigSettings(unittest.TestCase):
         self.assertEqual(empty_boolean.status, "empty-default")
         diagnostics = settings.diagnostics()
         self.assertEqual(
-            diagnostics["settings"]["runtime_index_budget_adjustment_enabled"]["sampling_policy"],
+            diagnostics["settings"]["runtime_index_budget_adjustment_enabled"][
+                "sampling_policy"
+            ],
             "each semantic-index budget adjustment request; environment value is re-read; "
             "diagnostics report the startup snapshot",
         )
@@ -398,7 +503,9 @@ class TestConfigSettings(unittest.TestCase):
             (math.nan, "nan"),
         ):
             with self.subTest(value=expected):
-                setting = config.ConfigSetting("TEST_FLOAT", value, "environment", "accepted")
+                setting = config.ConfigSetting(
+                    "TEST_FLOAT", value, "environment", "accepted"
+                )
                 self.assertEqual(setting.diagnostics()["value"], expected)
 
     def test_normalized_relative_socket_preserves_existing_legacy_state(self):
@@ -410,36 +517,52 @@ class TestConfigSettings(unittest.TestCase):
             )
             os.mkdir(legacy_state)
             with patch.object(config.tempfile, "gettempdir", return_value=directory):
-                paths = config.normalized_explicit_identity_paths({
-                    "EPHEMERAL_SOCKET_PATH": raw_socket,
-                })
+                paths = config.normalized_explicit_identity_paths(
+                    {
+                        "EPHEMERAL_SOCKET_PATH": raw_socket,
+                    }
+                )
 
         self.assertEqual(paths["EPHEMERAL_SOCKET_PATH"], os.path.abspath(raw_socket))
         self.assertEqual(paths["EPHEMERAL_LEGACY_STATE_DIR"], legacy_state)
 
     def test_launcher_configuration_main_dispatches_and_rejects_unknown_arguments(self):
         output = io.StringIO()
-        with patch.object(config.sys, "argv", ["ephemeral-config", "--socket-path"]), \
-                patch.object(
-                    config, "resolve_session_descriptor",
-                    return_value=SimpleNamespace(socket_path="/tmp/config.sock"),
-                ), redirect_stdout(output):
+        with (
+            patch.object(config.sys, "argv", ["ephemeral-config", "--socket-path"]),
+            patch.object(
+                config,
+                "resolve_session_descriptor",
+                return_value=SimpleNamespace(socket_path="/tmp/config.sock"),
+            ),
+            redirect_stdout(output),
+        ):
             config.main()
         self.assertEqual(output.getvalue(), "/tmp/config.sock\n")
 
         output = io.StringIO()
-        with patch.object(config.sys, "argv", ["ephemeral-config", "--codex-env-config"]), \
-                patch.object(config, "codex_mcp_env_config", return_value="mcp config"), \
-                redirect_stdout(output):
+        with (
+            patch.object(
+                config.sys, "argv", ["ephemeral-config", "--codex-env-config"]
+            ),
+            patch.object(config, "codex_mcp_env_config", return_value="mcp config"),
+            redirect_stdout(output),
+        ):
             config.main()
         self.assertEqual(output.getvalue(), "mcp config\n")
 
         output = io.StringIO()
-        with patch.object(config.sys, "argv", ["ephemeral-config", "--normalize-explicit-paths"]), \
-                patch.object(
-                    config, "normalized_explicit_identity_paths",
-                    return_value={"EPHEMERAL_SOCKET_PATH": "/tmp/config.sock"},
-                ), redirect_stdout(output):
+        with (
+            patch.object(
+                config.sys, "argv", ["ephemeral-config", "--normalize-explicit-paths"]
+            ),
+            patch.object(
+                config,
+                "normalized_explicit_identity_paths",
+                return_value={"EPHEMERAL_SOCKET_PATH": "/tmp/config.sock"},
+            ),
+            redirect_stdout(output),
+        ):
             config.main()
         self.assertEqual(
             output.getvalue(),
@@ -452,21 +575,25 @@ class TestConfigSettings(unittest.TestCase):
 
     def test_config_script_entrypoint_calls_main(self):
         output = io.StringIO()
-        with patch.object(config.sys, "argv", [config.__file__, "--socket-path"]), \
-                redirect_stdout(output):
+        with (
+            patch.object(config.sys, "argv", [config.__file__, "--socket-path"]),
+            redirect_stdout(output),
+        ):
             runpy.run_module("ephemeral_buffer_mcp.config", run_name="__main__")
         self.assertTrue(output.getvalue().strip().endswith(".sock"))
 
     def test_codex_environment_config_forwards_identity_and_escapes_strings(self):
-        rendered = codex_mcp_env_config({
-            "EPHEMERAL_SESSION_ID": "session-1",
-            "EPHEMERAL_SOCKET_PATH": '/tmp/a"b.sock',
-            "EPHEMERAL_EXECUTION_STATE_DIR": "/tmp/state",
-            "EPHEMERAL_SHUTDOWN_GRACE_SECONDS": "3.5",
-            "EPHEMERAL_LOG_DIAGNOSTICS": "1",
-            "EPHEMERAL_SEMANTIC_PREFETCH": "0",
-            "EPHEMERAL_COMPACT_TOOL_RESULTS": "0",
-        })
+        rendered = codex_mcp_env_config(
+            {
+                "EPHEMERAL_SESSION_ID": "session-1",
+                "EPHEMERAL_SOCKET_PATH": '/tmp/a"b.sock',
+                "EPHEMERAL_EXECUTION_STATE_DIR": "/tmp/state",
+                "EPHEMERAL_SHUTDOWN_GRACE_SECONDS": "3.5",
+                "EPHEMERAL_LOG_DIAGNOSTICS": "1",
+                "EPHEMERAL_SEMANTIC_PREFETCH": "0",
+                "EPHEMERAL_COMPACT_TOOL_RESULTS": "0",
+            }
+        )
         self.assertIn('EPHEMERAL_SESSION_ID="session-1"', rendered)
         self.assertIn('EPHEMERAL_SOCKET_PATH="/tmp/a\\"b.sock"', rendered)
         self.assertIn('EPHEMERAL_EXECUTION_STATE_DIR="/tmp/state"', rendered)
@@ -474,11 +601,16 @@ class TestConfigSettings(unittest.TestCase):
         self.assertIn('EPHEMERAL_LOG_DIAGNOSTICS="1"', rendered)
         self.assertIn('EPHEMERAL_SEMANTIC_PREFETCH="0"', rendered)
         self.assertIn('EPHEMERAL_COMPACT_TOOL_RESULTS="0"', rendered)
-        relative_rendered = codex_mcp_env_config({
-            "EPHEMERAL_SOCKET_PATH": "relative.sock",
-            "EPHEMERAL_EXECUTION_STATE_DIR": "relative-state",
-        })
-        self.assertIn(f'EPHEMERAL_SOCKET_PATH="{os.path.abspath("relative.sock")}"', relative_rendered)
+        relative_rendered = codex_mcp_env_config(
+            {
+                "EPHEMERAL_SOCKET_PATH": "relative.sock",
+                "EPHEMERAL_EXECUTION_STATE_DIR": "relative-state",
+            }
+        )
+        self.assertIn(
+            f'EPHEMERAL_SOCKET_PATH="{os.path.abspath("relative.sock")}"',
+            relative_rendered,
+        )
         self.assertIn(
             f'EPHEMERAL_EXECUTION_STATE_DIR="{os.path.abspath("relative-state")}"',
             relative_rendered,
@@ -503,23 +635,31 @@ class TestConfigSettings(unittest.TestCase):
             self.assertFalse(socket_isolation_required())
 
     def test_socket_isolation_can_be_required(self):
-        with patch.dict(os.environ, {"EPHEMERAL_REQUIRE_ISOLATION": "true"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_REQUIRE_ISOLATION": "true"}, clear=True
+        ):
             self.assertTrue(socket_isolation_required())
 
     def test_session_or_explicit_path_configures_isolation(self):
         with patch.dict(os.environ, {"EPHEMERAL_SESSION_ID": "session-1"}, clear=True):
             self.assertTrue(socket_isolation_configured())
-        with patch.dict(os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/eph.sock"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SOCKET_PATH": "/tmp/eph.sock"}, clear=True
+        ):
             self.assertTrue(socket_isolation_configured())
 
     def test_socket_timeout_defaults_and_accepts_positive_float(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(socket_timeout_seconds(), 10.0)
-        with patch.dict(os.environ, {"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "2.5"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "2.5"}, clear=True
+        ):
             self.assertEqual(socket_timeout_seconds(), 2.5)
 
     def test_socket_timeout_rejects_invalid_values(self):
-        with patch.dict(os.environ, {"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "0"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_SOCKET_TIMEOUT_SECONDS": "0"}, clear=True
+        ):
             self.assertEqual(socket_timeout_seconds(), 10.0)
 
     def test_max_indexed_chunks_defaults_and_reads_environment(self):
@@ -531,7 +671,9 @@ class TestConfigSettings(unittest.TestCase):
     def test_runtime_index_budget_adjustment_flag(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(runtime_index_budget_adjustment_enabled())
-        with patch.dict(os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "yes"}, clear=True):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "yes"}, clear=True
+        ):
             self.assertTrue(runtime_index_budget_adjustment_enabled())
 
     def test_embedding_defaults(self):
@@ -548,16 +690,26 @@ class TestConfigSettings(unittest.TestCase):
         with patch.dict(os.environ, {"EPHEMERAL_EMBEDDING_THREADS": " "}, clear=True):
             self.assertIsNone(embedding_threads())
         for invalid in ("0", "-2", "many"):
-            with patch.dict(os.environ, {"EPHEMERAL_EMBEDDING_THREADS": invalid}, clear=True):
+            with patch.dict(
+                os.environ, {"EPHEMERAL_EMBEDDING_THREADS": invalid}, clear=True
+            ):
                 stderr = io.StringIO()
                 with redirect_stderr(stderr):
-                    self.assertIsNone(optional_positive_int_env("EPHEMERAL_EMBEDDING_THREADS"))
-                self.assertIn("Ignoring invalid EPHEMERAL_EMBEDDING_THREADS", stderr.getvalue())
+                    self.assertIsNone(
+                        optional_positive_int_env("EPHEMERAL_EMBEDDING_THREADS")
+                    )
+                self.assertIn(
+                    "Ignoring invalid EPHEMERAL_EMBEDDING_THREADS", stderr.getvalue()
+                )
 
     def test_embedding_memory_settings_defaults_and_overrides(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(embedding_batch_size(), config.DEFAULT_EMBEDDING_BATCH_SIZE)
-            self.assertEqual(embedding_max_batch_tokens(), config.DEFAULT_EMBEDDING_MAX_BATCH_TOKENS)
+            self.assertEqual(
+                embedding_batch_size(), config.DEFAULT_EMBEDDING_BATCH_SIZE
+            )
+            self.assertEqual(
+                embedding_max_batch_tokens(), config.DEFAULT_EMBEDDING_MAX_BATCH_TOKENS
+            )
             self.assertFalse(embedding_cpu_mem_arena_enabled())
             self.assertEqual(
                 semantic_max_index_input_bytes(),
@@ -600,12 +752,16 @@ class TestConfigSettings(unittest.TestCase):
             clear=True,
         ):
             self.assertEqual(embedding_cache_dir(), "/tmp/embeddings")
-            self.assertEqual(load_settings().embedding_cache_dir.value, "/tmp/embeddings")
+            self.assertEqual(
+                load_settings().embedding_cache_dir.value, "/tmp/embeddings"
+            )
 
     def test_semantic_prefetch_defaults_enabled_and_one_worker(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertTrue(semantic_prefetch_enabled())
-            self.assertEqual(semantic_prefetch_workers(), DEFAULT_SEMANTIC_PREFETCH_WORKERS)
+            self.assertEqual(
+                semantic_prefetch_workers(), DEFAULT_SEMANTIC_PREFETCH_WORKERS
+            )
         with patch.dict(os.environ, {"EPHEMERAL_SEMANTIC_PREFETCH": "0"}, clear=True):
             self.assertFalse(semantic_prefetch_enabled())
 
@@ -613,14 +769,23 @@ class TestConfigSettings(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(semantic_wait_seconds(), DEFAULT_SEMANTIC_WAIT_SECONDS)
         for value, expected in (("0", 0.0), ("2.5", 2.5), ("inf", float("inf"))):
-            with patch.dict(os.environ, {"EPHEMERAL_SEMANTIC_WAIT_SECONDS": value}, clear=True):
+            with patch.dict(
+                os.environ, {"EPHEMERAL_SEMANTIC_WAIT_SECONDS": value}, clear=True
+            ):
                 self.assertEqual(semantic_wait_seconds(), expected)
         for invalid in ("-1", "nan", "soon"):
-            with patch.dict(os.environ, {"EPHEMERAL_SEMANTIC_WAIT_SECONDS": invalid}, clear=True):
+            with patch.dict(
+                os.environ, {"EPHEMERAL_SEMANTIC_WAIT_SECONDS": invalid}, clear=True
+            ):
                 stderr = io.StringIO()
                 with redirect_stderr(stderr):
-                    self.assertEqual(semantic_wait_seconds(), DEFAULT_SEMANTIC_WAIT_SECONDS)
-                self.assertIn("Ignoring invalid EPHEMERAL_SEMANTIC_WAIT_SECONDS", stderr.getvalue())
+                    self.assertEqual(
+                        semantic_wait_seconds(), DEFAULT_SEMANTIC_WAIT_SECONDS
+                    )
+                self.assertIn(
+                    "Ignoring invalid EPHEMERAL_SEMANTIC_WAIT_SECONDS",
+                    stderr.getvalue(),
+                )
 
     def test_embedding_warmup_defaults_enabled_and_can_be_disabled(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -630,9 +795,15 @@ class TestConfigSettings(unittest.TestCase):
 
     def test_semantic_chunk_settings_default_and_override(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(semantic_chunk_lines(), config.DEFAULT_SEMANTIC_CHUNK_LINES)
-            self.assertEqual(semantic_chunk_bytes(), config.DEFAULT_SEMANTIC_CHUNK_BYTES)
-            self.assertEqual(semantic_chunk_overlap(), config.DEFAULT_SEMANTIC_CHUNK_OVERLAP)
+            self.assertEqual(
+                semantic_chunk_lines(), config.DEFAULT_SEMANTIC_CHUNK_LINES
+            )
+            self.assertEqual(
+                semantic_chunk_bytes(), config.DEFAULT_SEMANTIC_CHUNK_BYTES
+            )
+            self.assertEqual(
+                semantic_chunk_overlap(), config.DEFAULT_SEMANTIC_CHUNK_OVERLAP
+            )
         with patch.dict(
             os.environ,
             {
@@ -642,13 +813,27 @@ class TestConfigSettings(unittest.TestCase):
             },
             clear=True,
         ):
-            self.assertEqual((semantic_chunk_lines(), semantic_chunk_bytes(), semantic_chunk_overlap()), (12, 2048, 0))
+            self.assertEqual(
+                (
+                    semantic_chunk_lines(),
+                    semantic_chunk_bytes(),
+                    semantic_chunk_overlap(),
+                ),
+                (12, 2048, 0),
+            )
         for invalid in ("-1", "two"):
-            with patch.dict(os.environ, {"EPHEMERAL_SEMANTIC_CHUNK_OVERLAP": invalid}, clear=True):
+            with patch.dict(
+                os.environ, {"EPHEMERAL_SEMANTIC_CHUNK_OVERLAP": invalid}, clear=True
+            ):
                 stderr = io.StringIO()
                 with redirect_stderr(stderr):
-                    self.assertEqual(non_negative_int_env("EPHEMERAL_SEMANTIC_CHUNK_OVERLAP", 3), 3)
-                self.assertIn("Ignoring invalid EPHEMERAL_SEMANTIC_CHUNK_OVERLAP", stderr.getvalue())
+                    self.assertEqual(
+                        non_negative_int_env("EPHEMERAL_SEMANTIC_CHUNK_OVERLAP", 3), 3
+                    )
+                self.assertIn(
+                    "Ignoring invalid EPHEMERAL_SEMANTIC_CHUNK_OVERLAP",
+                    stderr.getvalue(),
+                )
 
     def test_semantic_prefetch_settings_can_be_overridden(self):
         with patch.dict(

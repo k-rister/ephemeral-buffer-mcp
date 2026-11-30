@@ -5,6 +5,7 @@ import errno
 import math
 import os
 import signal
+
 try:
     import fcntl
 except ImportError:
@@ -95,7 +96,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             f"{shlex.quote(sys.executable)} -c "
             "\"import sys; sys.stdout.write('HEAD' * 1000); sys.stdout.write('TAIL')\""
         )
-        output, exit_code, truncated, original_size, timed_out = run_command_bounded(command, None, 1024)
+        output, exit_code, truncated, original_size, timed_out = run_command_bounded(
+            command, None, 1024
+        )
 
         self.assertEqual(exit_code, 0)
         self.assertTrue(truncated)
@@ -107,7 +110,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
     def test_small_output_is_complete(self):
         command = f"{shlex.quote(sys.executable)} -c \"print('complete')\""
-        output, exit_code, truncated, original_size, timed_out = run_command_bounded(command, None, 1024)
+        output, exit_code, truncated, original_size, timed_out = run_command_bounded(
+            command, None, 1024
+        )
 
         self.assertEqual(exit_code, 0)
         self.assertFalse(truncated)
@@ -127,7 +132,10 @@ class TestBoundedCommandCapture(unittest.TestCase):
             process_marker="marker-for-recovery",
         )
 
-        self.assertEqual((output, exit_code, truncated, timed_out), ("marker-for-recovery\n", 0, False, False))
+        self.assertEqual(
+            (output, exit_code, truncated, timed_out),
+            ("marker-for-recovery\n", 0, False, False),
+        )
 
     def test_supervisor_terminates_detached_descendants(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -260,47 +268,82 @@ class TestBoundedCommandCapture(unittest.TestCase):
             capture_utils._terminate_supervised_process(Mock(pid=None), None, "marker")
         )
         process = Mock(pid=42, returncode=0)
-        with patch.object(capture_utils.os, "killpg", side_effect=ProcessLookupError()), \
-                patch.object(capture_utils, "_marker_processes", return_value=set()):
-            self.assertTrue(capture_utils._terminate_supervised_process(process, 42, "marker"))
+        with (
+            patch.object(capture_utils.os, "killpg", side_effect=ProcessLookupError()),
+            patch.object(capture_utils, "_marker_processes", return_value=set()),
+        ):
+            self.assertTrue(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
         process = Mock(pid=42, returncode=0)
-        with patch.object(capture_utils.os, "killpg", side_effect=OSError("term failed")), \
-                patch.object(process, "terminate", side_effect=OSError("fallback failed")):
-            self.assertFalse(capture_utils._terminate_supervised_process(process, 42, "marker"))
+        with (
+            patch.object(
+                capture_utils.os, "killpg", side_effect=OSError("term failed")
+            ),
+            patch.object(process, "terminate", side_effect=OSError("fallback failed")),
+        ):
+            self.assertFalse(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
         process = Mock(pid=42, returncode=0)
-        with patch.object(capture_utils.os, "killpg", side_effect=OSError("term failed")), \
-                patch.object(capture_utils, "_marker_processes", return_value=set()):
-            self.assertTrue(capture_utils._terminate_supervised_process(process, 42, "marker"))
+        with (
+            patch.object(
+                capture_utils.os, "killpg", side_effect=OSError("term failed")
+            ),
+            patch.object(capture_utils, "_marker_processes", return_value=set()),
+        ):
+            self.assertTrue(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
         process = Mock(pid=42, returncode=0)
         process.wait.side_effect = [subprocess.TimeoutExpired("command", 3), None]
-        with patch.object(capture_utils.os, "killpg", return_value=None), \
-                patch.object(capture_utils, "_marker_processes", return_value=set()):
-            self.assertFalse(capture_utils._terminate_supervised_process(process, 42, "marker"))
+        with (
+            patch.object(capture_utils.os, "killpg", return_value=None),
+            patch.object(capture_utils, "_marker_processes", return_value=set()),
+        ):
+            self.assertFalse(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
         process = Mock(pid=42, returncode=0)
         process.wait.side_effect = [subprocess.TimeoutExpired("command", 3), None]
-        with patch.object(
-            capture_utils.os,
-            "killpg",
-            side_effect=[None, ProcessLookupError()],
-        ), patch.object(capture_utils, "_marker_processes", return_value=set()):
-            self.assertFalse(capture_utils._terminate_supervised_process(process, 42, "marker"))
+        with (
+            patch.object(
+                capture_utils.os,
+                "killpg",
+                side_effect=[None, ProcessLookupError()],
+            ),
+            patch.object(capture_utils, "_marker_processes", return_value=set()),
+        ):
+            self.assertFalse(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
         process = Mock(pid=42, returncode=0)
         process.wait.side_effect = [subprocess.TimeoutExpired("command", 3), None]
-        with patch.object(capture_utils.os, "killpg", side_effect=[None, OSError("kill failed")]), \
-                patch.object(process, "kill", side_effect=OSError("fallback failed")):
-            self.assertFalse(capture_utils._terminate_supervised_process(process, 42, "marker"))
+        with (
+            patch.object(
+                capture_utils.os, "killpg", side_effect=[None, OSError("kill failed")]
+            ),
+            patch.object(process, "kill", side_effect=OSError("fallback failed")),
+        ):
+            self.assertFalse(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
         process = Mock(pid=42, returncode=0)
         process.wait.side_effect = [
             subprocess.TimeoutExpired("command", 3),
             subprocess.TimeoutExpired("command", 1),
         ]
         with patch.object(capture_utils.os, "killpg", return_value=None):
-            self.assertFalse(capture_utils._terminate_supervised_process(process, 42, "marker"))
+            self.assertFalse(
+                capture_utils._terminate_supervised_process(process, 42, "marker")
+            )
 
     def test_leader_permission_denial_fails_cleanup_closed(self):
         process = Mock(pid=42)
         process.terminate.side_effect = PermissionError("protected leader")
-        with patch.object(capture_utils.os, "killpg", side_effect=PermissionError("protected group")):
+        with patch.object(
+            capture_utils.os, "killpg", side_effect=PermissionError("protected group")
+        ):
             self.assertFalse(_terminate_process_group(process))
         process.terminate.assert_called_once_with()
 
@@ -317,7 +360,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
         process = Mock(pid=42)
         process.terminate.side_effect = PermissionError("protected supervisor")
-        with patch.object(capture_utils.os, "killpg", side_effect=PermissionError("protected group")):
+        with patch.object(
+            capture_utils.os, "killpg", side_effect=PermissionError("protected group")
+        ):
             self.assertFalse(
                 capture_utils._terminate_supervised_process(process, 42, "marker")
             )
@@ -325,76 +370,115 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
         with patch.object(capture_utils.sys, "platform", "win32"):
             self.assertIsNone(capture_utils._marker_processes("marker"))
-        with patch.object(capture_utils.os, "listdir", side_effect=OSError("proc missing")):
+        with patch.object(
+            capture_utils.os, "listdir", side_effect=OSError("proc missing")
+        ):
             self.assertIsNone(capture_utils._marker_processes("marker"))
         stat = type("Stat", (), {"st_uid": 10})()
-        with patch.object(capture_utils.os, "listdir", return_value=["not-a-pid", "123"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", return_value=type("Stat", (), {"st_uid": 11})()):
+        with (
+            patch.object(
+                capture_utils.os, "listdir", return_value=["not-a-pid", "123"]
+            ),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(
+                capture_utils.os,
+                "stat",
+                return_value=type("Stat", (), {"st_uid": 11})(),
+            ),
+        ):
             self.assertEqual(capture_utils._marker_processes("marker"), set())
-        with patch.object(capture_utils.os, "listdir", return_value=["123"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", side_effect=FileNotFoundError()):
+        with (
+            patch.object(capture_utils.os, "listdir", return_value=["123"]),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(capture_utils.os, "stat", side_effect=FileNotFoundError()),
+        ):
             self.assertEqual(capture_utils._marker_processes("marker"), set())
-        with patch.object(capture_utils.os, "listdir", return_value=["123"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", side_effect=OSError("stat failed")):
+        with (
+            patch.object(capture_utils.os, "listdir", return_value=["123"]),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(capture_utils.os, "stat", side_effect=OSError("stat failed")),
+        ):
             self.assertIsNone(capture_utils._marker_processes("marker"))
-        with patch.object(capture_utils.os, "listdir", return_value=["123"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", return_value=stat), \
-                patch.object(capture_utils.Path, "read_bytes", side_effect=FileNotFoundError()):
+        with (
+            patch.object(capture_utils.os, "listdir", return_value=["123"]),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(capture_utils.os, "stat", return_value=stat),
+            patch.object(
+                capture_utils.Path, "read_bytes", side_effect=FileNotFoundError()
+            ),
+        ):
             self.assertEqual(capture_utils._marker_processes("marker"), set())
-        with patch.object(capture_utils.os, "listdir", return_value=["123"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", return_value=stat), \
-                patch.object(capture_utils.Path, "read_bytes", side_effect=OSError("read failed")):
+        with (
+            patch.object(capture_utils.os, "listdir", return_value=["123"]),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(capture_utils.os, "stat", return_value=stat),
+            patch.object(
+                capture_utils.Path, "read_bytes", side_effect=OSError("read failed")
+            ),
+        ):
             self.assertIsNone(capture_utils._marker_processes("marker"))
-        with patch.object(capture_utils.os, "listdir", return_value=["123", "456"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", return_value=stat), \
-                patch.object(
-                    capture_utils.Path,
-                    "read_bytes",
-                    side_effect=[PermissionError("protected"), b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0"],
-                ):
+        with (
+            patch.object(capture_utils.os, "listdir", return_value=["123", "456"]),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(capture_utils.os, "stat", return_value=stat),
+            patch.object(
+                capture_utils.Path,
+                "read_bytes",
+                side_effect=[
+                    PermissionError("protected"),
+                    b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
+                ],
+            ),
+        ):
             self.assertEqual(capture_utils._marker_processes("marker"), {456})
-        with patch.object(capture_utils.os, "listdir", return_value=["123"]), \
-                patch.object(capture_utils.os, "getuid", return_value=10), \
-                patch.object(capture_utils.os, "stat", return_value=stat), \
-                patch.object(
-                    capture_utils.Path,
-                    "read_bytes",
-                    return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
-                ):
+        with (
+            patch.object(capture_utils.os, "listdir", return_value=["123"]),
+            patch.object(capture_utils.os, "getuid", return_value=10),
+            patch.object(capture_utils.os, "stat", return_value=stat),
+            patch.object(
+                capture_utils.Path,
+                "read_bytes",
+                return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
+            ),
+        ):
             self.assertEqual(capture_utils._marker_processes("marker"), {123})
 
     def test_marker_process_absence_waits_for_proc_settle(self):
-        with patch.object(
-            capture_utils,
-            "_marker_processes",
-            side_effect=[{123}, set()],
-        ), patch.object(
-            capture_utils.time,
-            "monotonic",
-            side_effect=[0, 0.1],
-        ), patch.object(capture_utils.time, "sleep") as sleep:
+        with (
+            patch.object(
+                capture_utils,
+                "_marker_processes",
+                side_effect=[{123}, set()],
+            ),
+            patch.object(
+                capture_utils.time,
+                "monotonic",
+                side_effect=[0, 0.1],
+            ),
+            patch.object(capture_utils.time, "sleep") as sleep,
+        ):
             self.assertTrue(capture_utils._marker_processes_absent("marker"))
         sleep.assert_called_once_with(0.01)
 
-        with patch.object(capture_utils, "_marker_processes", side_effect=[None, set()]), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1]), \
-                patch.object(capture_utils.time, "sleep") as sleep:
+        with (
+            patch.object(capture_utils, "_marker_processes", side_effect=[None, set()]),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1]),
+            patch.object(capture_utils.time, "sleep") as sleep,
+        ):
             self.assertTrue(capture_utils._marker_processes_absent("marker"))
         sleep.assert_called_once_with(0.01)
 
-        with patch.object(capture_utils, "_marker_processes", return_value=None), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 1]):
+        with (
+            patch.object(capture_utils, "_marker_processes", return_value=None),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 1]),
+        ):
             self.assertIsNone(capture_utils._marker_processes_absent("marker"))
 
-        with patch.object(capture_utils, "_marker_processes", return_value={123}), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 1]), \
-                patch.object(capture_utils.time, "sleep") as sleep:
+        with (
+            patch.object(capture_utils, "_marker_processes", return_value={123}),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 1]),
+            patch.object(capture_utils.time, "sleep") as sleep,
+        ):
             self.assertFalse(capture_utils._marker_processes_absent("marker"))
         sleep.assert_not_called()
 
@@ -403,15 +487,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
             self.assertFalse(capture_utils._enable_subreaper())
         fake_prctl = Mock(return_value=0)
         fake_libc = type("Libc", (), {"prctl": fake_prctl})()
-        with patch.object(capture_utils.sys, "platform", "linux"), \
-                patch.object(capture_utils.ctypes, "CDLL", return_value=fake_libc):
+        with (
+            patch.object(capture_utils.sys, "platform", "linux"),
+            patch.object(capture_utils.ctypes, "CDLL", return_value=fake_libc),
+        ):
             self.assertTrue(capture_utils._enable_subreaper())
             fake_prctl.return_value = 1
             self.assertFalse(capture_utils._enable_subreaper())
-        with patch.object(capture_utils.ctypes, "CDLL", side_effect=AttributeError("missing")):
+        with patch.object(
+            capture_utils.ctypes, "CDLL", side_effect=AttributeError("missing")
+        ):
             self.assertFalse(capture_utils._enable_subreaper())
 
-        with patch.object(capture_utils.os, "listdir", side_effect=OSError("proc missing")):
+        with patch.object(
+            capture_utils.os, "listdir", side_effect=OSError("proc missing")
+        ):
             self.assertIsNone(capture_utils._supervisor_descendants(1))
         stat_lines = {
             1: "1 (root) S 0 0",
@@ -420,149 +510,360 @@ class TestBoundedCommandCapture(unittest.TestCase):
             4: "4 (short)",
             5: "5 (invalid) S not-an-int",
         }
-        with patch.object(capture_utils.os, "listdir", return_value=["not-a-pid", *[str(pid) for pid in stat_lines]]), \
-                patch.object(capture_utils.Path, "read_text", side_effect=list(stat_lines.values())):
+        with (
+            patch.object(
+                capture_utils.os,
+                "listdir",
+                return_value=["not-a-pid", *[str(pid) for pid in stat_lines]],
+            ),
+            patch.object(
+                capture_utils.Path, "read_text", side_effect=list(stat_lines.values())
+            ),
+        ):
             self.assertEqual(capture_utils._supervisor_descendants(1), {2, 3})
 
         with patch.object(capture_utils.os, "waitpid", side_effect=[(1, 0), (0, 0)]):
             self.assertFalse(capture_utils._supervisor_reap())
         with patch.object(capture_utils.os, "waitpid", side_effect=ChildProcessError):
             self.assertTrue(capture_utils._supervisor_reap())
-        with patch.object(capture_utils.os, "waitpid", side_effect=OSError("wait failed")):
+        with patch.object(
+            capture_utils.os, "waitpid", side_effect=OSError("wait failed")
+        ):
             self.assertFalse(capture_utils._supervisor_reap())
 
         with patch.object(capture_utils, "_supervisor_descendants", return_value=None):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", side_effect=[{2}, set()]), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", side_effect=[True, True]), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1, 0.2]), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(
+                capture_utils, "_supervisor_descendants", side_effect=[{2}, set()]
+            ),
+            patch.object(
+                capture_utils,
+                "_supervisor_signal_descendants",
+                side_effect=[True, True],
+            ),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1, 0.2]),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertTrue(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", return_value=set()), \
-                patch.object(capture_utils, "_supervisor_reap", return_value=False):
+        with (
+            patch.object(capture_utils, "_supervisor_descendants", return_value=set()),
+            patch.object(capture_utils, "_supervisor_reap", return_value=False),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", side_effect=[{2}, None]), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", return_value=True), \
-                patch.object(capture_utils.time, "monotonic", return_value=0), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(
+                capture_utils, "_supervisor_descendants", side_effect=[{2}, None]
+            ),
+            patch.object(
+                capture_utils, "_supervisor_signal_descendants", return_value=True
+            ),
+            patch.object(capture_utils.time, "monotonic", return_value=0),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", side_effect=[{2}, None]), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", return_value=True), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1]), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(
+                capture_utils, "_supervisor_descendants", side_effect=[{2}, None]
+            ),
+            patch.object(
+                capture_utils, "_supervisor_signal_descendants", return_value=True
+            ),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1]),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", return_value={2}), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", side_effect=[True, True]), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 0.1, 2, 2, 0.1, 4]), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(capture_utils, "_supervisor_descendants", return_value={2}),
+            patch.object(
+                capture_utils,
+                "_supervisor_signal_descendants",
+                side_effect=[True, True],
+            ),
+            patch.object(
+                capture_utils.time, "monotonic", side_effect=[0, 0.1, 2, 2, 0.1, 4]
+            ),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", return_value={2}), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", side_effect=[True, False, False]), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 2, 2, 4]), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(capture_utils, "_supervisor_descendants", return_value={2}),
+            patch.object(
+                capture_utils,
+                "_supervisor_signal_descendants",
+                side_effect=[True, False, False],
+            ),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 2, 2, 4]),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", side_effect=[{2}, None]), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", return_value=True), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 2, 2, 0.1]), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(
+                capture_utils, "_supervisor_descendants", side_effect=[{2}, None]
+            ),
+            patch.object(
+                capture_utils, "_supervisor_signal_descendants", return_value=True
+            ),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 2, 2, 0.1]),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", side_effect=[{2}, None]), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", return_value=False):
+        with (
+            patch.object(
+                capture_utils, "_supervisor_descendants", side_effect=[{2}, None]
+            ),
+            patch.object(
+                capture_utils, "_supervisor_signal_descendants", return_value=False
+            ),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_descendants", side_effect=[{2}, None]), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", side_effect=[True, False]), \
-                patch.object(capture_utils.time, "monotonic", side_effect=[0, 2]), \
-                patch.object(capture_utils, "_supervisor_reap"):
+        with (
+            patch.object(
+                capture_utils, "_supervisor_descendants", side_effect=[{2}, None]
+            ),
+            patch.object(
+                capture_utils,
+                "_supervisor_signal_descendants",
+                side_effect=[True, False],
+            ),
+            patch.object(capture_utils.time, "monotonic", side_effect=[0, 2]),
+            patch.object(capture_utils, "_supervisor_reap"),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
+
     def test_supervisor_signal_descendants_pins_process_generations(self):
-        self.assertTrue(capture_utils._supervisor_signal_descendants(set(), signal.SIGTERM))
+        self.assertTrue(
+            capture_utils._supervisor_signal_descendants(set(), signal.SIGTERM)
+        )
         with patch.object(capture_utils.os, "pidfd_open", None):
-            self.assertFalse(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", return_value=None), \
-                patch.object(capture_utils, "_supervisor_process_absent", return_value=True):
-            self.assertTrue(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", return_value=None), \
-                patch.object(capture_utils, "_supervisor_process_absent", return_value=False):
-            self.assertFalse(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
+            self.assertFalse(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils, "_supervisor_process_identity", return_value=None
+            ),
+            patch.object(
+                capture_utils, "_supervisor_process_absent", return_value=True
+            ),
+        ):
+            self.assertTrue(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils, "_supervisor_process_identity", return_value=None
+            ),
+            patch.object(
+                capture_utils, "_supervisor_process_absent", return_value=False
+            ),
+        ):
+            self.assertFalse(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
         missing = OSError(errno.ESRCH, "gone")
-        with patch.object(capture_utils, "_supervisor_process_identity", return_value=("start", "boot")), \
-                patch.object(capture_utils.os, "pidfd_open", side_effect=missing):
-            self.assertTrue(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", return_value=("start", "boot")), \
-                patch.object(capture_utils.os, "pidfd_open", side_effect=OSError("open failed")):
-            self.assertFalse(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), None, None, None]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils, "_supervisor_pidfd_terminated", return_value=True), \
-                patch.object(capture_utils.signal, "pidfd_send_signal") as send, \
-                patch.object(capture_utils.os, "close"):
-            self.assertTrue(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                return_value=("start", "boot"),
+            ),
+            patch.object(capture_utils.os, "pidfd_open", side_effect=missing),
+        ):
+            self.assertTrue(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                return_value=("start", "boot"),
+            ),
+            patch.object(
+                capture_utils.os, "pidfd_open", side_effect=OSError("open failed")
+            ),
+        ):
+            self.assertFalse(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), None, None, None],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(
+                capture_utils, "_supervisor_pidfd_terminated", return_value=True
+            ),
+            patch.object(capture_utils.signal, "pidfd_send_signal") as send,
+            patch.object(capture_utils.os, "close"),
+        ):
+            self.assertTrue(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
             send.assert_not_called()
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), None, None, None]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils, "_supervisor_pidfd_terminated", return_value=False), \
-                patch.object(capture_utils.os, "close"):
-            self.assertFalse(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), ("new", "boot")]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils.os, "close"):
-            self.assertFalse(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), ("start", "boot")]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils.signal, "pidfd_send_signal", side_effect=[ProcessLookupError(), OSError("send failed")]), \
-                patch.object(capture_utils.os, "close"):
-            self.assertTrue(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), ("start", "boot")]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils.signal, "pidfd_send_signal", side_effect=OSError("send failed")), \
-                patch.object(capture_utils, "_supervisor_pidfd_terminated", return_value=False), \
-                patch.object(capture_utils.os, "close"):
-            self.assertFalse(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), ("start", "boot")]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils.signal, "pidfd_send_signal", side_effect=OSError("gone")), \
-                patch.object(capture_utils, "_supervisor_pidfd_terminated", return_value=True), \
-                patch.object(capture_utils.os, "close"):
-            self.assertTrue(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), None, None, None],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(
+                capture_utils, "_supervisor_pidfd_terminated", return_value=False
+            ),
+            patch.object(capture_utils.os, "close"),
+        ):
+            self.assertFalse(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), ("new", "boot")],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(capture_utils.os, "close"),
+        ):
+            self.assertFalse(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), ("start", "boot")],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(
+                capture_utils.signal,
+                "pidfd_send_signal",
+                side_effect=[ProcessLookupError(), OSError("send failed")],
+            ),
+            patch.object(capture_utils.os, "close"),
+        ):
+            self.assertTrue(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), ("start", "boot")],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(
+                capture_utils.signal,
+                "pidfd_send_signal",
+                side_effect=OSError("send failed"),
+            ),
+            patch.object(
+                capture_utils, "_supervisor_pidfd_terminated", return_value=False
+            ),
+            patch.object(capture_utils.os, "close"),
+        ):
+            self.assertFalse(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), ("start", "boot")],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(
+                capture_utils.signal, "pidfd_send_signal", side_effect=OSError("gone")
+            ),
+            patch.object(
+                capture_utils, "_supervisor_pidfd_terminated", return_value=True
+            ),
+            patch.object(capture_utils.os, "close"),
+        ):
+            self.assertTrue(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
 
     def test_supervisor_identity_and_pidfd_helpers_fail_closed(self):
-        with patch.object(capture_utils.Path, "read_text", side_effect=OSError("proc missing")):
+        with patch.object(
+            capture_utils.Path, "read_text", side_effect=OSError("proc missing")
+        ):
             self.assertIsNone(capture_utils._supervisor_process_identity(123))
         with patch.object(capture_utils.Path, "read_text", side_effect=["", "stat"]):
             self.assertIsNone(capture_utils._supervisor_process_identity(123))
-        with patch.object(capture_utils.Path, "read_text", side_effect=["boot", "1 (name) S"]):
+        with patch.object(
+            capture_utils.Path, "read_text", side_effect=["boot", "1 (name) S"]
+        ):
             self.assertIsNone(capture_utils._supervisor_process_identity(123))
         stat_line = "1 (name) S " + " ".join(["0"] * 18 + ["123"])
-        with patch.object(capture_utils.Path, "read_text", side_effect=["boot", stat_line]):
-            self.assertEqual(capture_utils._supervisor_process_identity(123), ("123", "boot"))
+        with patch.object(
+            capture_utils.Path, "read_text", side_effect=["boot", stat_line]
+        ):
+            self.assertEqual(
+                capture_utils._supervisor_process_identity(123), ("123", "boot")
+            )
         with patch.object(capture_utils.os, "kill", side_effect=ProcessLookupError()):
             self.assertTrue(capture_utils._supervisor_process_absent(123))
-        with patch.object(capture_utils.os, "kill", return_value=None), \
-                patch.object(capture_utils.Path, "read_text", return_value="123 (zombie) Z 0 0"):
+        with (
+            patch.object(capture_utils.os, "kill", return_value=None),
+            patch.object(
+                capture_utils.Path, "read_text", return_value="123 (zombie) Z 0 0"
+            ),
+        ):
             self.assertTrue(capture_utils._supervisor_process_absent(123))
-        with patch.object(capture_utils.os, "kill", side_effect=OSError("permission denied")):
+        with patch.object(
+            capture_utils.os, "kill", side_effect=OSError("permission denied")
+        ):
             self.assertFalse(capture_utils._supervisor_process_absent(123))
-        with patch.object(capture_utils.os, "kill", return_value=None), \
-                patch.object(capture_utils.Path, "read_text", return_value="123 (live) S 0 0"):
+        with (
+            patch.object(capture_utils.os, "kill", return_value=None),
+            patch.object(
+                capture_utils.Path, "read_text", return_value="123 (live) S 0 0"
+            ),
+        ):
             self.assertFalse(capture_utils._supervisor_process_absent(123))
-        with patch.object(capture_utils.os, "kill", return_value=None), \
-                patch.object(capture_utils.Path, "read_text", side_effect=OSError("read failed")):
+        with (
+            patch.object(capture_utils.os, "kill", return_value=None),
+            patch.object(
+                capture_utils.Path, "read_text", side_effect=OSError("read failed")
+            ),
+        ):
             self.assertFalse(capture_utils._supervisor_process_absent(123))
         with patch.object(capture_utils.select, "select", return_value=([9], [], [])):
             self.assertTrue(capture_utils._supervisor_pidfd_terminated(9))
         with patch.object(capture_utils.select, "select", return_value=([], [], [])):
             self.assertFalse(capture_utils._supervisor_pidfd_terminated(9))
-        with patch.object(capture_utils.select, "select", side_effect=[OSError("bad fd"), ValueError("bad fd")]):
+        with patch.object(
+            capture_utils.select,
+            "select",
+            side_effect=[OSError("bad fd"), ValueError("bad fd")],
+        ):
             self.assertFalse(capture_utils._supervisor_pidfd_terminated(9))
             self.assertFalse(capture_utils._supervisor_pidfd_terminated(9))
-        with patch.object(capture_utils, "_supervisor_descendants", return_value={2}), \
-                patch.object(capture_utils, "_supervisor_signal_descendants", return_value=False):
+        with (
+            patch.object(capture_utils, "_supervisor_descendants", return_value={2}),
+            patch.object(
+                capture_utils, "_supervisor_signal_descendants", return_value=False
+            ),
+        ):
             self.assertFalse(capture_utils._supervisor_cleanup(1))
-        with patch.object(capture_utils, "_supervisor_process_identity", side_effect=[("start", "boot"), ("start", "boot")]), \
-                patch.object(capture_utils.os, "pidfd_open", return_value=9), \
-                patch.object(capture_utils.signal, "pidfd_send_signal"), \
-                patch.object(capture_utils.os, "close", side_effect=OSError("close failed")):
-            self.assertTrue(capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM))
+        with (
+            patch.object(
+                capture_utils,
+                "_supervisor_process_identity",
+                side_effect=[("start", "boot"), ("start", "boot")],
+            ),
+            patch.object(capture_utils.os, "pidfd_open", return_value=9),
+            patch.object(capture_utils.signal, "pidfd_send_signal"),
+            patch.object(
+                capture_utils.os, "close", side_effect=OSError("close failed")
+            ),
+        ):
+            self.assertTrue(
+                capture_utils._supervisor_signal_descendants({123}, signal.SIGTERM)
+            )
 
         with patch.object(capture_utils, "_enable_subreaper", return_value=False):
             self.assertEqual(
@@ -576,37 +877,55 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
         child = Mock()
         child.wait.return_value = 7
-        with patch.object(capture_utils, "_enable_subreaper", return_value=True), \
-                patch.object(capture_utils.signal, "signal", side_effect=install), \
-                patch.object(capture_utils.subprocess, "Popen", return_value=child), \
-                patch.object(capture_utils, "_supervisor_cleanup", return_value=True):
+        with (
+            patch.object(capture_utils, "_enable_subreaper", return_value=True),
+            patch.object(capture_utils.signal, "signal", side_effect=install),
+            patch.object(capture_utils.subprocess, "Popen", return_value=child),
+            patch.object(capture_utils, "_supervisor_cleanup", return_value=True),
+        ):
             self.assertEqual(capture_utils._supervisor_main("true"), 7)
-        with patch.object(capture_utils, "_enable_subreaper", return_value=True), \
-                patch.object(capture_utils.signal, "signal", side_effect=install), \
-                patch.object(capture_utils.subprocess, "Popen", return_value=child), \
-                patch.object(capture_utils, "_supervisor_cleanup", return_value=False):
+        with (
+            patch.object(capture_utils, "_enable_subreaper", return_value=True),
+            patch.object(capture_utils.signal, "signal", side_effect=install),
+            patch.object(capture_utils.subprocess, "Popen", return_value=child),
+            patch.object(capture_utils, "_supervisor_cleanup", return_value=False),
+        ):
             self.assertEqual(
                 capture_utils._supervisor_main("true"),
                 capture_utils._SUPERVISOR_CLEANUP_FAILURE,
             )
-        with patch.object(capture_utils, "_enable_subreaper", return_value=True), \
-                patch.object(capture_utils.signal, "signal", side_effect=install), \
-                patch.object(capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")), \
-                patch.object(capture_utils, "_supervisor_cleanup", return_value=True):
+        with (
+            patch.object(capture_utils, "_enable_subreaper", return_value=True),
+            patch.object(capture_utils.signal, "signal", side_effect=install),
+            patch.object(
+                capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")
+            ),
+            patch.object(capture_utils, "_supervisor_cleanup", return_value=True),
+        ):
             self.assertEqual(
                 capture_utils._supervisor_main("true"),
                 capture_utils._SUPERVISOR_CLEANUP_FAILURE,
             )
-        with patch.object(capture_utils, "_enable_subreaper", return_value=True), \
-                patch.object(capture_utils.signal, "signal", side_effect=install), \
-                patch.object(capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")), \
-                patch.object(capture_utils, "_supervisor_cleanup", side_effect=OSError("cleanup failed")):
+        with (
+            patch.object(capture_utils, "_enable_subreaper", return_value=True),
+            patch.object(capture_utils.signal, "signal", side_effect=install),
+            patch.object(
+                capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")
+            ),
+            patch.object(
+                capture_utils,
+                "_supervisor_cleanup",
+                side_effect=OSError("cleanup failed"),
+            ),
+        ):
             self.assertEqual(
                 capture_utils._supervisor_main("true"),
                 capture_utils._SUPERVISOR_CLEANUP_FAILURE,
             )
-        with patch.object(capture_utils, "_supervisor_cleanup", return_value=True), \
-                patch.object(capture_utils.os, "_exit", side_effect=RuntimeError("exited")):
+        with (
+            patch.object(capture_utils, "_supervisor_cleanup", return_value=True),
+            patch.object(capture_utils.os, "_exit", side_effect=RuntimeError("exited")),
+        ):
             with self.assertRaisesRegex(RuntimeError, "exited"):
                 handlers[capture_utils.signal.SIGTERM](15, None)
 
@@ -635,10 +954,12 @@ class TestBoundedCommandCapture(unittest.TestCase):
         read_fd, write_fd = os.pipe()
         child = Mock()
         child.wait.return_value = 7
-        with patch.object(capture_utils, "_enable_subreaper", return_value=True), \
-                patch.object(capture_utils.signal, "signal"), \
-                patch.object(capture_utils.subprocess, "Popen", return_value=child), \
-                patch.object(capture_utils, "_supervisor_cleanup", return_value=True):
+        with (
+            patch.object(capture_utils, "_enable_subreaper", return_value=True),
+            patch.object(capture_utils.signal, "signal"),
+            patch.object(capture_utils.subprocess, "Popen", return_value=child),
+            patch.object(capture_utils, "_supervisor_cleanup", return_value=True),
+        ):
             self.assertEqual(capture_utils._supervisor_main("true", write_fd), 7)
 
         self.assertEqual(capture_utils._read_completion_record(read_fd), 7)
@@ -672,12 +993,29 @@ class TestBoundedCommandCapture(unittest.TestCase):
             subprocess.TimeoutExpired("supervisor", 3),
             0,
         ]
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=7), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
-                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._read_completion_record",
+                return_value=7,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_supervised_process",
+                return_value=True,
+            ) as terminate,
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._marker_processes_absent",
+                return_value=True,
+            ),
+        ):
             result = _run_command_bounded(
                 "ignored", None, 1024, timeout_seconds=1, process_marker="completion"
             )
@@ -710,13 +1048,33 @@ class TestBoundedCommandCapture(unittest.TestCase):
         selector.select.side_effect = select
         process = Mock(stdout=stream, returncode=0, pid=123)
         process.wait.return_value = 0
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0.05, 0.1]), \
-                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=7), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
-                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0.05, 0.1],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._read_completion_record",
+                return_value=7,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_supervised_process",
+                return_value=True,
+            ) as terminate,
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._marker_processes_absent",
+                return_value=True,
+            ),
+        ):
             result = _run_command_bounded(
                 "ignored", None, 1024, timeout_seconds=0.1, process_marker="completion"
             )
@@ -746,15 +1104,39 @@ class TestBoundedCommandCapture(unittest.TestCase):
         selector.select.side_effect = select
         process = Mock(stdout=stream, returncode=0, pid=123)
         process.wait.return_value = 0
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0.1]), \
-                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=7), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
-                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0.1],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._read_completion_record",
+                return_value=7,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_supervised_process",
+                return_value=True,
+            ) as terminate,
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._marker_processes_absent",
+                return_value=True,
+            ),
+        ):
             result = _run_command_bounded(
-                "ignored", None, 1024, timeout_seconds=1, process_marker="completion-race"
+                "ignored",
+                None,
+                1024,
+                timeout_seconds=1,
+                process_marker="completion-race",
             )
 
         self.assertEqual(result[0], "leader output")
@@ -774,12 +1156,29 @@ class TestBoundedCommandCapture(unittest.TestCase):
         selector.select.side_effect = select
         process = Mock(stdout=Mock(), returncode=0, pid=123)
         process.wait.return_value = 0
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils._read_completion_record", return_value=None), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_supervised_process", return_value=True) as terminate, \
-                patch("ephemeral_buffer_mcp.capture_utils._marker_processes_absent", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._read_completion_record",
+                return_value=None,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_supervised_process",
+                return_value=True,
+            ) as terminate,
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._marker_processes_absent",
+                return_value=True,
+            ),
+        ):
             result = _run_command_bounded(
                 "ignored", None, 1024, timeout_seconds=1, process_marker="completion"
             )
@@ -800,11 +1199,19 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
         process = Mock(stdout=Mock(), returncode=130, pid=123)
         process.wait.return_value = 0
-        with patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe), \
-                patch.object(capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")):
+        with (
+            patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe),
+            patch.object(
+                capture_utils.subprocess, "Popen", side_effect=OSError("launch failed")
+            ),
+        ):
             with self.assertRaisesRegex(OSError, "launch failed"):
                 _run_command_bounded(
-                    "ignored", None, 1024, timeout_seconds=1, process_marker="launch-failure"
+                    "ignored",
+                    None,
+                    1024,
+                    timeout_seconds=1,
+                    process_marker="launch-failure",
                 )
 
         read_fd, write_fd = created_pipes.pop()
@@ -814,13 +1221,25 @@ class TestBoundedCommandCapture(unittest.TestCase):
         with self.assertRaises(OSError):
             os.close(write_fd)
 
-        with patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe), \
-                patch.object(capture_utils.subprocess, "Popen", return_value=process), \
-                patch.object(capture_utils.selectors, "DefaultSelector", side_effect=KeyboardInterrupt), \
-                patch.object(capture_utils, "_terminate_supervised_process", return_value=True):
+        with (
+            patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe),
+            patch.object(capture_utils.subprocess, "Popen", return_value=process),
+            patch.object(
+                capture_utils.selectors,
+                "DefaultSelector",
+                side_effect=KeyboardInterrupt,
+            ),
+            patch.object(
+                capture_utils, "_terminate_supervised_process", return_value=True
+            ),
+        ):
             with self.assertRaises(KeyboardInterrupt):
                 _run_command_bounded(
-                    "ignored", None, 1024, timeout_seconds=1, process_marker="selector-failure"
+                    "ignored",
+                    None,
+                    1024,
+                    timeout_seconds=1,
+                    process_marker="selector-failure",
                 )
 
         read_fd, write_fd = created_pipes.pop()
@@ -856,13 +1275,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
         def fail(_process_id, _process_group_id):
             raise RuntimeError("callback failed")
 
-        with patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe), \
-                patch.object(capture_utils.subprocess, "Popen", return_value=process), \
-                patch.object(capture_utils, "_terminate_supervised_process", return_value=True):
+        with (
+            patch.object(capture_utils.os, "pipe", side_effect=tracked_pipe),
+            patch.object(capture_utils.subprocess, "Popen", return_value=process),
+            patch.object(
+                capture_utils, "_terminate_supervised_process", return_value=True
+            ),
+        ):
             with self.assertRaisesRegex(RuntimeError, "callback failed"):
                 _run_command_bounded(
-                    "ignored", None, 1024, timeout_seconds=1,
-                    process_started=fail, process_marker="callback-failure",
+                    "ignored",
+                    None,
+                    1024,
+                    timeout_seconds=1,
+                    process_started=fail,
+                    process_marker="callback-failure",
                 )
 
         read_fd, _write_fd = created_pipes.pop()
@@ -872,7 +1299,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
     def test_process_started_callback_receives_process_identity(self):
         identities = []
         result = run_command_bounded(
-            "true", None, 1024,
+            "true",
+            None,
+            1024,
             process_started=lambda process_id, process_group_id: identities.append(
                 (process_id, process_group_id)
             ),
@@ -892,7 +1321,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         started = time.monotonic()
         with self.assertRaisesRegex(RuntimeError, "cannot persist"):
             run_command_bounded(
-                f"{shlex.quote(sys.executable)} -c \"import time; time.sleep(5)\"",
+                f'{shlex.quote(sys.executable)} -c "import time; time.sleep(5)"',
                 None,
                 1024,
                 process_started=fail,
@@ -912,7 +1341,10 @@ class TestBoundedCommandCapture(unittest.TestCase):
             command, None, 1024, timeout_seconds=5
         )
 
-        self.assertEqual((output, exit_code, truncated, original_size, timed_out), ("", 0, False, 0, False))
+        self.assertEqual(
+            (output, exit_code, truncated, original_size, timed_out),
+            ("", 0, False, 0, False),
+        )
 
     def test_early_eof_without_deadline_does_not_invent_timeout(self):
         script = "import os, time; os.close(1); time.sleep(0.2)"
@@ -922,7 +1354,10 @@ class TestBoundedCommandCapture(unittest.TestCase):
             command, None, 1024
         )
 
-        self.assertEqual((output, exit_code, truncated, original_size, timed_out), ("", 0, False, 0, False))
+        self.assertEqual(
+            (output, exit_code, truncated, original_size, timed_out),
+            ("", 0, False, 0, False),
+        )
 
     def test_early_eof_still_honors_expired_deadline(self):
         script = "import os, time; os.close(1); time.sleep(2)"
@@ -932,7 +1367,10 @@ class TestBoundedCommandCapture(unittest.TestCase):
             command, None, 1024, timeout_seconds=0.1
         )
 
-        self.assertEqual((output, exit_code, truncated, original_size, timed_out), ("", 124, False, 0, True))
+        self.assertEqual(
+            (output, exit_code, truncated, original_size, timed_out),
+            ("", 124, False, 0, True),
+        )
 
     def test_post_eof_wait_timeout_uses_timeout_cleanup(self):
         class FakeStream:
@@ -979,10 +1417,23 @@ class TestBoundedCommandCapture(unittest.TestCase):
                     raise subprocess.TimeoutExpired("ignored", timeout)
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 0]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group") as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=FakeSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 0],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group"
+            ) as terminate,
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
         self.assertEqual(result[1], 124)
@@ -1007,11 +1458,25 @@ class TestBoundedCommandCapture(unittest.TestCase):
         process.poll.side_effect = [None, 0]
         process.wait.return_value = 0
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 0.05, 0.05]), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 0.05, 0.05],
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ) as terminate,
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=0.1)
 
         self.assertEqual(result[0], "leader output")
@@ -1029,18 +1494,30 @@ class TestBoundedCommandCapture(unittest.TestCase):
             {"stdout": object()},
             {"stdout": object()},
         ]
-        selector.select.return_value = [
-            (type("Key", (), {"fileobj": stream})(), None)
-        ]
+        selector.select.return_value = [(type("Key", (), {"fileobj": stream})(), None)]
         process = Mock(stdout=stream, returncode=0, pid=123)
         process.poll.return_value = 0
         process.wait.return_value = 0
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0.05, 0.1]), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0.05, 0.1],
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ) as terminate,
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=0.1)
 
         self.assertEqual(result[0], "leader output")
@@ -1057,10 +1534,18 @@ class TestBoundedCommandCapture(unittest.TestCase):
         process.poll.return_value = 0
         process.wait.return_value = 0
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", return_value=0), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", return_value=0),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
         self.assertEqual(result[1], 0)
@@ -1096,13 +1581,24 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 return None
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
-                patch(
-                    "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
-                    side_effect=RuntimeError("cleanup failed"),
-                ) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=FakeSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 2],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                side_effect=RuntimeError("cleanup failed"),
+            ) as terminate,
+        ):
             with self.assertRaisesRegex(RuntimeError, "cleanup failed") as raised:
                 _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
@@ -1112,8 +1608,8 @@ class TestBoundedCommandCapture(unittest.TestCase):
     def test_command_timeout_terminates_process_group(self):
         command = f"{shlex.quote(sys.executable)} -c \"import time; print('started', flush=True); time.sleep(10)\""
         with self.assertLogs("ephemeral_buffer.capture", level="WARNING") as events:
-            output, exit_code, truncated, original_size, timed_out = run_command_bounded(
-                command, None, 1024, timeout_seconds=0.1
+            output, exit_code, truncated, original_size, timed_out = (
+                run_command_bounded(command, None, 1024, timeout_seconds=0.1)
             )
 
         self.assertEqual(exit_code, 124)
@@ -1145,9 +1641,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
             )
             command = f"{shlex.quote(sys.executable)} -c {shlex.quote(parent_script)}"
             started = time.monotonic()
-            result = run_command_bounded(
-                command, None, 1024, timeout_seconds=1
-            )
+            result = run_command_bounded(command, None, 1024, timeout_seconds=1)
             output, exit_code, _truncated, _, timed_out = result
 
             self.assertLess(time.monotonic() - started, 1)
@@ -1195,12 +1689,16 @@ class TestBoundedCommandCapture(unittest.TestCase):
         sys.platform.startswith("linux") and hasattr(fcntl, "F_SETPIPE_SZ"),
         "Linux pipe resizing is required",
     )
-    def test_pipe_resize_preflight_only_skips_permission_errors_and_closes_descriptors(self):
+    def test_pipe_resize_preflight_only_skips_permission_errors_and_closes_descriptors(
+        self,
+    ):
         read_fd, write_fd = object(), object()
 
-        with patch.object(os, "pipe", return_value=(read_fd, write_fd)), patch(
-            "fcntl.fcntl", side_effect=PermissionError
-        ), patch.object(os, "close") as close:
+        with (
+            patch.object(os, "pipe", return_value=(read_fd, write_fd)),
+            patch("fcntl.fcntl", side_effect=PermissionError),
+            patch.object(os, "close") as close,
+        ):
             supported = _pipe_resize_is_supported(262144)
 
         self.assertFalse(supported)
@@ -1242,9 +1740,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         ]
         capture = _BoundedCapture(1024)
 
-        cleanup_required, timed_out = _drain_available_output(
-            selector, capture, None
-        )
+        cleanup_required, timed_out = _drain_available_output(selector, capture, None)
 
         self.assertFalse(cleanup_required)
         self.assertFalse(timed_out)
@@ -1272,9 +1768,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         ]
         capture = _BoundedCapture(262144)
 
-        cleanup_required, timed_out = _drain_available_output(
-            selector, capture, None
-        )
+        cleanup_required, timed_out = _drain_available_output(selector, capture, None)
 
         self.assertFalse(cleanup_required)
         self.assertFalse(timed_out)
@@ -1291,9 +1785,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         stream.read1.return_value = b"leader output"
         selector = Mock()
         selector.get_map.return_value = {"stdout": object()}
-        selector.select.return_value = [
-            (type("Key", (), {"fileobj": stream})(), None)
-        ]
+        selector.select.return_value = [(type("Key", (), {"fileobj": stream})(), None)]
 
         with patch("ephemeral_buffer_mcp.capture_utils.time.monotonic") as monotonic:
             monotonic.side_effect = [9.9, 10.0]
@@ -1324,9 +1816,7 @@ class TestBoundedCommandCapture(unittest.TestCase):
         stream.read1.return_value = b""
         selector = Mock()
         selector.get_map.side_effect = [{"stdout": object()}, {}]
-        selector.select.return_value = [
-            (type("Key", (), {"fileobj": stream})(), None)
-        ]
+        selector.select.return_value = [(type("Key", (), {"fileobj": stream})(), None)]
 
         cleanup_required, timed_out = _drain_available_output(
             selector, _BoundedCapture(1024), None
@@ -1367,10 +1857,24 @@ class TestBoundedCommandCapture(unittest.TestCase):
             def kill(self):
                 pass
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=FakeProcess()), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=False) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=FakeSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=FakeProcess(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 2],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=False,
+            ) as terminate,
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
         self.assertEqual(result[1], 125)
@@ -1410,10 +1914,24 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 raise PermissionError("protected leader")
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=False):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=FakeSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 2],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=False,
+            ),
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
         self.assertEqual(result[1], 125)
@@ -1445,10 +1963,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
         process.poll.return_value = None
         process.wait.return_value = 0
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ) as terminate,
+        ):
             result = _run_command_bounded(
                 "ignored",
                 None,
@@ -1473,10 +2002,24 @@ class TestBoundedCommandCapture(unittest.TestCase):
         process.poll.return_value = None
         process.wait.return_value = 0
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 2]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 2],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ),
+        ):
             result = _run_command_bounded(
                 "ignored",
                 None,
@@ -1504,10 +2047,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
             0,
         ]
 
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=123),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ) as terminate,
+        ):
             cancelled = _run_command_bounded(
                 "ignored",
                 None,
@@ -1535,10 +2089,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
             0,
             0,
         ]
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", return_value=0), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", return_value=0),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ),
+        ):
             completed = _run_command_bounded(
                 "ignored",
                 None,
@@ -1561,9 +2126,20 @@ class TestBoundedCommandCapture(unittest.TestCase):
         process = Mock(stdout=stream, returncode=0, pid=123)
         process.poll.return_value = None
         process.wait.return_value = 0
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ),
+        ):
             completed = _run_command_bounded(
                 "ignored",
                 None,
@@ -1585,10 +2161,24 @@ class TestBoundedCommandCapture(unittest.TestCase):
         process = Mock(stdout=stream, returncode=0, pid=123)
         process.poll.return_value = None
         process.wait.return_value = 0
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 0, 1]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=[0, 0, 1],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ),
+        ):
             expired = _run_command_bounded(
                 "ignored",
                 None,
@@ -1621,10 +2211,24 @@ class TestBoundedCommandCapture(unittest.TestCase):
             return 0
 
         process.wait.side_effect = wait
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=selector), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=lambda: clock[0]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=True):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=selector,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic",
+                side_effect=lambda: clock[0],
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=True,
+            ),
+        ):
             timed_out = _run_command_bounded(
                 "ignored",
                 None,
@@ -1667,10 +2271,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 return None
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=InterruptingSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group", return_value=False) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=InterruptingSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                return_value=False,
+            ) as terminate,
+        ):
             with self.assertRaises(KeyboardInterrupt) as raised:
                 _run_command_bounded("ignored", None, 1024, timeout_seconds=None)
         terminate.assert_called_once_with(process, 42)
@@ -1693,10 +2308,20 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 pass
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", side_effect=KeyboardInterrupt), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group") as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                side_effect=KeyboardInterrupt,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group"
+            ) as terminate,
+        ):
             with self.assertRaises(KeyboardInterrupt):
                 _run_command_bounded("ignored", None, 1024, timeout_seconds=None)
         terminate.assert_called_once_with(process, 42)
@@ -1725,13 +2350,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 pass
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=InterruptingSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42), \
-                patch(
-                    "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
-                    side_effect=RuntimeError("cleanup failed"),
-                ) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=InterruptingSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                side_effect=RuntimeError("cleanup failed"),
+            ) as terminate,
+        ):
             with self.assertRaises(KeyboardInterrupt) as raised:
                 _run_command_bounded("ignored", None, 1024, timeout_seconds=None)
         terminate.assert_called_once_with(process, 42)
@@ -1754,12 +2387,17 @@ class TestBoundedCommandCapture(unittest.TestCase):
         def fail(*_identity):
             raise RuntimeError("checkpoint failed")
 
-        with patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42), \
-                patch(
-                    "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
-                    side_effect=RuntimeError("cleanup failed"),
-                ) as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group",
+                side_effect=RuntimeError("cleanup failed"),
+            ) as terminate,
+        ):
             with self.assertRaisesRegex(RuntimeError, "checkpoint failed") as raised:
                 _run_command_bounded(
                     "ignored", None, 1024, timeout_seconds=None, process_started=fail
@@ -1791,10 +2429,20 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 pass
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FailingSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group") as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=FailingSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch("ephemeral_buffer_mcp.capture_utils.os.getpgid", return_value=42),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group"
+            ) as terminate,
+        ):
             with self.assertRaisesRegex(RuntimeError, "selector unavailable"):
                 _run_command_bounded("ignored", None, 1024, timeout_seconds=None)
         terminate.assert_called_once_with(process, 42)
@@ -1837,10 +2485,22 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 self.killed = True
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector", return_value=FakeSelector()), \
-                patch("ephemeral_buffer_mcp.capture_utils.subprocess.Popen", return_value=process), \
-                patch("ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 2]), \
-                patch("ephemeral_buffer_mcp.capture_utils._terminate_process_group") as terminate:
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.selectors.DefaultSelector",
+                return_value=FakeSelector(),
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.subprocess.Popen",
+                return_value=process,
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.time.monotonic", side_effect=[0, 2]
+            ),
+            patch(
+                "ephemeral_buffer_mcp.capture_utils._terminate_process_group"
+            ) as terminate,
+        ):
             result = _run_command_bounded("ignored", None, 1024, timeout_seconds=1)
 
         self.assertEqual(result[1], 124)
@@ -1870,14 +2530,19 @@ class TestBoundedCommandCapture(unittest.TestCase):
                     raise subprocess.TimeoutExpired("ignored", timeout)
 
         process = FakeProcess()
-        with patch("ephemeral_buffer_mcp.capture_utils.os.killpg", side_effect=OSError("unavailable")):
+        with patch(
+            "ephemeral_buffer_mcp.capture_utils.os.killpg",
+            side_effect=OSError("unavailable"),
+        ):
             _terminate_process_group(process)
 
         self.assertTrue(process.terminated)
         self.assertTrue(process.killed)
 
     def test_process_group_cleanup_uses_group_termination_when_available(self):
-        process = type("Process", (), {"pid": 42, "wait": lambda _self, timeout=None: None})()
+        process = type(
+            "Process", (), {"pid": 42, "wait": lambda _self, timeout=None: None}
+        )()
 
         with patch(
             "ephemeral_buffer_mcp.capture_utils.os.killpg",
@@ -1931,15 +2596,18 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
     def test_process_group_cleanup_retries_post_kill_probe(self):
         process = Mock(pid=42)
-        with patch(
-            "ephemeral_buffer_mcp.capture_utils.os.killpg",
-            side_effect=[None, None, None, None, ProcessLookupError()],
-        ) as killpg, patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep, \
-                patch.object(
-                    capture_utils,
-                    "_process_group_has_live_members",
-                    return_value=True,
-                ):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.os.killpg",
+                side_effect=[None, None, None, None, ProcessLookupError()],
+            ) as killpg,
+            patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep,
+            patch.object(
+                capture_utils,
+                "_process_group_has_live_members",
+                return_value=True,
+            ),
+        ):
             self.assertTrue(_terminate_process_group(process))
 
         self.assertEqual(killpg.call_count, 5)
@@ -1947,13 +2615,16 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
     def test_process_group_cleanup_treats_zombie_only_group_as_absent(self):
         process = Mock(pid=42)
-        with patch(
-            "ephemeral_buffer_mcp.capture_utils.os.killpg",
-            return_value=None,
-        ) as killpg, patch.object(
-            capture_utils,
-            "_process_group_has_live_members",
-            return_value=False,
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.os.killpg",
+                return_value=None,
+            ) as killpg,
+            patch.object(
+                capture_utils,
+                "_process_group_has_live_members",
+                return_value=False,
+            ),
         ):
             self.assertTrue(_terminate_process_group(process))
 
@@ -1961,17 +2632,25 @@ class TestBoundedCommandCapture(unittest.TestCase):
 
     def test_process_group_cleanup_reports_unconfirmed_after_probe_grace(self):
         process = Mock(pid=42)
-        with patch("ephemeral_buffer_mcp.capture_utils.os.killpg", return_value=None) as killpg, \
-                patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep, \
-                patch.object(
-                    capture_utils,
-                    "_process_group_has_live_members",
-                    return_value=True,
-                ):
+        with (
+            patch(
+                "ephemeral_buffer_mcp.capture_utils.os.killpg", return_value=None
+            ) as killpg,
+            patch("ephemeral_buffer_mcp.capture_utils.time.sleep") as sleep,
+            patch.object(
+                capture_utils,
+                "_process_group_has_live_members",
+                return_value=True,
+            ),
+        ):
             self.assertFalse(_terminate_process_group(process))
 
-        self.assertEqual(killpg.call_count, 2 + capture_utils._PROCESS_GROUP_PROBE_ATTEMPTS)
-        self.assertEqual(sleep.call_count, capture_utils._PROCESS_GROUP_PROBE_ATTEMPTS - 1)
+        self.assertEqual(
+            killpg.call_count, 2 + capture_utils._PROCESS_GROUP_PROBE_ATTEMPTS
+        )
+        self.assertEqual(
+            sleep.call_count, capture_utils._PROCESS_GROUP_PROBE_ATTEMPTS - 1
+        )
 
     def test_process_group_live_member_scan(self):
         class FakePath:
@@ -2020,8 +2699,10 @@ class TestBoundedCommandCapture(unittest.TestCase):
                         raise list_error
                     return process_ids
 
-                with patch.object(capture_utils.os, "listdir", side_effect=fake_listdir), \
-                        patch.object(capture_utils, "Path", FakePath):
+                with (
+                    patch.object(capture_utils.os, "listdir", side_effect=fake_listdir),
+                    patch.object(capture_utils, "Path", FakePath),
+                ):
                     self.assertEqual(
                         capture_utils._process_group_has_live_members(42),
                         expected,

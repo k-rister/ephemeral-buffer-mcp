@@ -62,7 +62,10 @@ def _measure_once(line_count: int, engine: EphemeralEngine) -> dict[str, float |
         "ingest_seconds": ingest_seconds,
         "semantic_index_seconds": semantic_index_seconds,
         "summary_seconds": summary_seconds,
-        "total_seconds": command_seconds + ingest_seconds + semantic_index_seconds + summary_seconds,
+        "total_seconds": command_seconds
+        + ingest_seconds
+        + semantic_index_seconds
+        + summary_seconds,
     }
 
 
@@ -81,7 +84,13 @@ def _summary(samples: list[dict[str, float | int]]) -> dict[str, Any]:
     """Return median and p95 timings while retaining sample count and size."""
     if not samples:
         raise ValueError("samples must not be empty")
-    phases = ("command_seconds", "ingest_seconds", "semantic_index_seconds", "summary_seconds", "total_seconds")
+    phases = (
+        "command_seconds",
+        "ingest_seconds",
+        "semantic_index_seconds",
+        "summary_seconds",
+        "total_seconds",
+    )
     first = samples[0]
     result: dict[str, Any] = {
         "line_count": first["line_count"],
@@ -116,7 +125,9 @@ def run_benchmark(line_counts: tuple[int, ...], samples: int) -> dict[str, Any]:
         # Background index work must not outlive the run and delay process exit.
         cold_engine.shutdown()
 
-    engine = EphemeralEngine(max_captures=max(25, samples * len(line_counts) + 1), semantic_prefetch=False)
+    engine = EphemeralEngine(
+        max_captures=max(25, samples * len(line_counts) + 1), semantic_prefetch=False
+    )
     try:
         # Keep the reported size measurements focused on capture work, not model setup.
         warmup = engine.ingest("warmup", label="latency-warmup")
@@ -146,7 +157,10 @@ def workload_result(results: dict[str, Any]) -> dict[str, Any]:
     runs = [
         wr.run(
             "cold-start",
-            labels={"cache_state": "cold", "line_count": warm[0]["line_count"] if warm else None},
+            labels={
+                "cache_state": "cold",
+                "line_count": warm[0]["line_count"] if warm else None,
+            },
             measurements={
                 "wall_time_seconds": wr.measurement(
                     "seconds",
@@ -159,28 +173,32 @@ def workload_result(results: dict[str, Any]) -> dict[str, Any]:
     ]
     for measurement in warm:
         samples = measurement["samples"]
-        runs.append(wr.run(
-            f"lines-{measurement['line_count']}",
-            labels={"cache_state": "warm", "line_count": measurement["line_count"]},
-            measurements={
-                "output_bytes": wr.measurement("bytes", value=measurement["output_bytes"]),
-                "wall_time_seconds": wr.measurement(
-                    "seconds",
-                    median=measurement["total_seconds_median"],
-                    p95=measurement["total_seconds_p95"],
-                    samples=samples,
-                ),
-            },
-            phases=[
-                wr.phase(
-                    name,
-                    median=measurement[f"{name}_seconds_median"],
-                    p95=measurement[f"{name}_seconds_p95"],
-                    samples=samples,
-                )
-                for name in PHASE_NAMES
-            ],
-        ))
+        runs.append(
+            wr.run(
+                f"lines-{measurement['line_count']}",
+                labels={"cache_state": "warm", "line_count": measurement["line_count"]},
+                measurements={
+                    "output_bytes": wr.measurement(
+                        "bytes", value=measurement["output_bytes"]
+                    ),
+                    "wall_time_seconds": wr.measurement(
+                        "seconds",
+                        median=measurement["total_seconds_median"],
+                        p95=measurement["total_seconds_p95"],
+                        samples=samples,
+                    ),
+                },
+                phases=[
+                    wr.phase(
+                        name,
+                        median=measurement[f"{name}_seconds_median"],
+                        p95=measurement[f"{name}_seconds_p95"],
+                        samples=samples,
+                    )
+                    for name in PHASE_NAMES
+                ],
+            )
+        )
     return wr.build_result(
         workload="capture-latency",
         kind="benchmark",
@@ -205,7 +223,9 @@ def main() -> None:
         default=DEFAULT_LINE_COUNTS,
         help="Output sizes to measure (default: 16 256 2048)",
     )
-    parser.add_argument("--samples", type=int, default=5, help="Warm samples per output size")
+    parser.add_argument(
+        "--samples", type=int, default=5, help="Warm samples per output size"
+    )
     parser.add_argument("--output", type=Path, help="Optional JSON output path")
     wr.add_result_argument(parser)
     args = parser.parse_args()
@@ -229,9 +249,15 @@ def main() -> None:
     print(f"cold_start={results['cold_start_seconds']:.6f}s", file=report)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.output.write_text(
+            json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     if args.result:
-        wr.write_result(workload_result(results), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(results),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
 
 
 if __name__ == "__main__":

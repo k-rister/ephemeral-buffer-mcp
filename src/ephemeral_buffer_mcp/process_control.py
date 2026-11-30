@@ -29,15 +29,14 @@ class CleanupOutcome:
     blocked_reason_code: Optional[str] = None
 
 
-
 def _proc_identity(process_id: int) -> Tuple[Optional[str], Optional[str]]:
     """Return Linux process start and boot identities when available."""
     boot_id = None
     start_time = None
     try:
-        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(
-            encoding="ascii"
-        ).strip()
+        boot_id = (
+            Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        )
         stat_line = Path(f"/proc/{process_id}/stat").read_text(encoding="ascii")
         remainder = stat_line[stat_line.rfind(") ") + 2 :].split()
         if len(remainder) > 19:
@@ -65,8 +64,11 @@ def _proc_visibility_restricted() -> bool:
             continue
         proc_mount_found = True
         options = fields[3].split(",")
-        hidepid_values = [option.partition("=")[2] for option in options
-                          if option.startswith("hidepid=")]
+        hidepid_values = [
+            option.partition("=")[2]
+            for option in options
+            if option.startswith("hidepid=")
+        ]
         if not hidepid_values:
             continue
         if len(hidepid_values) != 1:
@@ -92,8 +94,9 @@ def _proc_visibility_restricted() -> bool:
             continue
         if hidepid not in (2, 4):
             return True
-        gid_values = [option.partition("=")[2] for option in options
-                      if option.startswith("gid=")]
+        gid_values = [
+            option.partition("=")[2] for option in options if option.startswith("gid=")
+        ]
         if len(gid_values) != 1:
             return True
         try:
@@ -182,7 +185,9 @@ def _process_recovery_supported() -> bool:
     try:
         if not Path("/proc").is_dir():
             return False
-        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        boot_id = (
+            Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        )
         if not boot_id or _proc_identity(os.getpid()) == (None, None):
             return False
         pidfd = pidfd_open(os.getpid())
@@ -244,12 +249,17 @@ def _terminate_pidfd(
         try:
             pidfd_send_signal(pidfd, signal.SIGTERM)
         except ProcessLookupError:
-            return True if expected_group is None else (
-                _pidfd_terminated(pidfd) and _process_group_is_absent(
-                    expected_group,
-                    expected_leader=(process_id, expected_identity)
-                    if expected_identity is not None
-                    else None,
+            return (
+                True
+                if expected_group is None
+                else (
+                    _pidfd_terminated(pidfd)
+                    and _process_group_is_absent(
+                        expected_group,
+                        expected_leader=(process_id, expected_identity)
+                        if expected_identity is not None
+                        else None,
+                    )
                 )
             )
         if not _pidfd_terminated(pidfd, 1):
@@ -355,7 +365,9 @@ def _terminate_marker_processes(
     identities: Optional[Dict[int, Tuple[str, str]]] = None,
 ) -> bool:
     """Terminate marker-bearing processes through pinned process descriptors."""
-    identities = _marker_process_identities(marker) if identities is None else identities
+    identities = (
+        _marker_process_identities(marker) if identities is None else identities
+    )
     if identities is None:
         return False
     if not identities:
@@ -384,9 +396,7 @@ def _terminate_marker_processes_or_confirm_group_absent(
         ) and _process_group_is_absent(
             process_group_id, expected_leader=expected_leader
         )
-    return _process_group_is_absent(
-        process_group_id, expected_leader=expected_leader
-    )
+    return _process_group_is_absent(process_group_id, expected_leader=expected_leader)
 
 
 def _terminate_stale_process_outcome(phase: Dict[str, Any]) -> CleanupOutcome:
@@ -493,7 +503,8 @@ def _terminate_stale_process_outcome(phase: Dict[str, Any]) -> CleanupOutcome:
         ):
             return CleanupOutcome(False, "PROCESS_CLEANUP_UNCONFIRMED")
         return result(
-            _terminate_marker_processes(marker) and _process_group_is_absent(
+            _terminate_marker_processes(marker)
+            and _process_group_is_absent(
                 process_group_id,
                 expected_leader=(process_id, (expected_start, expected_boot)),
             ),
@@ -512,4 +523,3 @@ def _terminate_stale_process_outcome(phase: Dict[str, Any]) -> CleanupOutcome:
 def _terminate_stale_process(phase: Dict[str, Any]) -> bool:
     """Backward-compatible boolean wrapper for stale process cleanup."""
     return _terminate_stale_process_outcome(phase).confirmed
-

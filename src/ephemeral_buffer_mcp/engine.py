@@ -22,7 +22,17 @@ import binascii
 import secrets
 from types import MappingProxyType
 from collections import Counter, OrderedDict
-from typing import Callable, ContextManager, List, Dict, Any, Optional, Tuple, Mapping, cast
+from typing import (
+    Callable,
+    ContextManager,
+    List,
+    Dict,
+    Any,
+    Optional,
+    Tuple,
+    Mapping,
+    cast,
+)
 from dataclasses import dataclass, field
 from functools import wraps
 from .logging_utils import get_logger, log_event
@@ -56,9 +66,13 @@ LOGGER = get_logger("engine")
 SEARCH_MODES = ("hybrid", "bm25", "semantic")
 HYBRID_LEXICAL_WEIGHT = 2.0
 PREVIEW_MAX_BYTES = 4 * 1024
-PREVIEW_TRUNCATION_MARKER = "\n... [preview truncated; use get_capture_slice for full content] ..."
+PREVIEW_TRUNCATION_MARKER = (
+    "\n... [preview truncated; use get_capture_slice for full content] ..."
+)
 SEARCH_SNIPPET_MAX_BYTES = 8 * 1024
-SEARCH_SNIPPET_TRUNCATION_MARKER = "... [search line truncated; use get_capture_slice for full content] ..."
+SEARCH_SNIPPET_TRUNCATION_MARKER = (
+    "... [search line truncated; use get_capture_slice for full content] ..."
+)
 SEARCH_MATCH_CONTEXT_MAX_BYTES = 4 * 1024
 SEARCH_MATCH_SNIPPET_MAX_BYTES = 16 * 1024
 MAX_SEARCH_TOP_K = 20
@@ -70,8 +84,6 @@ MAX_CAPTURE_LIST_LIMIT = 25
 TOKEN_ESTIMATE_BYTES_PER_TOKEN = 4
 
 
-
-
 MAX_STRUCTURED_METRICS_BYTES = 16 * 1024
 
 
@@ -80,7 +92,9 @@ def sqlite_fts5_available() -> bool:
     connection = None
     try:
         connection = sqlite3.connect(":memory:")
-        connection.execute("CREATE VIRTUAL TABLE fts5_capability_probe USING fts5(content)")
+        connection.execute(
+            "CREATE VIRTUAL TABLE fts5_capability_probe USING fts5(content)"
+        )
         return True
     except sqlite3.Error:
         return False
@@ -228,7 +242,9 @@ def normalize_structured_metrics(metrics: Optional[Dict[str, Any]]) -> Dict[str,
             separators=(",", ":"),
         ).encode("utf-8")
     except (TypeError, ValueError) as exc:
-        raise ValueError("structured_metrics must contain JSON-compatible values") from exc
+        raise ValueError(
+            "structured_metrics must contain JSON-compatible values"
+        ) from exc
     if len(encoded) > MAX_STRUCTURED_METRICS_BYTES:
         raise ValueError(
             f"structured_metrics exceeds the {MAX_STRUCTURED_METRICS_BYTES:,}-byte limit"
@@ -245,7 +261,9 @@ def _capture_execution_status(capture: "_CaptureState") -> str:
     return "success" if capture.command_exit_code == 0 else "failed"
 
 
-def _signal_details(signals: Dict[str, int], names: set[str]) -> List[Dict[str, int | str]]:
+def _signal_details(
+    signals: Dict[str, int], names: set[str]
+) -> List[Dict[str, int | str]]:
     """Return stable typed signal details for the public summary."""
     return [
         {"type": name, "count": signals[name]}
@@ -263,6 +281,7 @@ def process_rss_bytes() -> Optional[int]:
     except (OSError, IndexError, ValueError):
         try:
             import resource
+
             rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             # Linux reports KiB; macOS reports bytes.
             return int(rss if sys.platform == "darwin" else rss * 1024)
@@ -272,6 +291,7 @@ def process_rss_bytes() -> Optional[int]:
 
 def synchronized(method):
     """Serialize access to shared engine state, including nested calls."""
+
     @wraps(method)
     def wrapper(self, *args, **kwargs):
         try:
@@ -279,7 +299,9 @@ def synchronized(method):
                 return method(self, *args, **kwargs)
         finally:
             self._flush_metrics_snapshot()
+
     return wrapper
+
 
 DIFF_GIT_RE = re.compile(r"^diff --git (.+)$")
 DIFF_PATH_TOKEN_RE = re.compile(r'"(?:\\.|[^"])*"|[^\s]+')
@@ -288,7 +310,7 @@ BENIGN_SIGNAL_RE = re.compile(
     r"(\b0\s*(errors?|failures?|failed|warnings?)\b|"
     r"\b(errors?|failures?|failed|warnings?)\s*[:=]\s*0\b|"
     r"\bno\s+(?:errors?|warnings?)\b)",
-    re.IGNORECASE
+    re.IGNORECASE,
 )
 LOG_SIGNAL_PATTERNS = {
     "error": re.compile(r"\b(ERROR|FATAL|PANIC|CRITICAL)\b", re.IGNORECASE),
@@ -351,7 +373,7 @@ def _decode_git_path(token: str) -> str:
             decoded.extend(b"\\")
             break
         if token[index] in "01234567" and index + 2 < len(token):
-            octal = token[index:index + 3]
+            octal = token[index : index + 3]
             if all(char in "01234567" for char in octal):
                 decoded.append(int(octal, 8))
                 index += 3
@@ -407,14 +429,15 @@ def _parse_git_diff_paths(line: str) -> Optional[Tuple[str, str]]:
         # later resolve ambiguous names containing the same delimiter.
         candidates = []
         for delimiter in re.finditer(r" (?=[^/\s]+/)", header):
-            old_token = header[:delimiter.start()]
-            new_token = header[delimiter.start() + 1:]
+            old_token = header[: delimiter.start()]
+            new_token = header[delimiter.start() + 1 :]
             if old_token and new_token:
                 old_path = _decode_git_path(old_token)
                 new_path = _decode_git_path(new_token)
                 candidates.append((old_path, new_path))
         matching_paths = [
-            candidate for candidate in candidates
+            candidate
+            for candidate in candidates
             if _normalize_diff_path_pair(
                 *candidate,
                 allow_custom_prefixes=True,
@@ -436,7 +459,7 @@ def _parse_unified_file_path(line: str, header: str) -> Optional[str]:
     """Parse one ---/+++ path, discarding an optional tab-separated timestamp."""
     if not line.startswith(header):
         return None
-    value = line[len(header):].rstrip("\r\n")
+    value = line[len(header) :].rstrip("\r\n")
     if value.startswith('"'):
         match = re.match(r'"(?:\\.|[^"])*"', value)
         if not match:
@@ -457,8 +480,12 @@ def parse_unified_diff(lines: List[str]) -> Optional[Dict[str, Any]]:
         return None
 
     diff_markers = sum(
-        1 for line in lines[:50]
-        if line.startswith("diff --git") or line.startswith("@@ ") or line.startswith("--- ") or line.startswith("+++ ")
+        1
+        for line in lines[:50]
+        if line.startswith("diff --git")
+        or line.startswith("@@ ")
+        or line.startswith("--- ")
+        or line.startswith("+++ ")
     )
     if diff_markers == 0:
         return None
@@ -589,7 +616,7 @@ def parse_unified_diff(lines: List[str]) -> Optional[Dict[str, Any]]:
                 current_file["status"] = "deleted"
             elif line.startswith("similarity index") or line.startswith("rename from"):
                 current_file["status"] = "renamed"
-            elif (hunk_match := HUNK_RE.match(line)):
+            elif hunk_match := HUNK_RE.match(line):
                 current_file["hunks"] += 1
                 in_hunk = True
                 hunk_old_remaining = int(hunk_match.group(1) or 1)
@@ -623,11 +650,13 @@ def parse_unified_diff(lines: List[str]) -> Optional[Dict[str, Any]]:
         "total_additions": total_add,
         "total_deletions": total_del,
         "files": files,
-        "has_conflicts": has_conflicts
+        "has_conflicts": has_conflicts,
     }
 
 
-def detect_content_type(lines: List[str], label: str = "", content_type_hint: str = "auto") -> Tuple[str, Optional[Dict[str, Any]]]:
+def detect_content_type(
+    lines: List[str], label: str = "", content_type_hint: str = "auto"
+) -> Tuple[str, Optional[Dict[str, Any]]]:
     """
     Classifies output content type: 'diff', 'log', or 'text'.
     Returns (content_type, diff_metadata).
@@ -639,7 +668,9 @@ def detect_content_type(lines: List[str], label: str = "", content_type_hint: st
         return (content_type_hint, None)
 
     label_lower = label.lower()
-    is_diff_command = any(k in label_lower for k in ["diff", "patch", "git show", "git log -p", "pr diff"])
+    is_diff_command = any(
+        k in label_lower for k in ["diff", "patch", "git show", "git log -p", "pr diff"]
+    )
     diff_meta = parse_unified_diff(lines)
 
     if diff_meta or is_diff_command:
@@ -647,7 +678,21 @@ def detect_content_type(lines: List[str], label: str = "", content_type_hint: st
             return ("diff", diff_meta)
         return ("diff", None)
 
-    is_log = any(k in label_lower for k in ["log", "test", "build", "make", "cargo", "pytest", "mvn", "gcc", "clang", "compile"])
+    is_log = any(
+        k in label_lower
+        for k in [
+            "log",
+            "test",
+            "build",
+            "make",
+            "cargo",
+            "pytest",
+            "mvn",
+            "gcc",
+            "clang",
+            "compile",
+        ]
+    )
     if is_log:
         return ("log", None)
 
@@ -714,8 +759,6 @@ def detect_signals(
     return (detected, summary_str)
 
 
-
-
 @dataclass
 class _CaptureState:
     capture_id: str
@@ -778,7 +821,9 @@ class _CaptureState:
 def _freeze_public_value(value: Any) -> Any:
     """Copy nested metadata into containers that cannot mutate engine state."""
     if isinstance(value, dict):
-        return MappingProxyType({key: _freeze_public_value(item) for key, item in value.items()})
+        return MappingProxyType(
+            {key: _freeze_public_value(item) for key, item in value.items()}
+        )
     if isinstance(value, (list, tuple)):
         return tuple(_freeze_public_value(item) for item in value)
     if isinstance(value, set):
@@ -867,8 +912,14 @@ class EphemeralEngine:
         settings: Optional[SettingsSnapshot] = None,
     ):
         settings = settings or load_settings()
-        max_captures = settings.max_captures.value if max_captures is None else max_captures
-        max_buffer_bytes = settings.max_buffer_bytes.value if max_buffer_bytes is None else max_buffer_bytes
+        max_captures = (
+            settings.max_captures.value if max_captures is None else max_captures
+        )
+        max_buffer_bytes = (
+            settings.max_buffer_bytes.value
+            if max_buffer_bytes is None
+            else max_buffer_bytes
+        )
         self._lock = threading.RLock()
         self._slice_cursor_secret = secrets.token_bytes(32)
         if max_captures < 1:
@@ -876,7 +927,9 @@ class EphemeralEngine:
         if max_buffer_bytes < 1:
             raise ValueError("max_buffer_bytes must be at least 1")
         self.max_indexed_chunks = (
-            settings.max_indexed_chunks.value if max_indexed_chunks is None else max_indexed_chunks
+            settings.max_indexed_chunks.value
+            if max_indexed_chunks is None
+            else max_indexed_chunks
         )
         if self.max_indexed_chunks < 1:
             raise ValueError("max_indexed_chunks must be at least 1")
@@ -901,10 +954,14 @@ class EphemeralEngine:
         self._next_id = 1
         self._next_capture_sequence = 1
         self.lexical_backend = "fts5" if sqlite_fts5_available() else "python-fallback"
-        
-        resolved_embedding_model_name = embedding_model_name or settings.embedding_model_name.value
+
+        resolved_embedding_model_name = (
+            embedding_model_name or settings.embedding_model_name.value
+        )
         resolved_embedding_threads = (
-            settings.embedding_threads.value if embedding_threads is None else embedding_threads
+            settings.embedding_threads.value
+            if embedding_threads is None
+            else embedding_threads
         )
         if resolved_embedding_threads is not None and resolved_embedding_threads < 1:
             raise ValueError("embedding_threads must be at least 1")
@@ -935,10 +992,14 @@ class EphemeralEngine:
         if resolved_semantic_max_index_input_bytes < 1:
             raise ValueError("semantic_max_index_input_bytes must be at least 1")
         resolved_semantic_chunk_lines = (
-            settings.semantic_chunk_lines.value if semantic_chunk_lines is None else semantic_chunk_lines
+            settings.semantic_chunk_lines.value
+            if semantic_chunk_lines is None
+            else semantic_chunk_lines
         )
         resolved_semantic_chunk_bytes = (
-            settings.semantic_chunk_bytes.value if semantic_chunk_bytes is None else semantic_chunk_bytes
+            settings.semantic_chunk_bytes.value
+            if semantic_chunk_bytes is None
+            else semantic_chunk_bytes
         )
         resolved_semantic_chunk_overlap = (
             settings.semantic_chunk_overlap.value
@@ -950,8 +1011,12 @@ class EphemeralEngine:
         if resolved_semantic_chunk_bytes < 1:
             raise ValueError("semantic_chunk_bytes must be at least 1")
         if not 0 <= resolved_semantic_chunk_overlap < resolved_semantic_chunk_lines:
-            raise ValueError("semantic_chunk_overlap must be non-negative and smaller than semantic_chunk_lines")
-        resolved_embedding_cache_path = embedding_cache_path or settings.embedding_cache_dir.value
+            raise ValueError(
+                "semantic_chunk_overlap must be non-negative and smaller than semantic_chunk_lines"
+            )
+        resolved_embedding_cache_path = (
+            embedding_cache_path or settings.embedding_cache_dir.value
+        )
         semantic_backend_available = semantic_index._semantic_dependencies_available()
         resolved_embedding_warmup_enabled = (
             settings.embedding_warmup_enabled.value
@@ -966,16 +1031,14 @@ class EphemeralEngine:
             else "disabled"
         )
         self.metrics = metrics or LocalMetrics(enabled=False)
-        self._capture_removals_by_reason = dict.fromkeys(
-            CAPTURE_REMOVAL_REASONS, 0
-        )
-        self._capture_rejections_by_reason = dict.fromkeys(
-            CAPTURE_REJECTION_REASONS, 0
-        )
+        self._capture_removals_by_reason = dict.fromkeys(CAPTURE_REMOVAL_REASONS, 0)
+        self._capture_rejections_by_reason = dict.fromkeys(CAPTURE_REJECTION_REASONS, 0)
         self._metrics_snapshot_callback: Optional[Callable[[], None]] = None
         self._metrics_snapshot_pending = False
         resolved_semantic_prefetch_enabled = (
-            settings.semantic_prefetch_enabled.value if semantic_prefetch is None else semantic_prefetch
+            settings.semantic_prefetch_enabled.value
+            if semantic_prefetch is None
+            else semantic_prefetch
         )
         resolved_semantic_prefetch_workers = (
             settings.semantic_prefetch_workers.value
@@ -985,9 +1048,14 @@ class EphemeralEngine:
         if resolved_semantic_prefetch_workers < 1:
             raise ValueError("semantic_prefetch_workers must be at least 1")
         resolved_semantic_wait_seconds = (
-            settings.semantic_wait_seconds.value if semantic_wait_seconds is None else semantic_wait_seconds
+            settings.semantic_wait_seconds.value
+            if semantic_wait_seconds is None
+            else semantic_wait_seconds
         )
-        if math.isnan(resolved_semantic_wait_seconds) or resolved_semantic_wait_seconds < 0:
+        if (
+            math.isnan(resolved_semantic_wait_seconds)
+            or resolved_semantic_wait_seconds < 0
+        ):
             raise ValueError("semantic_wait_seconds must be non-negative")
         semantic_config = SemanticIndexConfig(
             embedding_model_name=resolved_embedding_model_name,
@@ -1017,7 +1085,9 @@ class EphemeralEngine:
             embedding_warmup_failure=None,
         )
 
-    def set_metrics_snapshot_callback(self, callback: Optional[Callable[[], None]]) -> None:
+    def set_metrics_snapshot_callback(
+        self, callback: Optional[Callable[[], None]]
+    ) -> None:
         """Set a best-effort callback for persisting asynchronous metric updates."""
         with self._lock:
             self._metrics_snapshot_callback = callback
@@ -1092,37 +1162,38 @@ class EphemeralEngine:
         """Stop semantic workers using the coordinator's bounded shutdown."""
         return self._semantic_index.shutdown(timeout_seconds)
 
-    def _chunk_lines(self, lines: List[str], window_size: int = 4, step_size: int = 2) -> List[Chunk]:
+    def _chunk_lines(
+        self, lines: List[str], window_size: int = 4, step_size: int = 2
+    ) -> List[Chunk]:
         """
         Creates sliding window chunks over lines with line numbers preserved.
         For short outputs (<= window_size), creates a single chunk.
         """
         if not lines:
             return []
-            
+
         chunks: List[Chunk] = []
         n = len(lines)
-        
+
         if n <= window_size:
             text = "\n".join(lines)
             return [Chunk(chunk_id=0, start_line=1, end_line=n, text=text)]
-            
+
         chunk_idx = 0
         i = 0
         while i < n:
             end = min(i + window_size, n)
             chunk_text = "\n".join(lines[i:end])
-            chunks.append(Chunk(
-                chunk_id=chunk_idx,
-                start_line=i + 1,
-                end_line=end,
-                text=chunk_text
-            ))
+            chunks.append(
+                Chunk(
+                    chunk_id=chunk_idx, start_line=i + 1, end_line=end, text=chunk_text
+                )
+            )
             chunk_idx += 1
             if end == n:
                 break
             i += step_size
-            
+
         return chunks
 
     @staticmethod
@@ -1207,15 +1278,27 @@ class EphemeralEngine:
         lines = text.splitlines()
         capture_bytes = len(text.encode("utf-8"))
         if original_byte_size is not None:
-            if isinstance(original_byte_size, bool) or not isinstance(original_byte_size, int):
-                raise ValueError("original_byte_size must be a non-negative integer or null")
+            if isinstance(original_byte_size, bool) or not isinstance(
+                original_byte_size, int
+            ):
+                raise ValueError(
+                    "original_byte_size must be a non-negative integer or null"
+                )
             if original_byte_size < 0:
-                raise ValueError("original_byte_size must be a non-negative integer or null")
+                raise ValueError(
+                    "original_byte_size must be a non-negative integer or null"
+                )
         if duration_ms is not None:
-            if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)):
-                raise ValueError("duration_ms must be a non-negative finite number or null")
+            if isinstance(duration_ms, bool) or not isinstance(
+                duration_ms, (int, float)
+            ):
+                raise ValueError(
+                    "duration_ms must be a non-negative finite number or null"
+                )
             if not math.isfinite(duration_ms) or duration_ms < 0:
-                raise ValueError("duration_ms must be a non-negative finite number or null")
+                raise ValueError(
+                    "duration_ms must be a non-negative finite number or null"
+                )
         if not isinstance(source, str) or not source:
             raise ValueError("source must be a non-empty string")
         normalized_metrics = normalize_structured_metrics(structured_metrics)
@@ -1248,7 +1331,9 @@ class EphemeralEngine:
                 f"{max_buffer_bytes:,}-byte buffer limit"
             )
 
-        classified_type, diff_meta = detect_content_type(lines, label=label, content_type_hint=content_type)
+        classified_type, diff_meta = detect_content_type(
+            lines, label=label, content_type_hint=content_type
+        )
         required_chunks = self._chunk_count(len(lines))
         if required_chunks > self.max_indexed_chunks:
             self._record_capture_rejection(("chunks",))
@@ -1390,7 +1475,9 @@ class EphemeralEngine:
                 capture.fts_conn = fts_conn
 
             if capture.duration_ms is None:
-                capture.duration_ms = round((time.perf_counter() - ingest_started) * 1000, 3)
+                capture.duration_ms = round(
+                    (time.perf_counter() - ingest_started) * 1000, 3
+                )
             capture.creation_sequence = self._next_capture_sequence
             self._next_capture_sequence += 1
             self._captures[capture_id] = capture
@@ -1399,10 +1486,14 @@ class EphemeralEngine:
             self._indexed_chunks += len(capture.chunks)
             self.metrics.record_capture(capture_id)
             self.metrics.record_bytes("capture_input_bytes", capture.byte_size)
-            self.metrics.record_bytes("capture_retained_bytes", capture.retained_byte_size)
+            self.metrics.record_bytes(
+                "capture_retained_bytes", capture.retained_byte_size
+            )
             self.metrics.record_bytes(
                 "capture_original_bytes",
-                capture.original_byte_size if capture.original_byte_size is not None else capture.byte_size,
+                capture.original_byte_size
+                if capture.original_byte_size is not None
+                else capture.byte_size,
             )
         self._semantic_index.schedule_semantic_prefetch(capture)
         return capture
@@ -1468,7 +1559,11 @@ class EphemeralEngine:
     @synchronized
     def set_max_indexed_chunks(self, new_limit: int) -> Dict[str, Any]:
         """Adjust the session index budget and evict oldest captures if needed."""
-        if isinstance(new_limit, bool) or not isinstance(new_limit, int) or new_limit < 1:
+        if (
+            isinstance(new_limit, bool)
+            or not isinstance(new_limit, int)
+            or new_limit < 1
+        ):
             raise ValueError("max_indexed_chunks must be a positive integer")
         previous = self.max_indexed_chunks
         self.max_indexed_chunks = new_limit
@@ -1506,7 +1601,9 @@ class EphemeralEngine:
                 self._deferred_storage_readers += capture.active_readers
                 capture.deferred_storage_accounted_bytes = capture.retained_byte_size
                 if capture.embeddings is not None:
-                    capture.deferred_storage_accounted_bytes += _embedding_nbytes(capture.embeddings)
+                    capture.deferred_storage_accounted_bytes += _embedding_nbytes(
+                        capture.embeddings
+                    )
                 self._deferred_storage_bytes += capture.deferred_storage_accounted_bytes
             capture.storage_close_pending = True
             return
@@ -1543,7 +1640,9 @@ class EphemeralEngine:
         with self._lock:
             capture.active_readers = max(0, capture.active_readers - 1)
             if capture.deferred_storage_tracked:
-                self._deferred_storage_readers = max(0, self._deferred_storage_readers - 1)
+                self._deferred_storage_readers = max(
+                    0, self._deferred_storage_readers - 1
+                )
                 if capture.active_readers == 0:
                     self._deferred_storage_capture_count = max(
                         0, self._deferred_storage_capture_count - 1
@@ -1575,7 +1674,11 @@ class EphemeralEngine:
     @staticmethod
     def _capture_view(capture: _CaptureState) -> CaptureView:
         """Create a detached, recursively read-only capture metadata view."""
-        diff_meta = _freeze_public_value(capture.diff_meta) if capture.diff_meta is not None else None
+        diff_meta = (
+            _freeze_public_value(capture.diff_meta)
+            if capture.diff_meta is not None
+            else None
+        )
         structured_metrics = _freeze_public_value(capture.structured_metrics)
         return CaptureView(
             capture_id=capture.capture_id,
@@ -1627,7 +1730,11 @@ class EphemeralEngine:
                 self._semantic_index.ensure_embeddings(capture)
             except SemanticIndexBudgetExceeded:
                 return "budget_exceeded"
-            return "ready" if capture.semantic_index_state == "ready" else capture.semantic_index_state
+            return (
+                "ready"
+                if capture.semantic_index_state == "ready"
+                else capture.semantic_index_state
+            )
         except Exception:
             with self._lock:
                 if (
@@ -1653,7 +1760,9 @@ class EphemeralEngine:
         finally:
             self._release_capture_reader(capture)
 
-    def wait_for_semantic_index(self, capture: Any, timeout: Optional[float] = None) -> str:
+    def wait_for_semantic_index(
+        self, capture: Any, timeout: Optional[float] = None
+    ) -> str:
         """Compatibility wrapper accepting a view, ID, or legacy internal state."""
         if isinstance(capture, _CaptureState):
             return self._semantic_index.wait_for_state_index(capture, timeout)
@@ -1663,13 +1772,15 @@ class EphemeralEngine:
         return self.wait_for_capture_index(capture_id, timeout)
 
     @synchronized
-    def get_capture_diagnostics(self, capture_id: str = "latest") -> Optional[CaptureDiagnostics]:
+    def get_capture_diagnostics(
+        self, capture_id: str = "latest"
+    ) -> Optional[CaptureDiagnostics]:
         """Return stable, supported semantic-index measurements for a capture."""
         capture = self._get_capture_state(capture_id)
         if capture is None:
             return None
-        semantic_input_bytes, embedding_bytes = self._semantic_index.capture_diagnostics(
-            capture
+        semantic_input_bytes, embedding_bytes = (
+            self._semantic_index.capture_diagnostics(capture)
         )
         return CaptureDiagnostics(
             capture_id=capture.capture_id,
@@ -1686,7 +1797,9 @@ class EphemeralEngine:
             self.capture_order.move_to_end(capture_id)
 
     @synchronized
-    def search_bm25(self, capture: _CaptureState, query: str, top_k: int = 10) -> List[Tuple[int, float]]:
+    def search_bm25(
+        self, capture: _CaptureState, query: str, top_k: int = 10
+    ) -> List[Tuple[int, float]]:
         """
         Search using SQLite FTS5 BM25. Query punctuation is treated as a
         separator; terms are combined with OR. Returns (chunk_id, score).
@@ -1702,19 +1815,22 @@ class EphemeralEngine:
             return []
 
         fts_query = " OR ".join(f'"{t}"' for t in tokens)
-        
+
         if not capture.fts_conn:
             return self._search_lexical_fallback(capture, tokens, top_k)
 
         cur = capture.fts_conn.cursor()
         try:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT chunk_id, bm25(chunks_fts) as score
                 FROM chunks_fts
                 WHERE chunks_fts MATCH ?
                 ORDER BY score ASC
                 LIMIT ?
-            """, (fts_query, top_k))
+            """,
+                (fts_query, top_k),
+            )
             results = cur.fetchall()
             return [(int(row[0]), -float(row[1])) for row in results]
         except sqlite3.OperationalError as exc:
@@ -1739,12 +1855,16 @@ class EphemeralEngine:
             matched_terms = query_terms.intersection(chunk_terms)
             if not matched_terms:
                 continue
-            score = sum(chunk_terms[term] for term in matched_terms) / max(sum(chunk_terms.values()), 1)
+            score = sum(chunk_terms[term] for term in matched_terms) / max(
+                sum(chunk_terms.values()), 1
+            )
             ranked.append((chunk.chunk_id, score))
         ranked.sort(key=lambda item: (-item[1], item[0]))
         return ranked[:top_k]
 
-    def search_semantic(self, capture: _CaptureState, query: str, top_k: int = 10) -> List[Tuple[int, float]]:
+    def search_semantic(
+        self, capture: _CaptureState, query: str, top_k: int = 10
+    ) -> List[Tuple[int, float]]:
         """
         Dense vector cosine similarity search over the semantic windows.
         Returns list of (semantic_chunk_id, score).
@@ -1758,16 +1878,22 @@ class EphemeralEngine:
             embeddings = capture.embeddings
         if embeddings is None or len(embeddings) == 0:
             return []
-            
+
         numpy = self._semantic_index.numpy
-        query_embed = numpy.array(self._semantic_index.embed_query(query), dtype=numpy.float32)
+        query_embed = numpy.array(
+            self._semantic_index.embed_query(query), dtype=numpy.float32
+        )
         norm = numpy.linalg.norm(query_embed)
         if norm > 0:
             query_embed = query_embed / norm
 
         similarities = numpy.dot(embeddings, query_embed)
         top_indices = numpy.argsort(similarities)[::-1][:top_k]
-        return [(int(idx), float(similarities[idx])) for idx in top_indices if similarities[idx] > 0.0]
+        return [
+            (int(idx), float(similarities[idx]))
+            for idx in top_indices
+            if similarities[idx] > 0.0
+        ]
 
     def search(
         self,
@@ -1788,14 +1914,22 @@ class EphemeralEngine:
                 "message": f"Unsupported search mode '{mode}'. Choose one of: {', '.join(SEARCH_MODES)}.",
             }
         if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
-            return {"status": "error", "error_code": "invalid_top_k", "message": "top_k must be at least 1."}
+            return {
+                "status": "error",
+                "error_code": "invalid_top_k",
+                "message": "top_k must be at least 1.",
+            }
         if top_k > MAX_SEARCH_TOP_K:
             return {
                 "status": "error",
                 "error_code": "top_k_limit_exceeded",
                 "message": f"top_k must not exceed {MAX_SEARCH_TOP_K}.",
             }
-        if isinstance(context_lines, bool) or not isinstance(context_lines, int) or context_lines < 0:
+        if (
+            isinstance(context_lines, bool)
+            or not isinstance(context_lines, int)
+            or context_lines < 0
+        ):
             return {
                 "status": "error",
                 "error_code": "invalid_context_lines",
@@ -1859,7 +1993,10 @@ class EphemeralEngine:
     ) -> Dict[str, Any]:
         """Run search while the caller retains the capture storage lease."""
 
-        if mode in ("semantic", "hybrid") and not self._semantic_index.semantic_backend_available:
+        if (
+            mode in ("semantic", "hybrid")
+            and not self._semantic_index.semantic_backend_available
+        ):
             return {
                 "status": "error",
                 "error_code": "semantic_backend_unavailable",
@@ -1877,7 +2014,9 @@ class EphemeralEngine:
                 "total_lines": 0,
                 "mode": mode,
                 "matches": [],
-                "semantic_coverage": "complete" if mode in ("semantic", "hybrid") else "not-requested",
+                "semantic_coverage": "complete"
+                if mode in ("semantic", "hybrid")
+                else "not-requested",
                 "message": "Capture is empty (0 lines).",
             }
 
@@ -1886,7 +2025,7 @@ class EphemeralEngine:
 
         if mode in ("bm25", "hybrid"):
             bm25_results = self.search_bm25(capture, query, top_k=top_k * 3)
-            
+
         semantic_fallback = None
         semantic_coverage = "not-requested"
         if mode in ("semantic", "hybrid"):
@@ -1902,7 +2041,9 @@ class EphemeralEngine:
                 else:
                     index_state = self._semantic_index.await_semantic_index(capture)
                 if index_state == "ready":
-                    semantic_results = self.search_semantic(capture, query, top_k=top_k * 3)
+                    semantic_results = self.search_semantic(
+                        capture, query, top_k=top_k * 3
+                    )
                 else:
                     semantic_coverage = "pending"
                     self.metrics.record_semantic_search("pending_hybrid_responses")
@@ -1975,15 +2116,22 @@ class EphemeralEngine:
                     add_candidate("semantic", capture.semantic_chunks[sid], score)
         else:  # hybrid
             for rank, (cid, _) in enumerate(bm25_results):
-                add_candidate("lexical", capture.chunks[cid], HYBRID_LEXICAL_WEIGHT / (k_const + rank + 1))
+                add_candidate(
+                    "lexical",
+                    capture.chunks[cid],
+                    HYBRID_LEXICAL_WEIGHT / (k_const + rank + 1),
+                )
             boosted_lexical_ids: set[int] = set()
             for rank, (sid, _) in enumerate(semantic_results):
                 semantic_chunk = capture.semantic_chunks[sid]
                 contribution = 1.0 / (k_const + rank + 1)
                 members = [
-                    entry for entry in candidates.values()
+                    entry
+                    for entry in candidates.values()
                     if entry["index"] == "lexical"
-                    and semantic_chunk.start_line <= entry["chunk"].start_line <= semantic_chunk.end_line
+                    and semantic_chunk.start_line
+                    <= entry["chunk"].start_line
+                    <= semantic_chunk.end_line
                 ]
                 if members:
                     for entry in members:
@@ -2000,7 +2148,9 @@ class EphemeralEngine:
         # intentionally over-fetch candidates so a sliding window cannot consume
         # the result quota with duplicate context, while adjacent windows that
         # would reveal new lines are still returned.
-        ranked = sorted(candidates.values(), key=lambda entry: entry["score"], reverse=True)
+        ranked = sorted(
+            candidates.values(), key=lambda entry: entry["score"], reverse=True
+        )
         lexical_query_terms = set(_fts5_tokens(query))
 
         matches = []
@@ -2064,37 +2214,49 @@ class EphemeralEngine:
             for line_no in range(ctx_start, ctx_end + 1):
                 raw = capture.raw_lines[line_no - 1]
                 is_match_core = chunk.start_line <= line_no <= chunk.end_line
-                prefix = ">>" if line_no in matched_line_set else ">" if is_match_core else " "
-                lines_with_numbers.append(_bounded_preview(
-                    f"{prefix} {line_no:5d} | {raw}",
-                    max_bytes=per_line_budget,
-                    marker=SEARCH_SNIPPET_TRUNCATION_MARKER,
-                ))
+                prefix = (
+                    ">>"
+                    if line_no in matched_line_set
+                    else ">"
+                    if is_match_core
+                    else " "
+                )
+                lines_with_numbers.append(
+                    _bounded_preview(
+                        f"{prefix} {line_no:5d} | {raw}",
+                        max_bytes=per_line_budget,
+                        marker=SEARCH_SNIPPET_TRUNCATION_MARKER,
+                    )
+                )
             snippet, snippet_truncated = _bounded_join_lines(
                 lines_with_numbers,
                 snippet_budget,
                 "... [snippet truncated; use get_capture_slice for full content] ...",
             )
             raw_context, context_truncated = _bounded_join_lines(
-                capture.raw_lines[ctx_start - 1:ctx_end],
+                capture.raw_lines[ctx_start - 1 : ctx_end],
                 context_budget,
                 "... [raw context truncated; use get_capture_slice for full content] ...",
             )
-            seen_line_ranges.append((chunk.start_line, chunk.end_line, ctx_start, ctx_end))
-            matches.append({
-                "chunk_id": chunk.chunk_id,
-                "chunk_index": entry["index"],
-                "score": round(score, 4),
-                "matched_range": f"L{chunk.start_line}-L{chunk.end_line}",
-                "matched_line_numbers": matched_line_numbers,
-                "context_range": f"L{ctx_start}-L{ctx_end}",
-                "context_start_line": ctx_start,
-                "context_end_line": ctx_end,
-                "context": raw_context,
-                "context_truncated": context_truncated,
-                "snippet": snippet,
-                "snippet_truncated": snippet_truncated,
-            })
+            seen_line_ranges.append(
+                (chunk.start_line, chunk.end_line, ctx_start, ctx_end)
+            )
+            matches.append(
+                {
+                    "chunk_id": chunk.chunk_id,
+                    "chunk_index": entry["index"],
+                    "score": round(score, 4),
+                    "matched_range": f"L{chunk.start_line}-L{chunk.end_line}",
+                    "matched_line_numbers": matched_line_numbers,
+                    "context_range": f"L{ctx_start}-L{ctx_end}",
+                    "context_start_line": ctx_start,
+                    "context_end_line": ctx_end,
+                    "context": raw_context,
+                    "context_truncated": context_truncated,
+                    "snippet": snippet,
+                    "snippet_truncated": snippet_truncated,
+                }
+            )
             if materialization_budget is not None:
                 # Debit the materialized strings rather than their maximum
                 # allowances so short matches do not consume unused budget.
@@ -2122,10 +2284,14 @@ class EphemeralEngine:
         if semantic_fallback:
             result["semantic_fallback"] = semantic_fallback
             if mode == "semantic":
-                result["message"] = "Semantic indexing exceeded its work budget; returning BM25 results."
+                result["message"] = (
+                    "Semantic indexing exceeded its work budget; returning BM25 results."
+                )
         if semantic_coverage == "pending":
             result["semantic_index_state"] = capture.semantic_index_state
-            result["semantic_wait_seconds"] = self._semantic_index.config.semantic_wait_seconds
+            result["semantic_wait_seconds"] = (
+                self._semantic_index.config.semantic_wait_seconds
+            )
             result["message"] = (
                 "Semantic index still building for this capture; results are lexical "
                 "(BM25) only. Repeat the search for hybrid ranking."
@@ -2155,7 +2321,9 @@ class EphemeralEngine:
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
-        signature = hmac.new(self._slice_cursor_secret, payload, hashlib.sha256).digest()[:16]
+        signature = hmac.new(
+            self._slice_cursor_secret, payload, hashlib.sha256
+        ).digest()[:16]
         token = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
         token += "." + base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
         return token
@@ -2172,13 +2340,25 @@ class EphemeralEngine:
             return None
         try:
             payload_part, signature_part = cursor.split(".", 1)
-            payload_bytes = base64.urlsafe_b64decode(payload_part + "=" * (-len(payload_part) % 4))
-            signature = base64.urlsafe_b64decode(signature_part + "=" * (-len(signature_part) % 4))
-            expected = hmac.new(self._slice_cursor_secret, payload_bytes, hashlib.sha256).digest()[:16]
+            payload_bytes = base64.urlsafe_b64decode(
+                payload_part + "=" * (-len(payload_part) % 4)
+            )
+            signature = base64.urlsafe_b64decode(
+                signature_part + "=" * (-len(signature_part) % 4)
+            )
+            expected = hmac.new(
+                self._slice_cursor_secret, payload_bytes, hashlib.sha256
+            ).digest()[:16]
             if not hmac.compare_digest(signature, expected):
                 return None
             payload = json.loads(payload_bytes.decode("utf-8"))
-        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error):
+        except (
+            ValueError,
+            TypeError,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            binascii.Error,
+        ):
             return None
 
         if not isinstance(payload, dict):
@@ -2193,9 +2373,10 @@ class EphemeralEngine:
         line = payload.get("line")
         character_offset = payload.get("character_offset")
         utf8_byte_offset = payload.get("utf8_byte_offset")
-        if any(isinstance(value, bool) or not isinstance(value, int) for value in (
-            line, character_offset, utf8_byte_offset
-        )):
+        if any(
+            isinstance(value, bool) or not isinstance(value, int)
+            for value in (line, character_offset, utf8_byte_offset)
+        ):
             return None
         return payload
 
@@ -2214,7 +2395,9 @@ class EphemeralEngine:
         also carries a character offset so continuation can seek without copying or
         re-encoding a very long retained line.
         """
-        if isinstance(max_content_bytes, bool) or not isinstance(max_content_bytes, int):
+        if isinstance(max_content_bytes, bool) or not isinstance(
+            max_content_bytes, int
+        ):
             return {
                 "status": "error",
                 "error_code": "invalid_byte_budget",
@@ -2369,16 +2552,18 @@ class EphemeralEngine:
                     utf8_byte_offset=next_byte_offset,
                 )
 
-            segments.append({
-                "line": line_number,
-                "text": "".join(text_chars),
-                "byte_offset": utf8_byte_offset,
-                "byte_length": text_bytes,
-                "line_complete": line_complete,
-                "separator_after": separator_after,
-                "content_piece": piece,
-                "cursor_after": cursor_after,
-            })
+            segments.append(
+                {
+                    "line": line_number,
+                    "text": "".join(text_chars),
+                    "byte_offset": utf8_byte_offset,
+                    "byte_length": text_bytes,
+                    "line_complete": line_complete,
+                    "separator_after": separator_after,
+                    "content_piece": piece,
+                    "cursor_after": cursor_after,
+                }
+            )
             used_bytes += text_bytes + (1 if separator_after else 0)
             if not line_complete:
                 has_more = True
@@ -2458,7 +2643,9 @@ class EphemeralEngine:
             content += "\n... [slice truncated; continue with next_cursor]"
         return {**page, "content": content, "raw_content": page["content"]}
 
-    def _build_summary(self, capture: _CaptureState, include_previews: bool = True) -> Dict[str, Any]:
+    def _build_summary(
+        self, capture: _CaptureState, include_previews: bool = True
+    ) -> Dict[str, Any]:
         """Build a summary from a captured object without looking it up by ID."""
         signals, signals_str = detect_signals(
             capture.raw_lines,
@@ -2475,7 +2662,9 @@ class EphemeralEngine:
             diff_stats_str = f"{meta['total_files']} file(s) changed, +{meta['total_additions']}, -{meta['total_deletions']}"
             files_lines = []
             for f in meta["files"]:
-                status_tag = f" [{f['status'].upper()}]" if f["status"] != "modified" else ""
+                status_tag = (
+                    f" [{f['status'].upper()}]" if f["status"] != "modified" else ""
+                )
                 files_lines.append(
                     f"  - {f['path']}{status_tag} (+{f['additions']}, -{f['deletions']}) | Buffer Lines: L{f['start_line']}-L{f['end_line']}"
                 )
@@ -2491,7 +2680,9 @@ class EphemeralEngine:
             "diff_stats": diff_stats_str,
             "file_map": file_map_str,
             "diff_meta": capture.diff_meta,
-            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(capture.timestamp)),
+            "timestamp": time.strftime(
+                "%Y-%m-%d %H:%M:%S", time.localtime(capture.timestamp)
+            ),
             "total_lines": capture.line_count,
             "byte_size": capture.byte_size,
             "truncated": capture.truncated,
@@ -2504,11 +2695,14 @@ class EphemeralEngine:
             "estimated_tokens": estimate_tokens_from_bytes(capture.byte_size),
             "original_estimated_tokens": (
                 estimate_tokens_from_bytes(capture.original_byte_size)
-                if capture.original_byte_size is not None else None
+                if capture.original_byte_size is not None
+                else None
             ),
             "keyword_signals": signals,
             "signals_summary": signals_str,
-            "errors": _signal_details(signals, {"error", "exception", "failure", "timeout", "conflicts"}),
+            "errors": _signal_details(
+                signals, {"error", "exception", "failure", "timeout", "conflicts"}
+            ),
             "warnings": _signal_details(signals, {"warning"}),
             "structured_metrics": dict(capture.structured_metrics),
             "evicted_captures": [
@@ -2519,7 +2713,10 @@ class EphemeralEngine:
         }
         if include_previews:
             summary["head_preview"] = _bounded_preview(
-                "\n".join(f"  {i+1:5d} | {line}" for i, line in enumerate(capture.raw_lines[:5]))
+                "\n".join(
+                    f"  {i + 1:5d} | {line}"
+                    for i, line in enumerate(capture.raw_lines[:5])
+                )
             )
             summary["tail_preview"] = _bounded_preview(
                 "\n".join(
@@ -2529,7 +2726,9 @@ class EphemeralEngine:
             )
         return summary
 
-    def get_summary(self, capture_id: str = "latest", include_previews: bool = True) -> Dict[str, Any]:
+    def get_summary(
+        self, capture_id: str = "latest", include_previews: bool = True
+    ) -> Dict[str, Any]:
         """Generate a quick diagnostic summary for an active capture."""
         try:
             with self._lock:
@@ -2544,7 +2743,9 @@ class EphemeralEngine:
                     "error_code": "capture_not_found",
                     "message": f"Capture '{capture_id}' not found.",
                 }
-            return self._build_summary(capture_snapshot, include_previews=include_previews)
+            return self._build_summary(
+                capture_snapshot, include_previews=include_previews
+            )
         finally:
             self._flush_metrics_snapshot()
 
@@ -2578,9 +2779,15 @@ class EphemeralEngine:
             {"v": 1, "snapshot": snapshot_sequence, "before": before_sequence},
             separators=(",", ":"),
         ).encode("utf-8")
-        signature = hmac.new(self._slice_cursor_secret, payload, hashlib.sha256).digest()[:16]
+        signature = hmac.new(
+            self._slice_cursor_secret, payload, hashlib.sha256
+        ).digest()[:16]
         token = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
-        return token + "." + base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+        return (
+            token
+            + "."
+            + base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+        )
 
     def _decode_capture_list_cursor(self, cursor: str) -> Optional[Tuple[int, int]]:
         if not isinstance(cursor, str) or len(cursor) > 512:
@@ -2599,7 +2806,13 @@ class EphemeralEngine:
             if not hmac.compare_digest(signature, expected):
                 return None
             payload = json.loads(payload_bytes.decode("utf-8"))
-        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error):
+        except (
+            ValueError,
+            TypeError,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            binascii.Error,
+        ):
             return None
         if not isinstance(payload, dict) or payload.get("v") != 1:
             return None
@@ -2653,7 +2866,8 @@ class EphemeralEngine:
 
         eligible = sorted(
             (
-                cap for cap in self._captures.values()
+                cap
+                for cap in self._captures.values()
                 if cap.creation_sequence <= snapshot_sequence
                 and cap.creation_sequence < before_sequence
             ),
@@ -2666,14 +2880,18 @@ class EphemeralEngine:
             {
                 "capture_id": cap.capture_id,
                 "label": cap.label,
-                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cap.timestamp)),
+                "timestamp": time.strftime(
+                    "%Y-%m-%d %H:%M:%S", time.localtime(cap.timestamp)
+                ),
                 "total_lines": cap.line_count,
                 "byte_size": cap.byte_size,
             }
             for cap in page
         ]
         next_cursor = (
-            self._encode_capture_list_cursor(snapshot_sequence, page[-1].creation_sequence)
+            self._encode_capture_list_cursor(
+                snapshot_sequence, page[-1].creation_sequence
+            )
             if has_more and page
             else None
         )
@@ -2692,13 +2910,17 @@ class EphemeralEngine:
         result = []
         for capture_id in reversed(self.capture_order):
             cap = self._captures[capture_id]
-            result.append({
-                "capture_id": cap.capture_id,
-                "label": cap.label,
-                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cap.timestamp)),
-                "total_lines": cap.line_count,
-                "byte_size": cap.byte_size
-            })
+            result.append(
+                {
+                    "capture_id": cap.capture_id,
+                    "label": cap.label,
+                    "timestamp": time.strftime(
+                        "%Y-%m-%d %H:%M:%S", time.localtime(cap.timestamp)
+                    ),
+                    "total_lines": cap.line_count,
+                    "byte_size": cap.byte_size,
+                }
+            )
         return result
 
     def consolidate(
@@ -2742,31 +2964,36 @@ class EphemeralEngine:
                     missing_ids.append(capture_id)
                     continue
                 line_count = capture_state.line_count
-                sources.append({
-                    "capture_id": capture_state.capture_id,
-                    "label": capture_state.label,
-                    "content_type": capture_state.content_type,
-                    "total_lines": line_count,
-                    "byte_size": capture_state.byte_size,
-                    "truncated": capture_state.truncated,
-                    "original_byte_size": capture_state.original_byte_size,
-                    "command_exit_code": capture_state.command_exit_code,
-                    "timed_out": capture_state.timed_out,
-                })
+                sources.append(
+                    {
+                        "capture_id": capture_state.capture_id,
+                        "label": capture_state.label,
+                        "content_type": capture_state.content_type,
+                        "total_lines": line_count,
+                        "byte_size": capture_state.byte_size,
+                        "truncated": capture_state.truncated,
+                        "original_byte_size": capture_state.original_byte_size,
+                        "command_exit_code": capture_state.command_exit_code,
+                        "timed_out": capture_state.timed_out,
+                    }
+                )
                 source_lines.append((capture_state.capture_id, capture_state.raw_lines))
                 total_record_count += line_count
             # Keep just the source text needed for serialization alive after
             # eviction; the full capture can own sizable index allocations.
             capture_state = None
 
-        metadata_before_records = json.dumps(
-            {
-                "schema_version": CONSOLIDATED_CAPTURE_SCHEMA_VERSION,
-                "sources": sources,
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )[:-1] + ',"records":['
+        metadata_before_records = (
+            json.dumps(
+                {
+                    "schema_version": CONSOLIDATED_CAPTURE_SCHEMA_VERSION,
+                    "sources": sources,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )[:-1]
+            + ',"records":['
+        )
 
         def compact_suffix(omitted_count: int, record_count: int) -> str:
             metadata_after_records = {
@@ -2776,11 +3003,14 @@ class EphemeralEngine:
                 "omitted_record_count": omitted_count,
             }
             closing = "\n]," if record_count else "],"
-            return closing + json.dumps(
-                metadata_after_records,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )[1:]
+            return (
+                closing
+                + json.dumps(
+                    metadata_after_records,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )[1:]
+            )
 
         metadata_bytes = len(metadata_before_records.encode("utf-8"))
         record_bytes = 0
@@ -2800,7 +3030,9 @@ class EphemeralEngine:
                     ensure_ascii=False,
                     separators=(",", ":"),
                 )
-                candidate_record_bytes = record_bytes + len(encoded_record.encode("utf-8"))
+                candidate_record_bytes = record_bytes + len(
+                    encoded_record.encode("utf-8")
+                )
                 if included_count:
                     candidate_record_bytes += 2  # comma and newline between records
                 candidate_count = included_count + 1
@@ -2809,7 +3041,9 @@ class EphemeralEngine:
                     metadata_bytes
                     + candidate_record_bytes
                     + len(
-                        compact_suffix(candidate_omitted_count, candidate_count).encode("utf-8")
+                        compact_suffix(candidate_omitted_count, candidate_count).encode(
+                            "utf-8"
+                        )
                     )
                 )
                 if candidate_bytes > output_limit:
@@ -2867,10 +3101,14 @@ class EphemeralEngine:
         """Returns aggregate capture and memory-accounting metrics."""
         total_lines = sum(cap.line_count for cap in self._captures.values())
         total_chunks = sum(len(cap.chunks) for cap in self._captures.values())
-        total_semantic_chunks = sum(len(cap.semantic_chunks) for cap in self._captures.values())
+        total_semantic_chunks = sum(
+            len(cap.semantic_chunks) for cap in self._captures.values()
+        )
         semantic_diagnostics = self._semantic_index.diagnostics(self._captures.values())
         embedding_bytes = semantic_diagnostics["embedding_bytes"]
-        accounted_bytes = self._total_bytes + self._deferred_storage_bytes + embedding_bytes
+        accounted_bytes = (
+            self._total_bytes + self._deferred_storage_bytes + embedding_bytes
+        )
         rss_bytes = process_rss_bytes()
         admission = admission_snapshot()
         return {

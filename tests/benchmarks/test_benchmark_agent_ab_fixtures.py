@@ -6,7 +6,11 @@ import unittest
 from pathlib import Path
 
 from benchmarks.benchmark_agent_ab import TASK_FIXTURE_VERSION
-from benchmarks.benchmark_agent_ab_fixtures import FIXTURE_VERSION, build_manifest, create_fixture
+from benchmarks.benchmark_agent_ab_fixtures import (
+    FIXTURE_VERSION,
+    build_manifest,
+    create_fixture,
+)
 
 
 class TestAgentAbFixtures(unittest.TestCase):
@@ -34,13 +38,21 @@ class TestAgentAbFixtures(unittest.TestCase):
             self.assertEqual(schema["type"], "object")
             self.assertFalse(schema["additionalProperties"])
             self.assertEqual(set(schema["required"]), set(schema["properties"]))
-            self.assertTrue(all(value["type"] == "string" for value in schema["properties"].values()))
+            self.assertTrue(
+                all(
+                    value["type"] == "string" for value in schema["properties"].values()
+                )
+            )
         self.assertEqual(
-            manifest["tasks"]["targeted-inspection"]["success_criteria"]["required_phrases"],
+            manifest["tasks"]["targeted-inspection"]["success_criteria"][
+                "required_phrases"
+            ],
             ["TARGETED_SIGNAL"],
         )
         self.assertEqual(
-            manifest["tasks"]["targeted-inspection"]["success_criteria"]["required_line_numbers"],
+            manifest["tasks"]["targeted-inspection"]["success_criteria"][
+                "required_line_numbers"
+            ],
             [32],
         )
         self.assertIn(
@@ -52,11 +64,15 @@ class TestAgentAbFixtures(unittest.TestCase):
             manifest["tasks"]["targeted-inspection"]["success_criteria"]["description"],
         )
         self.assertEqual(
-            manifest["tasks"]["build-log-search"]["success_criteria"]["required_phrases"],
+            manifest["tasks"]["build-log-search"]["success_criteria"][
+                "required_phrases"
+            ],
             ["BUILD_FAILURE_SIGNAL", "src/parser.c"],
         )
         self.assertEqual(
-            manifest["tasks"]["build-log-search"]["success_criteria"]["required_source_locations"],
+            manifest["tasks"]["build-log-search"]["success_criteria"][
+                "required_source_locations"
+            ],
             [{"path": "src/parser.c", "line": 917}],
         )
 
@@ -79,7 +95,10 @@ class TestAgentAbFixtures(unittest.TestCase):
             self.assertTrue(emitter.is_file())
             self.assertTrue((destination / "FIXTURE.md").is_file())
             self.assertFalse((destination / "tests.log").exists())
-            self.assertNotIn("TARGETED_SIGNAL", (destination / "FIXTURE.md").read_text(encoding="utf-8"))
+            self.assertNotIn(
+                "TARGETED_SIGNAL",
+                (destination / "FIXTURE.md").read_text(encoding="utf-8"),
+            )
             first = subprocess.check_output(
                 ["python3", str(emitter), "build"], text=True
             )

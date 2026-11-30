@@ -31,7 +31,10 @@ from .formatting import bounded_json_text
 from .instrumentation import _instrument_tool
 from .registry import register_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
-from .summary import summary_json as _summary_json, summary_response as _summary_response
+from .summary import (
+    summary_json as _summary_json,
+    summary_response as _summary_response,
+)
 
 CAPTURE_LIST_LABEL_MAX_JSON_BYTES = 128
 
@@ -56,15 +59,23 @@ def _capture_slice_response(
             text=f"Error: {message}",
         )
 
-    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 4096 <= max_bytes <= MCP_TOOL_RESPONSE_MAX_BYTES:
-        message = f"max_bytes must be between 4,096 and {MCP_TOOL_RESPONSE_MAX_BYTES:,}."
+    if (
+        isinstance(max_bytes, bool)
+        or not isinstance(max_bytes, int)
+        or not 4096 <= max_bytes <= MCP_TOOL_RESPONSE_MAX_BYTES
+    ):
+        message = (
+            f"max_bytes must be between 4,096 and {MCP_TOOL_RESPONSE_MAX_BYTES:,}."
+        )
         return ToolResponseEnvelope(
             status="error",
             error=ToolErrorEnvelope(code="invalid_byte_budget", message=message),
             text=f"Error: {message}",
         )
 
-    response_budget = min(max_bytes, MCP_TOOL_RESPONSE_MAX_BYTES) - MCP_JSONRPC_ENVELOPE_RESERVE_BYTES
+    response_budget = (
+        min(max_bytes, MCP_TOOL_RESPONSE_MAX_BYTES) - MCP_JSONRPC_ENVELOPE_RESERVE_BYTES
+    )
     active_engine = _active_engine()
     capture = active_engine.get_capture(capture_id)
     label_wire_budget = min(
@@ -78,7 +89,9 @@ def _capture_slice_response(
             label_wire_budget,
             SUMMARY_LABEL_TRUNCATION_MARKER,
         )
-        label_bytes = len(json.dumps(safe_label, ensure_ascii=False).encode("utf-8")) - 2
+        label_bytes = (
+            len(json.dumps(safe_label, ensure_ascii=False).encode("utf-8")) - 2
+        )
     # The wire result repeats returned text in both channels. Limit individual
     # segments conservatively so even JSON-escaped control characters can fit
     # in the smallest accepted response budget.
@@ -126,14 +139,18 @@ def _capture_slice_response(
         for item in candidate_segments:
             if current_line is not None and item["line"] != current_line:
                 suffix = "" if current_complete else " [continued]"
-                rendered_segments.append(f"  {current_line:5d} | {''.join(current_text)}{suffix}")
+                rendered_segments.append(
+                    f"  {current_line:5d} | {''.join(current_text)}{suffix}"
+                )
                 current_text = []
             current_line = item["line"]
             current_text.append(item["text"])
             current_complete = item["line_complete"]
         if current_line is not None:
             suffix = "" if current_complete else " [continued]"
-            rendered_segments.append(f"  {current_line:5d} | {''.join(current_text)}{suffix}")
+            rendered_segments.append(
+                f"  {current_line:5d} | {''.join(current_text)}{suffix}"
+            )
         is_truncated = candidate_cursor is not None
         display_content = "\n".join(rendered_segments)
         if is_truncated:
@@ -164,7 +181,13 @@ def _capture_slice_response(
             "segments": [
                 {
                     key: item[key]
-                    for key in ("line", "byte_offset", "byte_length", "line_complete", "separator_after")
+                    for key in (
+                        "line",
+                        "byte_offset",
+                        "byte_length",
+                        "line_complete",
+                        "separator_after",
+                    )
                 }
                 for item in candidate_segments
             ],
@@ -177,10 +200,13 @@ def _capture_slice_response(
             next_cursor=candidate_cursor,
             payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_capture_slice"],
         )
-        if _call_tool_result_bytes(
-            candidate,
-            compact_text=compact_text,
-        ) > response_budget:
+        if (
+            _call_tool_result_bytes(
+                candidate,
+                compact_text=compact_text,
+            )
+            > response_budget
+        ):
             break
         selected.append(segment)
         best = candidate
@@ -204,18 +230,29 @@ def _capture_slice_response(
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_capture_slice"],
 )
 def get_capture_slice(
-    start_line: Annotated[int, Field(ge=1, description="First 1-indexed line to include.")],
-    end_line: Annotated[int, Field(ge=1, description="Last 1-indexed line to include; use a narrow range for a small excerpt.")],
-    capture_id: str = "latest",
-    max_bytes: Annotated[int, Field(
-        ge=4096,
-        le=MCP_TOOL_RESPONSE_MAX_BYTES,
-        description=(
-            "Total JSON response byte budget; an integer from 4096 through "
-            f"{MCP_TOOL_RESPONSE_MAX_BYTES}. Use a narrower line range, not a "
-            "small byte budget, to request a short excerpt."
+    start_line: Annotated[
+        int, Field(ge=1, description="First 1-indexed line to include.")
+    ],
+    end_line: Annotated[
+        int,
+        Field(
+            ge=1,
+            description="Last 1-indexed line to include; use a narrow range for a small excerpt.",
         ),
-    )] = MCP_TOOL_RESPONSE_MAX_BYTES,
+    ],
+    capture_id: str = "latest",
+    max_bytes: Annotated[
+        int,
+        Field(
+            ge=4096,
+            le=MCP_TOOL_RESPONSE_MAX_BYTES,
+            description=(
+                "Total JSON response byte budget; an integer from 4096 through "
+                f"{MCP_TOOL_RESPONSE_MAX_BYTES}. Use a narrower line range, not a "
+                "small byte budget, to request a short excerpt."
+            ),
+        ),
+    ] = MCP_TOOL_RESPONSE_MAX_BYTES,
     cursor: Annotated[
         Optional[str],
         Field(
@@ -233,7 +270,12 @@ def get_capture_slice(
     Unicode character;
     the cursor's line offset is a zero-based UTF-8 byte offset.
     """
-    return get_capture_slice_result(start_line, end_line, capture_id, max_bytes, cursor).text or ""
+    return (
+        get_capture_slice_result(
+            start_line, end_line, capture_id, max_bytes, cursor
+        ).text
+        or ""
+    )
 
 
 def get_capture_slice_result(
@@ -275,7 +317,9 @@ _capture_summary_response.__signature__ = _capture_summary_response_signature.re
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_capture_summary"],
 )
 @_instrument_tool("get_capture_summary")
-def get_capture_summary(capture_id: str = "latest", include_previews: bool = False) -> str:
+def get_capture_summary(
+    capture_id: str = "latest", include_previews: bool = False
+) -> str:
     """
     Returns a compact versioned JSON summary. Set ``include_previews`` when
     head and tail samples are needed; full output remains available through
@@ -320,16 +364,18 @@ def _list_captures_response(
             CAPTURE_LIST_LABEL_MAX_JSON_BYTES,
             SUMMARY_LABEL_TRUNCATION_MARKER,
         )
-        captures.append({
-            "capture_id": capture["capture_id"],
-            "label": label,
-            "label_truncated": label_truncated,
-            "total_lines": capture["total_lines"],
-            "byte_size": capture["byte_size"],
-            "timestamp": capture["timestamp"],
-        })
+        captures.append(
+            {
+                "capture_id": capture["capture_id"],
+                "label": label,
+                "label_truncated": label_truncated,
+                "total_lines": capture["total_lines"],
+                "byte_size": capture["byte_size"],
+                "timestamp": capture["timestamp"],
+            }
+        )
         text_lines.append(
-            f"- `{capture['capture_id']}`: \"{label}\" | {capture['total_lines']:,} lines | "
+            f'- `{capture["capture_id"]}`: "{label}" | {capture["total_lines"]:,} lines | '
             f"{capture['byte_size']:,} bytes | {capture['timestamp']}"
         )
     if not captures and page["capture_count"] == 0:

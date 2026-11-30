@@ -32,11 +32,15 @@ def _measure(prefetch: bool, line_count: int) -> dict[str, float | int | bool]:
         ingest_seconds = time.perf_counter() - started
 
         started = time.perf_counter()
-        engine.search("semantic benchmark", mode="semantic", capture_id=capture.capture_id)
+        engine.search(
+            "semantic benchmark", mode="semantic", capture_id=capture.capture_id
+        )
         first_search_seconds = time.perf_counter() - started
 
         started = time.perf_counter()
-        engine.search("semantic benchmark", mode="semantic", capture_id=capture.capture_id)
+        engine.search(
+            "semantic benchmark", mode="semantic", capture_id=capture.capture_id
+        )
         second_search_seconds = time.perf_counter() - started
         return {
             "prefetch": prefetch,
@@ -54,13 +58,21 @@ def run_benchmark(line_count: int, samples: int) -> dict[str, Any]:
         raise ValueError("line_count must be positive")
     if samples < 1:
         raise ValueError("samples must be positive")
-    records = [_measure(prefetch, line_count) for _ in range(samples) for prefetch in (False, True)]
+    records = [
+        _measure(prefetch, line_count)
+        for _ in range(samples)
+        for prefetch in (False, True)
+    ]
     summaries = {}
     for prefetch in (False, True):
         selected = [record for record in records if record["prefetch"] == prefetch]
         summaries[str(prefetch).lower()] = {
             field: statistics.median(float(record[field]) for record in selected)
-            for field in ("ingest_seconds", "first_search_seconds", "second_search_seconds")
+            for field in (
+                "ingest_seconds",
+                "first_search_seconds",
+                "second_search_seconds",
+            )
         }
     return {
         "schema_version": SCHEMA_VERSION,
@@ -77,15 +89,33 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for mode, summary in result["summaries"].items():
         prefetch = mode == "true"
-        runs.append(wr.run(
-            "prefetch-on" if prefetch else "prefetch-off",
-            labels={"mode": "prefetch" if prefetch else "lazy", "prefetch": prefetch, "line_count": result["line_count"]},
-            phases=[
-                wr.phase("ingest", median=summary["ingest_seconds"], samples=result["samples"]),
-                wr.phase("first_search", median=summary["first_search_seconds"], samples=result["samples"]),
-                wr.phase("subsequent_search", median=summary["second_search_seconds"], samples=result["samples"]),
-            ],
-        ))
+        runs.append(
+            wr.run(
+                "prefetch-on" if prefetch else "prefetch-off",
+                labels={
+                    "mode": "prefetch" if prefetch else "lazy",
+                    "prefetch": prefetch,
+                    "line_count": result["line_count"],
+                },
+                phases=[
+                    wr.phase(
+                        "ingest",
+                        median=summary["ingest_seconds"],
+                        samples=result["samples"],
+                    ),
+                    wr.phase(
+                        "first_search",
+                        median=summary["first_search_seconds"],
+                        samples=result["samples"],
+                    ),
+                    wr.phase(
+                        "subsequent_search",
+                        median=summary["second_search_seconds"],
+                        samples=result["samples"],
+                    ),
+                ],
+            )
+        )
     return wr.build_result(
         workload="semantic-prefetch",
         kind="benchmark",
@@ -118,9 +148,15 @@ def main() -> None:
         )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.output.write_text(
+            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     if args.result:
-        wr.write_result(workload_result(result), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(result),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
 
 
 if __name__ == "__main__":

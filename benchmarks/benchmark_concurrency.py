@@ -17,24 +17,30 @@ from ephemeral_buffer_mcp.engine import EphemeralEngine
 def run_benchmark(captures: int, workers: int) -> dict:
     """Run the benchmark and return machine-readable measurements."""
     # Prefetch is disabled so the workload stays comparable with the stored baseline.
-    engine = EphemeralEngine(max_captures=max(captures, DEFAULT_MAX_CAPTURES), semantic_prefetch=False)
+    engine = EphemeralEngine(
+        max_captures=max(captures, DEFAULT_MAX_CAPTURES), semantic_prefetch=False
+    )
     payload = "benchmark line with representative output\n" * 20
 
     try:
         started = time.perf_counter()
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            captured = list(executor.map(
-                lambda index: engine.ingest(payload, label=f"benchmark-{index}"),
-                range(captures),
-            ))
+            captured = list(
+                executor.map(
+                    lambda index: engine.ingest(payload, label=f"benchmark-{index}"),
+                    range(captures),
+                )
+            )
         ingest_seconds = time.perf_counter() - started
 
         started = time.perf_counter()
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            summaries = list(executor.map(
-                lambda capture: engine.get_summary(capture.capture_id),
-                captured,
-            ))
+            summaries = list(
+                executor.map(
+                    lambda capture: engine.get_summary(capture.capture_id),
+                    captured,
+                )
+            )
         read_seconds = time.perf_counter() - started
     finally:
         # Background index work must not outlive the run and delay process exit.
@@ -110,11 +116,15 @@ def build_record(results: dict, baseline: dict | None, failures: list[str]) -> d
     return record
 
 
-def write_results(path: Path, results: dict, baseline: dict | None, failures: list[str]) -> None:
+def write_results(
+    path: Path, results: dict, baseline: dict | None, failures: list[str]
+) -> None:
     """Write a stable JSON record suitable for workflow artifacts."""
     record = build_record(results, baseline, failures)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def workload_result(record: dict) -> dict:
@@ -125,10 +135,18 @@ def workload_result(record: dict) -> dict:
         labels={"captures": record["captures"], "workers": record["workers"]},
         status="failure" if regressions else "success",
         measurements={
-            "ingest_seconds": wr.measurement("seconds", value=record["ingest_seconds"], samples=1),
-            "ingest_per_second": wr.measurement("per_second", value=record["ingest_per_second"], samples=1),
-            "read_seconds": wr.measurement("seconds", value=record["read_seconds"], samples=1),
-            "reads_per_second": wr.measurement("per_second", value=record["reads_per_second"], samples=1),
+            "ingest_seconds": wr.measurement(
+                "seconds", value=record["ingest_seconds"], samples=1
+            ),
+            "ingest_per_second": wr.measurement(
+                "per_second", value=record["ingest_per_second"], samples=1
+            ),
+            "read_seconds": wr.measurement(
+                "seconds", value=record["read_seconds"], samples=1
+            ),
+            "reads_per_second": wr.measurement(
+                "per_second", value=record["reads_per_second"], samples=1
+            ),
         },
         phases=[
             wr.phase("ingest", value=record["ingest_seconds"], samples=1),
@@ -153,8 +171,12 @@ def workload_result(record: dict) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--captures", type=int, default=32, help="Number of captures to ingest")
-    parser.add_argument("--workers", type=int, default=8, help="Concurrent worker count")
+    parser.add_argument(
+        "--captures", type=int, default=32, help="Number of captures to ingest"
+    )
+    parser.add_argument(
+        "--workers", type=int, default=8, help="Concurrent worker count"
+    )
     parser.add_argument(
         "--min-ingest-per-second",
         type=float,
@@ -196,16 +218,25 @@ def main() -> None:
         f"ingest_seconds={results['ingest_seconds']:.3f} ingest_per_second={results['ingest_per_second']:.2f}",
         file=report,
     )
-    print(f"read_seconds={results['read_seconds']:.3f} reads_per_second={results['reads_per_second']:.2f}", file=report)
+    print(
+        f"read_seconds={results['read_seconds']:.3f} reads_per_second={results['reads_per_second']:.2f}",
+        file=report,
+    )
     print(f"buffer_stats={results['buffer_stats']}", file=report)
 
     failures = check_regression(results, baseline) if baseline else []
-    if args.min_ingest_per_second and results["ingest_per_second"] < args.min_ingest_per_second:
+    if (
+        args.min_ingest_per_second
+        and results["ingest_per_second"] < args.min_ingest_per_second
+    ):
         failures.append(
             f"ingest throughput {results['ingest_per_second']:.2f}/s is below "
             f"the minimum {args.min_ingest_per_second:.2f}/s"
         )
-    if args.min_reads_per_second and results["reads_per_second"] < args.min_reads_per_second:
+    if (
+        args.min_reads_per_second
+        and results["reads_per_second"] < args.min_reads_per_second
+    ):
         failures.append(
             f"read throughput {results['reads_per_second']:.2f}/s is below "
             f"the minimum {args.min_reads_per_second:.2f}/s"
@@ -213,7 +244,11 @@ def main() -> None:
     if args.output:
         write_results(args.output, results, baseline, failures)
     if args.result:
-        wr.write_result(workload_result(build_record(results, baseline, failures)), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(build_record(results, baseline, failures)),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
     for failure in failures:
         print(f"REGRESSION: {failure}", file=report)
     if failures:

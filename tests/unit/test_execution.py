@@ -38,7 +38,9 @@ class Runner:
 
     def __call__(self, command, cwd, max_output_bytes, timeout_seconds):
         self.calls.append((command, cwd, max_output_bytes, timeout_seconds))
-        result = self.results.get(command, (f"output:{command}", 0, False, len(command), False))
+        result = self.results.get(
+            command, (f"output:{command}", 0, False, len(command), False)
+        )
         if isinstance(result, BaseException):
             raise result
         if callable(result):
@@ -87,11 +89,20 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(result["resume"]["available"], False)
 
         fresh_runner = Runner({"prepare": AssertionError("completed phase reran")})
-        fresh = PhaseExecutionManager(manager.store.state_dir, command_runner=fresh_runner)
-        self.assertEqual(fresh.public("successful-execution")["execution_status"], "completed")
-        self.assertEqual(fresh.output("successful-execution", "prepare")["phases"][0]["output"], "output:prepare")
+        fresh = PhaseExecutionManager(
+            manager.store.state_dir, command_runner=fresh_runner
+        )
+        self.assertEqual(
+            fresh.public("successful-execution")["execution_status"], "completed"
+        )
+        self.assertEqual(
+            fresh.output("successful-execution", "prepare")["phases"][0]["output"],
+            "output:prepare",
+        )
         self.assertEqual(fresh_runner.calls, [])
-        self.assertEqual(fresh.get("successful-execution")["label"], "release preparation")
+        self.assertEqual(
+            fresh.get("successful-execution")["label"], "release preparation"
+        )
 
     def test_get_returns_internal_record_with_phase_output(self):
         manager = self.manager()
@@ -110,14 +121,25 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         def test_result(*_args):
             attempts["tests"] += 1
-            return ("failure" if attempts["tests"] == 1 else "pass", 1 if attempts["tests"] == 1 else 0, False, 7, False)
+            return (
+                "failure" if attempts["tests"] == 1 else "pass",
+                1 if attempts["tests"] == 1 else 0,
+                False,
+                7,
+                False,
+            )
 
         runner = Runner({"tests": test_result})
         manager = self.manager(runner)
-        phases = [self.phase("tests", "tests"), self.phase("deploy", "deploy", side_effects="unsafe")]
+        phases = [
+            self.phase("tests", "tests"),
+            self.phase("deploy", "deploy", side_effects="unsafe"),
+        ]
         first = manager.start(phases, execution_id="retry-execution")
         self.assertEqual(first["execution_status"], "partial")
-        self.assertEqual([phase["status"] for phase in first["phases"]], ["failed", "pending"])
+        self.assertEqual(
+            [phase["status"] for phase in first["phases"]], ["failed", "pending"]
+        )
 
         unchanged = manager.resume("retry-execution")
         self.assertEqual(unchanged["phases"][0]["attempts"], 1)
@@ -126,7 +148,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         completed = manager.resume("retry-execution", retry_failed=True)
         self.assertEqual(completed["execution_status"], "completed")
-        self.assertEqual([call[0] for call in runner.calls], ["tests", "tests", "deploy"])
+        self.assertEqual(
+            [call[0] for call in runner.calls], ["tests", "tests", "deploy"]
+        )
         self.assertEqual(len(completed["phases"][0]["attempt_results"]), 2)
         self.assertEqual(completed["phases"][0]["attempt_results"][0]["exit_code"], 1)
 
@@ -135,12 +159,25 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         def timeout_then_success(*_args):
             attempts["deploy"] += 1
-            return ("partial deploy", 124 if attempts["deploy"] == 1 else 0, False, 13, attempts["deploy"] == 1)
+            return (
+                "partial deploy",
+                124 if attempts["deploy"] == 1 else 0,
+                False,
+                13,
+                attempts["deploy"] == 1,
+            )
 
         runner = Runner({"deploy": timeout_then_success})
         manager = self.manager(runner, process_cleanup=lambda: None)
         initial = manager.start(
-            [self.phase("deploy", "deploy", unsafe_side_effects=True, idempotency_key="deploy-v1")],
+            [
+                self.phase(
+                    "deploy",
+                    "deploy",
+                    unsafe_side_effects=True,
+                    idempotency_key="deploy-v1",
+                )
+            ],
             execution_id="unsafe-timeout",
         )
         self.assertEqual(initial["phases"][0]["status"], "timed_out")
@@ -150,13 +187,17 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(blocked["phases"][0]["attempts"], 1)
         self.assertEqual(len(runner.calls), 1)
 
-        completed = manager.resume("unsafe-timeout", retry_failed=True, confirm_unsafe=True)
+        completed = manager.resume(
+            "unsafe-timeout", retry_failed=True, confirm_unsafe=True
+        )
         self.assertEqual(completed["execution_status"], "completed")
         self.assertEqual(completed["phases"][0]["attempts"], 2)
 
     def test_attempt_limit_is_terminal_and_does_not_grow_retry_history(self):
         manager = self.manager()
-        manager.create([self.phase("limited", "limited")], execution_id="terminal-limit")
+        manager.create(
+            [self.phase("limited", "limited")], execution_id="terminal-limit"
+        )
         record = manager.get("terminal-limit")
         record["phases"][0]["status"] = "failed"
         record["phases"][0]["attempts"] = MAX_PHASE_ATTEMPTS
@@ -174,7 +215,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertFalse(second["resume"]["retry_required"])
         self.assertFalse(second["resume"]["available"])
 
-    def test_concurrent_manager_cannot_rerun_live_phase_and_status_remains_visible(self):
+    def test_concurrent_manager_cannot_rerun_live_phase_and_status_remains_visible(
+        self,
+    ):
         started = threading.Event()
         release = threading.Event()
 
@@ -189,7 +232,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
         outcome = []
 
         def run_first():
-            outcome.append(first.start([self.phase("live", "live", side_effects="unsafe")], execution_id="live-execution"))
+            outcome.append(
+                first.start(
+                    [self.phase("live", "live", side_effects="unsafe")],
+                    execution_id="live-execution",
+                )
+            )
 
         worker = threading.Thread(target=run_first)
         worker.start()
@@ -261,7 +309,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_process_restart_recovers_started_phase_as_interrupted(self):
         runner = Runner()
         manager = self.manager(runner)
-        manager.create([self.phase("long", "long")], execution_id="interrupted-execution")
+        manager.create(
+            [self.phase("long", "long")], execution_id="interrupted-execution"
+        )
         record = manager.get("interrupted-execution")
         record["phases"][0]["status"] = "started"
         record["phases"][0]["attempts"] = 1
@@ -269,22 +319,39 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record["phases"][0]["process_group_id"] = 456
         record["phases"][0]["process_start_time"] = "start"
         record["phases"][0]["process_boot_id"] = "boot"
-        record["phases"][0]["process_containment"] = process_control.PROCESS_CONTAINMENT_SUBREAPER
+        record["phases"][0]["process_containment"] = (
+            process_control.PROCESS_CONTAINMENT_SUBREAPER
+        )
         manager.store.save(record)
 
         fresh_runner = Runner()
-        fresh = PhaseExecutionManager(manager.store.state_dir, command_runner=fresh_runner)
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True):
+        fresh = PhaseExecutionManager(
+            manager.store.state_dir, command_runner=fresh_runner
+        )
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+        ):
             recovered = fresh.public("interrupted-execution")
         self.assertEqual(recovered["execution_status"], "interrupted")
         self.assertEqual(recovered["phases"][0]["status"], "interrupted")
-        self.assertIn("process restart recovery", recovered["phases"][0]["events"][-1]["reason"])
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True):
+        self.assertIn(
+            "process restart recovery", recovered["phases"][0]["events"][-1]["reason"]
+        )
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+        ):
             resumed = fresh.resume("interrupted-execution")
         self.assertEqual(resumed["execution_status"], "completed")
-        self.assertEqual([event["status"] for event in resumed["phases"][0]["events"]], ["interrupted", "started", "completed"])
+        self.assertEqual(
+            [event["status"] for event in resumed["phases"][0]["events"]],
+            ["interrupted", "started", "completed"],
+        )
 
     def test_v1_records_normalize_in_memory_without_rewriting_the_record(self):
         manager = self.manager()
@@ -301,15 +368,21 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         normalized = manager.store.load("schema-v1", recover=False)
 
-        self.assertEqual(normalized["schema_version"], execution.EXECUTION_SCHEMA_VERSION)
+        self.assertEqual(
+            normalized["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertIsNone(normalized["phases"][0]["blocked_reason_code"])
         self.assertFalse(normalized["phases"][0]["process_fence_pending"])
         self.assertEqual(normalized["phases"][0]["events"], [])
         self.assertEqual(normalized["future_record_field"], {"preserved": True})
         self.assertEqual(normalized["phases"][0]["future_phase_field"], "preserved")
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["schema_version"], 1)
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8"))["schema_version"], 1
+        )
         listed = manager.list_public()
-        self.assertEqual(listed[0]["schema_version"], execution.EXECUTION_SCHEMA_VERSION)
+        self.assertEqual(
+            listed[0]["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertIsNone(listed[0]["phases"][0]["blocked_reason_code"])
 
         malformed_legacy = json.loads(path.read_text(encoding="utf-8"))
@@ -334,7 +407,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(listed[0]["status"], "unsupported_record")
         self.assertEqual(listed[0]["schema_version"], 999)
         self.assertTrue(listed[0]["read_only"])
-        with patch.object(manager.store, "inspect_record", side_effect=ValueError("unreadable")):
+        with patch.object(
+            manager.store, "inspect_record", side_effect=ValueError("unreadable")
+        ):
             self.assertEqual(manager.store.list(), [])
 
     def test_unsupported_record_is_inspectable_and_never_recovered(self):
@@ -370,7 +445,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertNotIn("sensitive-command-secret", inspected["record_preview"])
         self.assertNotIn("private phase output", inspected["record_preview"])
         self.assertEqual(path.read_bytes(), original)
-        with self.assertRaisesRegex(execution.ExecutionRecordError, "unsupported schema version"):
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError, "unsupported schema version"
+        ):
             manager.resume("schema-future")
         self.assertEqual(runner.calls, [])
         self.assertEqual(path.read_bytes(), original)
@@ -378,7 +455,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_malformed_recovery_fields_are_inspectable_without_side_effects(self):
         runner = Runner()
         manager = self.manager(runner)
-        manager.create([self.phase("malformed", "malformed")], execution_id="bad-record")
+        manager.create(
+            [self.phase("malformed", "malformed")], execution_id="bad-record"
+        )
         path = manager.store._path("bad-record")
         raw = json.loads(path.read_text(encoding="utf-8"))
         raw["phases"][0]["status"] = "started"
@@ -398,7 +477,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(inspected["status"], "invalid_record")
         self.assertEqual(inspected["reason_code"], "MALFORMED_RECORD")
         self.assertTrue(inspected["read_only"])
-        with self.assertRaisesRegex(execution.ExecutionRecordError, "process_id is invalid"):
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError, "process_id is invalid"
+        ):
             manager.resume("bad-record")
         self.assertEqual(runner.calls, [])
         self.assertEqual(path.read_bytes(), original)
@@ -427,7 +508,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ("resume policy", record_value("resume_policy", "always")),
             ("empty phases", record_value("phases", [])),
             ("phase object", record_value("phases", [None])),
-            ("duplicate phase name", record_value("phases", [base["phases"][0], base["phases"][0]])),
+            (
+                "duplicate phase name",
+                record_value("phases", [base["phases"][0], base["phases"][0]]),
+            ),
             ("phase status", phase_value("status", "unknown")),
             ("attempt count", phase_value("attempts", True)),
             ("fence flag", phase_value("process_fence_pending", 1)),
@@ -462,7 +546,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ("non-finite additive field", record_value("future_field", float("nan"))),
         ]
 
-        with self.assertRaisesRegex(execution.ExecutionRecordError, "record must be an object"):
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError, "record must be an object"
+        ):
             path.write_text("[]", encoding="utf-8")
             manager.store.load("validation-cases", recover=False)
 
@@ -485,11 +571,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
         path.write_text(compact, encoding="utf-8")
 
         with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", len(compact) + 1):
-            with self.assertRaisesRegex(execution.ExecutionRecordError, "record exceeds the size limit"):
+            with self.assertRaisesRegex(
+                execution.ExecutionRecordError, "record exceeds the size limit"
+            ):
                 manager.store.load("size-limits", recover=False)
 
         with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 16):
-            with self.assertRaisesRegex(execution.ExecutionRecordError, "record exceeds the size limit"):
+            with self.assertRaisesRegex(
+                execution.ExecutionRecordError, "record exceeds the size limit"
+            ):
                 manager.store.load("size-limits", recover=False)
 
         original_open = Path.open
@@ -500,14 +590,20 @@ class TestPhaseExecutionManager(unittest.TestCase):
             return original_open(target, mode, *args, **kwargs)
 
         path.write_bytes(b"{}")
-        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 32), \
-                patch.object(Path, "open", new=overlong_open):
-            with self.assertRaisesRegex(execution.ExecutionRecordError, "record exceeds the size limit"):
+        with (
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 32),
+            patch.object(Path, "open", new=overlong_open),
+        ):
+            with self.assertRaisesRegex(
+                execution.ExecutionRecordError, "record exceeds the size limit"
+            ):
                 manager.store.load("size-limits", recover=False)
 
     def test_record_reader_rejects_non_regular_file_and_inspector_is_bounded(self):
         manager = self.manager()
-        manager.create([self.phase("inspect", "inspect")], execution_id="inspection-cases")
+        manager.create(
+            [self.phase("inspect", "inspect")], execution_id="inspection-cases"
+        )
         path = manager.store._path("inspection-cases")
         error = execution.ExecutionRecordError("invalid", schema_version="v" * 80)
 
@@ -517,7 +613,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         path.unlink()
         os.mkfifo(path, 0o600)
-        with self.assertRaisesRegex(execution.ExecutionRecordError, "not a regular file"):
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError, "not a regular file"
+        ):
             manager.store.load("inspection-cases", recover=False)
         with self.assertRaisesRegex(ValueError, "not a regular file"):
             manager.store.inspect_record("inspection-cases", error)
@@ -556,7 +654,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_read_only_inspection_handles_unparseable_integer_schema_version(self):
         manager = self.manager()
-        manager.create([self.phase("large-version", "large-version")], execution_id="large-version")
+        manager.create(
+            [self.phase("large-version", "large-version")], execution_id="large-version"
+        )
         path = manager.store._path("large-version")
         path.write_text(
             '{"execution_id":"large-version","schema_version":' + "9" * 5000 + "}",
@@ -580,7 +680,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_invalid_record_previews_allowlist_fields_and_omit_unknown_shapes(self):
         manager = self.manager()
-        manager.create([self.phase("preview", "preview")], execution_id="preview-shapes")
+        manager.create(
+            [self.phase("preview", "preview")], execution_id="preview-shapes"
+        )
         path = manager.store._path("preview-shapes")
         malformed = {
             "execution_id": "preview-shapes",
@@ -623,9 +725,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_record_listing_helpers_handle_unencodable_ids_and_stat_errors(self):
         manager = self.manager()
         store = manager.store
-        self.assertFalse(
-            store._matches_record_filename("\ud800", "0" * 64 + ".json")
-        )
+        self.assertFalse(store._matches_record_filename("\ud800", "0" * 64 + ".json"))
 
         path = store.state_dir / ("0" * 64 + ".json")
         with patch.object(Path, "stat", side_effect=OSError("stat unavailable")):
@@ -640,14 +740,19 @@ class TestPhaseExecutionManager(unittest.TestCase):
         store = manager.store
         execution_ids = ["stat-race-b", "stat-race-a"]
         for execution_id in execution_ids:
-            manager.create([self.phase("phase", execution_id)], execution_id=execution_id)
+            manager.create(
+                [self.phase("phase", execution_id)], execution_id=execution_id
+            )
 
         disappearing_symlink_check = store._summary_path(execution_ids[0])
         disappearing_stat = store._summary_path(execution_ids[1])
         original_stat = Path.stat
 
         def disappear_during_stat(path, *args, **kwargs):
-            if path == disappearing_symlink_check and kwargs.get("follow_symlinks") is False:
+            if (
+                path == disappearing_symlink_check
+                and kwargs.get("follow_symlinks") is False
+            ):
                 raise FileNotFoundError("summary removed during symlink check")
             if path == disappearing_stat and kwargs.get("follow_symlinks") is not False:
                 raise FileNotFoundError("summary removed during listing")
@@ -675,10 +780,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
             main_path.write_text("not json", encoding="utf-8")
             summary_path = store._summary_path(execution_id)
             summary_path.write_text(
-                json.dumps({
-                    "execution_id": execution_id,
-                    "updated_at": "2026-01-01T00:00:00Z",
-                }),
+                json.dumps(
+                    {
+                        "execution_id": execution_id,
+                        "updated_at": "2026-01-01T00:00:00Z",
+                    }
+                ),
                 encoding="utf-8",
             )
             newer_time_ns = main_path.stat().st_mtime_ns + 1_000_000
@@ -705,10 +812,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     return io.StringIO("[]")
             return original_open(path, mode, *args, **kwargs)
 
-        with patch.object(Path, "open", new=change_summary_between_reads), patch.object(
-            store,
-            "inspect_record",
-            side_effect=ValueError("record cannot be inspected"),
+        with (
+            patch.object(Path, "open", new=change_summary_between_reads),
+            patch.object(
+                store,
+                "inspect_record",
+                side_effect=ValueError("record cannot be inspected"),
+            ),
         ):
             listed = store.list()
 
@@ -737,7 +847,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "PROCESS_STATE_UNVERIFIABLE",
         )
 
-        with patch.object(process_control, "_terminate_stale_process_outcome", return_value=outcome):
+        with patch.object(
+            process_control, "_terminate_stale_process_outcome", return_value=outcome
+        ):
             blocked = manager.public("reason-code")
         self.assertFalse(blocked["resume"]["available"])
         self.assertEqual(
@@ -758,7 +870,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             blocked["phases"][0]["events"][-1]["blocked_reason_code"],
             "PROCESS_STATE_UNVERIFIABLE",
         )
-        with patch.object(process_control, "_terminate_stale_process_outcome", return_value=outcome):
+        with patch.object(
+            process_control, "_terminate_stale_process_outcome", return_value=outcome
+        ):
             listed = manager.list_public()
         self.assertEqual(
             listed[0]["phases"][0]["blocked_reason_code"],
@@ -768,18 +882,24 @@ class TestPhaseExecutionManager(unittest.TestCase):
             listed[0]["phases"][0]["blocked_reason"],
             blocked["phases"][0]["blocked_reason"],
         )
-        with patch.object(process_control, "_terminate_stale_process_outcome", return_value=outcome):
+        with patch.object(
+            process_control, "_terminate_stale_process_outcome", return_value=outcome
+        ):
             manager.public("reason-code")
         self.assertEqual(
             manager.store._path("reason-code").read_bytes(),
             persisted_record,
         )
         self.assertEqual(
-            len(manager.store.load("reason-code", recover=False)["phases"][0]["events"]),
+            len(
+                manager.store.load("reason-code", recover=False)["phases"][0]["events"]
+            ),
             event_count,
         )
 
-        manager.create([self.phase("failed", "failed")], execution_id="failed-recovery-block")
+        manager.create(
+            [self.phase("failed", "failed")], execution_id="failed-recovery-block"
+        )
         failed_record = manager.get("failed-recovery-block")
         failed_phase = failed_record["phases"][0]
         failed_phase["status"] = "failed"
@@ -837,8 +957,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["process_boot_id"] = "boot"
         phase["process_containment"] = process_control.PROCESS_CONTAINMENT_SUBREAPER
         manager.store.save(record)
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True) as terminate:
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(
+                process_control, "_terminate_pidfd", return_value=True
+            ) as terminate,
+        ):
             recovered = PhaseExecutionManager(
                 manager.store.state_dir, command_runner=Runner()
             ).public("stale-process")
@@ -853,17 +979,31 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "process_boot_id": "boot",
             "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
         }
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True) as terminate:
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(
+                process_control, "_terminate_pidfd", return_value=True
+            ) as terminate,
+        ):
             self.assertTrue(process_control._terminate_stale_process(stale))
         terminate.assert_called_once_with(
             123, expected_identity=("start", "boot"), expected_group=456
         )
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=False):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=False),
+        ):
             self.assertFalse(process_control._terminate_stale_process(stale))
         with patch.object(execution.os, "killpg") as killpg:
-            self.assertFalse(process_control._terminate_stale_process({"process_id": 0, "process_group_id": 456}))
+            self.assertFalse(
+                process_control._terminate_stale_process(
+                    {"process_id": 0, "process_group_id": 456}
+                )
+            )
         self.assertEqual(killpg.call_count, 1)
         killpg.assert_called_with(456, 0)
 
@@ -894,11 +1034,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
             libc = ctypes.CDLL(None, use_errno=True)
             previous_subreaper = ctypes.c_int()
             self.assertEqual(
-                libc.prctl(37, ctypes.byref(previous_subreaper), 0, 0, 0), 0,
+                libc.prctl(37, ctypes.byref(previous_subreaper), 0, 0, 0),
+                0,
                 "PR_GET_CHILD_SUBREAPER failed",
             )
             self.assertEqual(
-                libc.prctl(36, 1, 0, 0, 0), 0,
+                libc.prctl(36, 1, 0, 0, 0),
+                0,
                 "PR_SET_CHILD_SUBREAPER failed",
             )
             try:
@@ -925,10 +1067,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
                         else:
                             break
                     if supervisor.poll() is not None:
-                        self.fail("test supervisor exited before creating its phase child")
+                        self.fail(
+                            "test supervisor exited before creating its phase child"
+                        )
                     time.sleep(0.01)
                 self.assertIsNotNone(child_pid)
-                process_start, process_boot = process_control._proc_identity(supervisor.pid)
+                process_start, process_boot = process_control._proc_identity(
+                    supervisor.pid
+                )
                 self.assertIsNotNone(process_start)
                 self.assertIsNotNone(process_boot)
                 supervisor_group = os.getpgid(supervisor.pid)
@@ -982,10 +1128,17 @@ class TestPhaseExecutionManager(unittest.TestCase):
                         self.assertFalse(child_reaper.is_alive())
                     return result
 
-                with patch.object(
-                    process_control, "_terminate_pidfd", side_effect=terminate_and_reap
-                ), patch.object(
-                    process_control, "_marker_processes", side_effect=[{child_pid}, set()]
+                with (
+                    patch.object(
+                        process_control,
+                        "_terminate_pidfd",
+                        side_effect=terminate_and_reap,
+                    ),
+                    patch.object(
+                        process_control,
+                        "_marker_processes",
+                        side_effect=[{child_pid}, set()],
+                    ),
                 ):
                     recovered = PhaseExecutionManager(
                         manager.store.state_dir, command_runner=Runner()
@@ -1018,12 +1171,20 @@ class TestPhaseExecutionManager(unittest.TestCase):
                         pass
                 libc.prctl(36, previous_subreaper.value, 0, 0, 0)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "process recovery requires Linux")
-    def test_recovery_cleans_marked_detached_descendant_after_supervisor_is_reaped(self):
+    @unittest.skipUnless(
+        sys.platform.startswith("linux"), "process recovery requires Linux"
+    )
+    def test_recovery_cleans_marked_detached_descendant_after_supervisor_is_reaped(
+        self,
+    ):
         self._assert_recovery_cleans_marked_descendant(detached=True)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "process recovery requires Linux")
-    def test_recovery_cleans_marked_same_group_descendant_after_supervisor_is_reaped(self):
+    @unittest.skipUnless(
+        sys.platform.startswith("linux"), "process recovery requires Linux"
+    )
+    def test_recovery_cleans_marked_same_group_descendant_after_supervisor_is_reaped(
+        self,
+    ):
         self._assert_recovery_cleans_marked_descendant(detached=False)
 
     def test_recovery_refuses_a_reused_process_id(self):
@@ -1034,12 +1195,18 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "process_boot_id": "boot",
             "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
         }
-        with patch.object(process_control, "_proc_identity", return_value=("new-start", "boot")):
+        with patch.object(
+            process_control, "_proc_identity", return_value=("new-start", "boot")
+        ):
             with patch.object(execution.os, "killpg", return_value=None):
                 self.assertFalse(process_control._terminate_stale_process(stale))
 
-        with patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")):
+        with (
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(
+                execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")
+            ),
+        ):
             self.assertTrue(process_control._terminate_stale_process(stale))
 
         with patch.object(
@@ -1047,11 +1214,17 @@ class TestPhaseExecutionManager(unittest.TestCase):
         ) as group_is_absent:
             self.assertTrue(
                 process_control._terminate_stale_process(
-                    {"process_id": 123, "process_group_id": 456, "process_fence_pending": False}
+                    {
+                        "process_id": 123,
+                        "process_group_id": 456,
+                        "process_fence_pending": False,
+                    }
                 )
             )
         group_is_absent.assert_called_once_with(456)
-        with patch.object(process_control, "_proc_identity", return_value=("old-start", "new-boot")):
+        with patch.object(
+            process_control, "_proc_identity", return_value=("old-start", "new-boot")
+        ):
             self.assertTrue(process_control._terminate_stale_process(stale))
 
     def test_process_identity_handles_missing_proc_metadata(self):
@@ -1059,7 +1232,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertEqual(process_control._proc_identity(123), (None, None))
 
     def test_pidfd_termination_is_pinned_and_fails_closed(self):
-        with patch.object(process_control.select, "select", side_effect=OSError("select failed")):
+        with patch.object(
+            process_control.select, "select", side_effect=OSError("select failed")
+        ):
             self.assertFalse(process_control._pidfd_terminated(9))
         with patch.object(process_control.select, "select", return_value=([9], [], [])):
             self.assertTrue(process_control._pidfd_terminated(9))
@@ -1068,15 +1243,31 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertFalse(process_control._terminate_pidfd(123))
         with patch.object(execution.os, "getpid", return_value=123):
             self.assertFalse(process_control._terminate_pidfd(123))
-        with patch.object(execution.os, "pidfd_open", side_effect=OSError(errno.EPERM, "denied")):
+        with patch.object(
+            execution.os, "pidfd_open", side_effect=OSError(errno.EPERM, "denied")
+        ):
             self.assertFalse(process_control._terminate_pidfd(123))
-        with patch.object(execution.os, "pidfd_open", side_effect=OSError(errno.ESRCH, "gone")):
+        with patch.object(
+            execution.os, "pidfd_open", side_effect=OSError(errno.ESRCH, "gone")
+        ):
             self.assertTrue(process_control._terminate_pidfd(123))
-        with patch.object(execution.os, "pidfd_open", side_effect=OSError(errno.ESRCH, "gone")), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True):
+        with (
+            patch.object(
+                execution.os, "pidfd_open", side_effect=OSError(errno.ESRCH, "gone")
+            ),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+        ):
             self.assertTrue(process_control._terminate_pidfd(123, expected_group=456))
-        with patch.object(execution.os, "pidfd_open", side_effect=OSError(errno.ESRCH, "gone")), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True) as group_absent:
+        with (
+            patch.object(
+                execution.os, "pidfd_open", side_effect=OSError(errno.ESRCH, "gone")
+            ),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ) as group_absent,
+        ):
             self.assertTrue(
                 process_control._terminate_pidfd(
                     123,
@@ -1088,99 +1279,161 @@ class TestPhaseExecutionManager(unittest.TestCase):
             456, expected_leader=(123, ("start", "boot"))
         )
 
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control, "_proc_identity", return_value=("new", "boot")), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(
+                process_control, "_proc_identity", return_value=("new", "boot")
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertFalse(
                 process_control._terminate_pidfd(123, expected_identity=("old", "boot"))
             )
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(process_control, "_pidfd_terminated", return_value=True), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(process_control, "_pidfd_terminated", return_value=True),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(
                 process_control._terminate_pidfd(123, expected_identity=("old", "boot"))
             )
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(process_control, "_pidfd_terminated", return_value=True), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(process_control, "_pidfd_terminated", return_value=True),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(
                 process_control._terminate_pidfd(
                     123, expected_identity=("old", "boot"), expected_group=456
                 )
             )
 
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control, "_proc_identity", return_value=("old", "boot")), \
-                patch.object(execution.os, "getpgid", return_value=789), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(
+                process_control, "_proc_identity", return_value=("old", "boot")
+            ),
+            patch.object(execution.os, "getpgid", return_value=789),
+            patch.object(execution.os, "close"),
+        ):
             self.assertFalse(
                 process_control._terminate_pidfd(
                     123, expected_identity=("old", "boot"), expected_group=456
                 )
             )
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control, "_proc_identity", return_value=("old", "boot")), \
-                patch.object(execution.os, "getpgid", side_effect=OSError(errno.EPERM, "denied")), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(
+                process_control, "_proc_identity", return_value=("old", "boot")
+            ),
+            patch.object(
+                execution.os, "getpgid", side_effect=OSError(errno.EPERM, "denied")
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertFalse(
                 process_control._terminate_pidfd(
                     123, expected_identity=("old", "boot"), expected_group=456
                 )
             )
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control, "_proc_identity", return_value=("old", "boot")), \
-                patch.object(execution.os, "getpgid", side_effect=OSError(errno.ESRCH, "gone")), \
-                patch.object(process_control, "_pidfd_terminated", return_value=True), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(
+                process_control, "_proc_identity", return_value=("old", "boot")
+            ),
+            patch.object(
+                execution.os, "getpgid", side_effect=OSError(errno.ESRCH, "gone")
+            ),
+            patch.object(process_control, "_pidfd_terminated", return_value=True),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(
                 process_control._terminate_pidfd(
                     123, expected_identity=("old", "boot"), expected_group=456
                 )
             )
 
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control.signal, "pidfd_send_signal", side_effect=ProcessLookupError()), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(
+                process_control.signal,
+                "pidfd_send_signal",
+                side_effect=ProcessLookupError(),
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(process_control._terminate_pidfd(123))
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(execution.os, "getpid", return_value=999999), \
-                patch.object(execution.os, "getpgid", return_value=456), \
-                patch.object(process_control.signal, "pidfd_send_signal", side_effect=ProcessLookupError()), \
-                patch.object(process_control, "_pidfd_terminated", return_value=True), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(execution.os, "getpid", return_value=999999),
+            patch.object(execution.os, "getpgid", return_value=456),
+            patch.object(
+                process_control.signal,
+                "pidfd_send_signal",
+                side_effect=ProcessLookupError(),
+            ),
+            patch.object(process_control, "_pidfd_terminated", return_value=True),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(process_control._terminate_pidfd(123, expected_group=456))
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control.signal, "pidfd_send_signal"), \
-                patch.object(process_control, "_pidfd_terminated", side_effect=[False, True]), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(process_control.signal, "pidfd_send_signal"),
+            patch.object(
+                process_control, "_pidfd_terminated", side_effect=[False, True]
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(process_control._terminate_pidfd(123))
-        with patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control.signal, "pidfd_send_signal", side_effect=[None, ProcessLookupError()]), \
-                patch.object(process_control, "_pidfd_terminated", side_effect=[False, False]), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(
+                process_control.signal,
+                "pidfd_send_signal",
+                side_effect=[None, ProcessLookupError()],
+            ),
+            patch.object(
+                process_control, "_pidfd_terminated", side_effect=[False, False]
+            ),
+            patch.object(execution.os, "close"),
+        ):
             self.assertFalse(process_control._terminate_pidfd(123))
 
     def test_process_group_termination_proves_group_absence(self):
-        with patch.object(execution.os, "getpgrp", return_value=456), \
-                patch.object(execution.os, "killpg") as killpg:
+        with (
+            patch.object(execution.os, "getpgrp", return_value=456),
+            patch.object(execution.os, "killpg") as killpg,
+        ):
             self.assertFalse(process_control._terminate_process_group(456))
         killpg.assert_not_called()
-        with patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")) as killpg:
+        with (
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(
+                execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")
+            ) as killpg,
+        ):
             self.assertTrue(process_control._terminate_process_group(456))
         self.assertEqual(killpg.call_count, 1)
         for side_effect, expected_calls in (
             ([None, OSError(errno.ESRCH, "gone")], 2),
             ([None, None, OSError(errno.ESRCH, "gone")], 3),
         ):
-            with self.subTest(side_effect=side_effect), \
-                    patch.object(execution.os, "getpgrp", return_value=1), \
-                    patch.object(execution.os, "killpg", side_effect=side_effect) as killpg:
+            with (
+                self.subTest(side_effect=side_effect),
+                patch.object(execution.os, "getpgrp", return_value=1),
+                patch.object(execution.os, "killpg", side_effect=side_effect) as killpg,
+            ):
                 self.assertTrue(process_control._terminate_process_group(456))
             self.assertEqual(killpg.call_count, expected_calls)
         for side_effect, expected in (
@@ -1188,10 +1441,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ([None, None, None, OSError(errno.EPERM, "denied")], False),
             ([None, None, None, None], False),
         ):
-            with self.subTest(side_effect=side_effect), \
-                    patch.object(execution.os, "getpgrp", return_value=1), \
-                    patch.object(execution.os, "killpg", side_effect=side_effect):
-                self.assertEqual(process_control._terminate_process_group(456), expected)
+            with (
+                self.subTest(side_effect=side_effect),
+                patch.object(execution.os, "getpgrp", return_value=1),
+                patch.object(execution.os, "killpg", side_effect=side_effect),
+            ):
+                self.assertEqual(
+                    process_control._terminate_process_group(456), expected
+                )
 
     @unittest.skipUnless(
         sys.platform.startswith("linux") and hasattr(os, "waitid"),
@@ -1250,11 +1507,17 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ChildProcessError(),
             OSError(errno.ECHILD, "no children"),
         ):
-            with self.subTest(wait_result=wait_result), \
-                    patch.object(process_control, "_proc_identity", return_value=("leader", "boot")), \
-                    patch.object(execution.os, "getpgrp", return_value=1), \
-                    patch.object(execution.os, "killpg", side_effect=[None, None]), \
-                    patch.object(execution.os, "waitpid", side_effect=wait_result) as waitpid:
+            with (
+                self.subTest(wait_result=wait_result),
+                patch.object(
+                    process_control, "_proc_identity", return_value=("leader", "boot")
+                ),
+                patch.object(execution.os, "getpgrp", return_value=1),
+                patch.object(execution.os, "killpg", side_effect=[None, None]),
+                patch.object(
+                    execution.os, "waitpid", side_effect=wait_result
+                ) as waitpid,
+            ):
                 self.assertFalse(
                     process_control._process_group_is_absent(
                         456, expected_leader=(456, ("leader", "boot"))
@@ -1262,10 +1525,16 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 )
                 waitpid.assert_called_once_with(-456, os.WNOHANG)
 
-        with patch.object(process_control, "_proc_identity", return_value=("leader", "boot")), \
-                patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(execution.os, "killpg") as killpg, \
-                patch.object(execution.os, "waitpid", side_effect=OSError(errno.EPERM, "denied")):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("leader", "boot")
+            ),
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(execution.os, "killpg") as killpg,
+            patch.object(
+                execution.os, "waitpid", side_effect=OSError(errno.EPERM, "denied")
+            ),
+        ):
             self.assertFalse(
                 process_control._process_group_is_absent(
                     456, expected_leader=(456, ("leader", "boot"))
@@ -1273,20 +1542,24 @@ class TestPhaseExecutionManager(unittest.TestCase):
             )
         killpg.assert_called_once_with(456, 0)
 
-        with patch.object(execution.sys, "platform", "linux"), \
-                patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(
-                    execution.os,
-                    "killpg",
-                    side_effect=[None, OSError(errno.ESRCH, "group gone")],
-                ) as killpg, \
-                patch.object(
-                    execution.os,
-                    "kill",
-                    side_effect=OSError(errno.ESRCH, "leader gone"),
-                ) as kill, \
-                patch.object(execution.os, "waitpid", side_effect=ChildProcessError()) as waitpid:
+        with (
+            patch.object(execution.sys, "platform", "linux"),
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(
+                execution.os,
+                "killpg",
+                side_effect=[None, OSError(errno.ESRCH, "group gone")],
+            ) as killpg,
+            patch.object(
+                execution.os,
+                "kill",
+                side_effect=OSError(errno.ESRCH, "leader gone"),
+            ) as kill,
+            patch.object(
+                execution.os, "waitpid", side_effect=ChildProcessError()
+            ) as waitpid,
+        ):
             self.assertTrue(
                 process_control._process_group_is_absent(
                     456, expected_leader=(456, ("leader", "boot"))
@@ -1296,14 +1569,16 @@ class TestPhaseExecutionManager(unittest.TestCase):
         waitpid.assert_called_once_with(-456, os.WNOHANG)
         self.assertEqual(killpg.call_count, 2)
 
-        with patch.object(execution.sys, "platform", "linux"), \
-                patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(execution.os, "killpg") as killpg, \
-                patch.object(
-                    execution.os, "kill", side_effect=OSError(errno.EPERM, "denied")
-                ), \
-                patch.object(execution.os, "waitpid") as waitpid:
+        with (
+            patch.object(execution.sys, "platform", "linux"),
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(execution.os, "killpg") as killpg,
+            patch.object(
+                execution.os, "kill", side_effect=OSError(errno.EPERM, "denied")
+            ),
+            patch.object(execution.os, "waitpid") as waitpid,
+        ):
             self.assertFalse(
                 process_control._process_group_is_absent(
                     456, expected_leader=(456, ("leader", "boot"))
@@ -1312,19 +1587,25 @@ class TestPhaseExecutionManager(unittest.TestCase):
         killpg.assert_called_once_with(456, 0)
         waitpid.assert_not_called()
 
-        with patch.object(process_control, "_proc_identity", return_value=("leader", "boot")), \
-                patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(execution.os, "killpg", side_effect=[None, None]), \
-                patch.object(execution.os, "waitpid", return_value=(0, 0)):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("leader", "boot")
+            ),
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(execution.os, "killpg", side_effect=[None, None]),
+            patch.object(execution.os, "waitpid", return_value=(0, 0)),
+        ):
             self.assertFalse(
                 process_control._process_group_is_absent(
                     456, expected_leader=(456, ("leader", "boot"))
                 )
             )
 
-        with patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(execution.os, "killpg", return_value=None), \
-                patch.object(execution.os, "waitpid") as waitpid:
+        with (
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(execution.os, "killpg", return_value=None),
+            patch.object(execution.os, "waitpid") as waitpid,
+        ):
             self.assertFalse(
                 process_control._process_group_is_absent(
                     456, expected_leader=(456, (None, None))
@@ -1332,18 +1613,22 @@ class TestPhaseExecutionManager(unittest.TestCase):
             )
         waitpid.assert_not_called()
 
-        with patch.object(execution.sys, "platform", "win32"), \
-                patch.object(execution.os, "getpgrp") as getpgrp, \
-                patch.object(execution.os, "killpg") as killpg, \
-                patch.object(execution.os, "waitpid") as waitpid:
+        with (
+            patch.object(execution.sys, "platform", "win32"),
+            patch.object(execution.os, "getpgrp") as getpgrp,
+            patch.object(execution.os, "killpg") as killpg,
+            patch.object(execution.os, "waitpid") as waitpid,
+        ):
             self.assertFalse(process_control._process_group_is_absent(456))
         waitpid.assert_not_called()
         getpgrp.assert_not_called()
         killpg.assert_not_called()
 
-        with patch.object(execution.os, "getpgrp", return_value=456), \
-                patch.object(execution.os, "killpg") as killpg, \
-                patch.object(execution.os, "waitpid") as waitpid:
+        with (
+            patch.object(execution.os, "getpgrp", return_value=456),
+            patch.object(execution.os, "killpg") as killpg,
+            patch.object(execution.os, "waitpid") as waitpid,
+        ):
             self.assertFalse(process_control._process_group_is_absent(456))
         waitpid.assert_not_called()
         killpg.assert_not_called()
@@ -1360,46 +1645,63 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ("proc /proc proc rw,hidepid=ptraceable 0 0\n", True),
             ("sysfs /sys sysfs rw 0 0\n", True),
         ):
-            with self.subTest(mounts=mounts), \
-                    patch.object(execution.Path, "read_text", return_value=mounts), \
-                    patch.object(execution.os, "getgroups", return_value=[3000]), \
-                    patch.object(execution.os, "getgid", return_value=2000), \
-                    patch.object(execution.os, "getegid", return_value=2001):
-                self.assertEqual(process_control._proc_visibility_restricted(), restricted)
+            with (
+                self.subTest(mounts=mounts),
+                patch.object(execution.Path, "read_text", return_value=mounts),
+                patch.object(execution.os, "getgroups", return_value=[3000]),
+                patch.object(execution.os, "getgid", return_value=2000),
+                patch.object(execution.os, "getegid", return_value=2001),
+            ):
+                self.assertEqual(
+                    process_control._proc_visibility_restricted(), restricted
+                )
         for mounts in (
             "proc /proc proc rw,hidepid=2,hidepid=4 0 0\n",
             "proc /proc proc rw,hidepid=unknown 0 0\n",
             "proc /proc proc rw,hidepid=3 0 0\n",
             "proc /proc proc rw,hidepid=2,gid=invalid 0 0\n",
         ):
-            with self.subTest(mounts=mounts), \
-                    patch.object(execution.Path, "read_text", return_value=mounts), \
-                    patch.object(execution.os, "getgroups", return_value=[1000]), \
-                    patch.object(execution.os, "getgid", return_value=2000), \
-                    patch.object(execution.os, "getegid", return_value=2001):
+            with (
+                self.subTest(mounts=mounts),
+                patch.object(execution.Path, "read_text", return_value=mounts),
+                patch.object(execution.os, "getgroups", return_value=[1000]),
+                patch.object(execution.os, "getgid", return_value=2000),
+                patch.object(execution.os, "getegid", return_value=2001),
+            ):
                 self.assertTrue(process_control._proc_visibility_restricted())
-        with patch.object(
-            execution.Path,
-            "read_text",
-            return_value="proc /proc proc rw,hidepid=2,gid=1000 0 0\n",
-        ), patch.object(execution.os, "getgroups", side_effect=OSError("groups unavailable")):
+        with (
+            patch.object(
+                execution.Path,
+                "read_text",
+                return_value="proc /proc proc rw,hidepid=2,gid=1000 0 0\n",
+            ),
+            patch.object(
+                execution.os, "getgroups", side_effect=OSError("groups unavailable")
+            ),
+        ):
             self.assertTrue(process_control._proc_visibility_restricted())
         for groups, real_gid, effective_gid in (
             ([1000], 2000, 2001),
             ([3000], 1000, 2001),
             ([3000], 2000, 1000),
         ):
-            with self.subTest(groups=groups, real_gid=real_gid, effective_gid=effective_gid), \
-                    patch.object(
-                        execution.Path,
-                        "read_text",
-                        return_value="proc /proc proc rw,hidepid=2,gid=1000 0 0\n",
-                    ), \
-                    patch.object(execution.os, "getgroups", return_value=groups), \
-                    patch.object(execution.os, "getgid", return_value=real_gid), \
-                    patch.object(execution.os, "getegid", return_value=effective_gid):
+            with (
+                self.subTest(
+                    groups=groups, real_gid=real_gid, effective_gid=effective_gid
+                ),
+                patch.object(
+                    execution.Path,
+                    "read_text",
+                    return_value="proc /proc proc rw,hidepid=2,gid=1000 0 0\n",
+                ),
+                patch.object(execution.os, "getgroups", return_value=groups),
+                patch.object(execution.os, "getgid", return_value=real_gid),
+                patch.object(execution.os, "getegid", return_value=effective_gid),
+            ):
                 self.assertFalse(process_control._proc_visibility_restricted())
-        with patch.object(execution.Path, "read_text", side_effect=OSError("mounts unavailable")):
+        with patch.object(
+            execution.Path, "read_text", side_effect=OSError("mounts unavailable")
+        ):
             self.assertTrue(process_control._proc_visibility_restricted())
 
     def test_process_recovery_capability_probe_and_startup_gate(self):
@@ -1413,29 +1715,41 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertFalse(process_control._process_recovery_supported())
         with patch.object(execution.Path, "is_dir", return_value=False):
             self.assertFalse(process_control._process_recovery_supported())
-        with patch.object(execution.Path, "is_dir", return_value=True), \
-                patch.object(execution.Path, "read_text", return_value="boot"), \
-                patch.object(process_control, "_proc_identity", return_value=(None, None)):
+        with (
+            patch.object(execution.Path, "is_dir", return_value=True),
+            patch.object(execution.Path, "read_text", return_value="boot"),
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+        ):
             self.assertFalse(process_control._process_recovery_supported())
-        with patch.object(execution.Path, "is_dir", return_value=True), \
-                patch.object(execution.Path, "read_text", side_effect=OSError("boot id missing")):
+        with (
+            patch.object(execution.Path, "is_dir", return_value=True),
+            patch.object(
+                execution.Path, "read_text", side_effect=OSError("boot id missing")
+            ),
+        ):
             self.assertFalse(process_control._process_recovery_supported())
 
         manager = self.manager(runner=execution.run_command_bounded)
-        with patch.object(process_control, "_process_recovery_supported", return_value=False):
+        with patch.object(
+            process_control, "_process_recovery_supported", return_value=False
+        ):
             with self.assertRaisesRegex(RuntimeError, "pidfd"):
                 manager.start(
                     [self.phase("blocked", "blocked")],
                     execution_id="unsupported-recovery",
                 )
 
-        with patch.object(execution.Path, "is_dir", return_value=True), \
-                patch.object(execution.Path, "read_text", return_value="boot"), \
-                patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(execution.os, "pidfd_open", return_value=9), \
-                patch.object(process_control.signal, "pidfd_send_signal"), \
-                patch.object(process_control.select, "select", return_value=([], [], [])), \
-                patch.object(execution.os, "close"):
+        with (
+            patch.object(execution.Path, "is_dir", return_value=True),
+            patch.object(execution.Path, "read_text", return_value="boot"),
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(execution.os, "pidfd_open", return_value=9),
+            patch.object(process_control.signal, "pidfd_send_signal"),
+            patch.object(process_control.select, "select", return_value=([], [], [])),
+            patch.object(execution.os, "close"),
+        ):
             self.assertTrue(process_control._process_recovery_supported())
 
     def test_marker_recovery_fences_process_group_without_checkpointed_identity(self):
@@ -1444,37 +1758,71 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "process_group_id": None,
             "process_launch_token": "marker",
         }
-        with patch.object(
-            process_control,
-            "_marker_process_identities",
-            side_effect=[{123: ("start", "boot")}, {}],
-        ), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True) as terminate:
+        with (
+            patch.object(
+                process_control,
+                "_marker_process_identities",
+                side_effect=[{123: ("start", "boot")}, {}],
+            ),
+            patch.object(
+                process_control, "_terminate_pidfd", return_value=True
+            ) as terminate,
+        ):
             self.assertTrue(process_control._terminate_stale_process(phase))
         terminate.assert_called_once_with(123, expected_identity=("start", "boot"))
-        with patch.object(process_control, "_marker_process_identities", return_value={}):
+        with patch.object(
+            process_control, "_marker_process_identities", return_value={}
+        ):
             self.assertTrue(process_control._terminate_stale_process(phase))
-        with patch.object(process_control, "_marker_process_identities", return_value={123: ("start", "boot")}), \
-                patch.object(process_control, "_terminate_pidfd", return_value=False):
+        with (
+            patch.object(
+                process_control,
+                "_marker_process_identities",
+                return_value={123: ("start", "boot")},
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=False),
+        ):
             self.assertFalse(process_control._terminate_stale_process(phase))
         phase["process_group_id"] = 456
-        with patch.object(
-            process_control,
-            "_marker_process_identities",
-            side_effect=[{123: ("start", "boot")}, {}],
-        ), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True) as terminate, \
-                patch.object(process_control, "_process_group_is_absent", return_value=True):
+        with (
+            patch.object(
+                process_control,
+                "_marker_process_identities",
+                side_effect=[{123: ("start", "boot")}, {}],
+            ),
+            patch.object(
+                process_control, "_terminate_pidfd", return_value=True
+            ) as terminate,
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+        ):
             self.assertTrue(process_control._terminate_stale_process(phase))
         terminate.assert_called_once_with(123, expected_identity=("start", "boot"))
-        with patch.object(process_control, "_marker_process_identities", return_value={123: ("start", "boot")}), \
-                patch.object(process_control, "_terminate_pidfd", return_value=False), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True):
+        with (
+            patch.object(
+                process_control,
+                "_marker_process_identities",
+                return_value={123: ("start", "boot")},
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=False),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+        ):
             self.assertFalse(process_control._terminate_stale_process(phase))
-        with patch.object(execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")):
-            self.assertTrue(process_control._terminate_stale_process({"process_id": 0, "process_group_id": 456}))
+        with patch.object(
+            execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")
+        ):
+            self.assertTrue(
+                process_control._terminate_stale_process(
+                    {"process_id": 0, "process_group_id": 456}
+                )
+            )
 
-    def test_recovery_keeps_fence_when_unmarked_group_member_survives_marker_cleanup(self):
+    def test_recovery_keeps_fence_when_unmarked_group_member_survives_marker_cleanup(
+        self,
+    ):
         phase = {
             "process_id": 123,
             "process_group_id": 456,
@@ -1482,16 +1830,24 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "process_boot_id": "boot",
             "process_launch_token": "marker",
         }
-        with patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(
-                    process_control,
-                    "_marker_process_identities",
-                    side_effect=[{789: ("child-start", "boot")}, {}],
-                ), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True) as terminate, \
-                patch.object(process_control, "_process_group_is_absent", return_value=False) as group_absent:
+        with (
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(
+                process_control,
+                "_marker_process_identities",
+                side_effect=[{789: ("child-start", "boot")}, {}],
+            ),
+            patch.object(
+                process_control, "_terminate_pidfd", return_value=True
+            ) as terminate,
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=False
+            ) as group_absent,
+        ):
             self.assertFalse(process_control._terminate_stale_process(phase))
-        terminate.assert_called_once_with(789, expected_identity=("child-start", "boot"))
+        terminate.assert_called_once_with(
+            789, expected_identity=("child-start", "boot")
+        )
         group_absent.assert_called_once_with(
             456, expected_leader=(123, ("start", "boot"))
         )
@@ -1502,67 +1858,113 @@ class TestPhaseExecutionManager(unittest.TestCase):
     ):
         with patch.object(execution.sys, "platform", "win32"):
             self.assertIsNone(process_control._marker_process_groups("marker"))
-        with patch.object(process_control, "_proc_visibility_restricted", return_value=True):
+        with patch.object(
+            process_control, "_proc_visibility_restricted", return_value=True
+        ):
             self.assertIsNone(process_control._marker_process_groups("marker"))
-        with patch.object(execution.os, "listdir", side_effect=OSError("proc unavailable")):
+        with patch.object(
+            execution.os, "listdir", side_effect=OSError("proc unavailable")
+        ):
             self.assertIsNone(process_control._marker_process_groups("marker"))
-        with patch.object(execution.os, "listdir", return_value=["not-a-pid", "123"]), \
-                patch.object(execution.Path, "read_bytes", side_effect=FileNotFoundError()):
+        with (
+            patch.object(execution.os, "listdir", return_value=["not-a-pid", "123"]),
+            patch.object(execution.Path, "read_bytes", side_effect=FileNotFoundError()),
+        ):
             self.assertEqual(process_control._marker_process_groups("marker"), set())
-        with patch.object(execution.os, "listdir", return_value=["123"]), \
-                patch.object(execution.Path, "read_bytes", return_value=b"OTHER=value\0"):
+        with (
+            patch.object(execution.os, "listdir", return_value=["123"]),
+            patch.object(execution.Path, "read_bytes", return_value=b"OTHER=value\0"),
+        ):
             self.assertEqual(process_control._marker_process_groups("marker"), set())
-        with patch.object(execution.os, "listdir", return_value=["123"]), \
-                patch.object(
-                    execution.Path,
-                    "read_bytes",
-                    return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
-                ):
+        with (
+            patch.object(execution.os, "listdir", return_value=["123"]),
+            patch.object(
+                execution.Path,
+                "read_bytes",
+                return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
+            ),
+        ):
             self.assertEqual(process_control._marker_processes("marker"), {123})
-        with patch.object(execution.os, "listdir", return_value=["123"]), \
-                patch.object(
-                    execution.Path,
-                    "read_bytes",
-                    side_effect=OSError(errno.EIO, "environ read failed"),
-                ):
+        with (
+            patch.object(execution.os, "listdir", return_value=["123"]),
+            patch.object(
+                execution.Path,
+                "read_bytes",
+                side_effect=OSError(errno.EIO, "environ read failed"),
+            ),
+        ):
             self.assertIsNone(process_control._marker_process_groups("marker"))
-        with patch.object(execution.os, "listdir", return_value=["123"]), \
-                patch.object(
-                    execution.Path,
-                    "read_bytes",
-                    side_effect=PermissionError(errno.EACCES, "environ unavailable"),
-                ):
+        with (
+            patch.object(execution.os, "listdir", return_value=["123"]),
+            patch.object(
+                execution.Path,
+                "read_bytes",
+                side_effect=PermissionError(errno.EACCES, "environ unavailable"),
+            ),
+        ):
             self.assertIsNone(process_control._marker_process_groups("marker"))
-        with patch.object(execution.os, "listdir", return_value=["123"]), \
-                patch.object(execution.Path, "read_bytes", return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0"), \
-                patch.object(execution.os, "getpgid", side_effect=OSError(errno.ESRCH, "gone")):
+        with (
+            patch.object(execution.os, "listdir", return_value=["123"]),
+            patch.object(
+                execution.Path,
+                "read_bytes",
+                return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
+            ),
+            patch.object(
+                execution.os, "getpgid", side_effect=OSError(errno.ESRCH, "gone")
+            ),
+        ):
             self.assertEqual(process_control._marker_process_groups("marker"), set())
-        with patch.object(execution.os, "listdir", return_value=["123"]), \
-                patch.object(execution.Path, "read_bytes", return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0"), \
-                patch.object(execution.os, "getpgid", side_effect=OSError(errno.EPERM, "denied")):
+        with (
+            patch.object(execution.os, "listdir", return_value=["123"]),
+            patch.object(
+                execution.Path,
+                "read_bytes",
+                return_value=b"EPHEMERAL_EXECUTION_PROCESS_MARKER=marker\0",
+            ),
+            patch.object(
+                execution.os, "getpgid", side_effect=OSError(errno.EPERM, "denied")
+            ),
+        ):
             self.assertIsNone(process_control._marker_process_groups("marker"))
-        with patch.object(process_control, "_marker_process_identities", return_value=None):
+        with patch.object(
+            process_control, "_marker_process_identities", return_value=None
+        ):
             self.assertFalse(
                 process_control._terminate_stale_process(
                     {"process_launch_token": "marker"}
                 )
             )
 
-        with patch.object(process_control, "_marker_process_identities", return_value=None):
+        with patch.object(
+            process_control, "_marker_process_identities", return_value=None
+        ):
             self.assertFalse(
                 process_control._terminate_stale_process(
                     {"process_group_id": 456, "process_launch_token": "marker"}
                 )
             )
-        with patch.object(process_control, "_marker_process_identities", return_value={}), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True):
+        with (
+            patch.object(
+                process_control, "_marker_process_identities", return_value={}
+            ),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+        ):
             self.assertTrue(
                 process_control._terminate_stale_process(
                     {"process_group_id": 456, "process_launch_token": "marker"}
                 )
             )
-        with patch.object(process_control, "_marker_process_identities", return_value={}), \
-                patch.object(process_control, "_process_group_is_absent", return_value=False):
+        with (
+            patch.object(
+                process_control, "_marker_process_identities", return_value={}
+            ),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=False
+            ),
+        ):
             self.assertFalse(
                 process_control._terminate_stale_process(
                     {
@@ -1572,9 +1974,17 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     }
                 )
             )
-        with patch.object(process_control, "_proc_identity", return_value=("other", "boot")), \
-                patch.object(process_control, "_marker_process_identities", return_value={}), \
-                patch.object(process_control, "_process_group_is_absent", return_value=True):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("other", "boot")
+            ),
+            patch.object(
+                process_control, "_marker_process_identities", return_value={}
+            ),
+            patch.object(
+                process_control, "_process_group_is_absent", return_value=True
+            ),
+        ):
             self.assertTrue(
                 process_control._terminate_stale_process(
                     {
@@ -1592,19 +2002,27 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertIsNone(process_control._marker_process_identities("marker"))
         with patch.object(process_control, "_marker_processes", return_value=set()):
             self.assertEqual(process_control._marker_process_identities("marker"), {})
-        with patch.object(process_control, "_marker_processes", return_value={123}), \
-                patch.object(process_control, "_proc_identity", return_value=("start", "boot")):
+        with (
+            patch.object(process_control, "_marker_processes", return_value={123}),
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+        ):
             self.assertEqual(
                 process_control._marker_process_identities("marker"),
                 {123: ("start", "boot")},
             )
-        with patch.object(process_control, "_marker_processes", return_value={123}), \
-                patch.object(process_control, "_proc_identity", return_value=(None, None)):
+        with (
+            patch.object(process_control, "_marker_processes", return_value={123}),
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+        ):
             self.assertIsNone(process_control._marker_process_identities("marker"))
 
     def test_recovery_fences_when_durable_marker_is_not_observable(self):
         manager = self.manager()
-        manager.create([self.phase("launching", "launching")], execution_id="marker-gone")
+        manager.create(
+            [self.phase("launching", "launching")], execution_id="marker-gone"
+        )
         record = manager.get("marker-gone")
         phase = record["phases"][0]
         phase["status"] = "started"
@@ -1612,7 +2030,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["process_launch_token"] = "marker"
         phase["process_fence_pending"] = True
         manager.store.save(record)
-        with patch.object(process_control, "_marker_process_identities", return_value=None):
+        with patch.object(
+            process_control, "_marker_process_identities", return_value=None
+        ):
             recovered = manager.public("marker-gone")
         self.assertEqual(recovered["phases"][0]["status"], "interrupted")
         self.assertFalse(recovered["resume"]["available"])
@@ -1631,9 +2051,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "process_start_time": "start",
             "process_boot_id": "boot",
         }
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(execution.os, "getpgrp", return_value=1), \
-                patch.object(execution.os, "killpg", side_effect=[None, None, None, OSError("alive")]):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(execution.os, "getpgrp", return_value=1),
+            patch.object(
+                execution.os, "killpg", side_effect=[None, None, None, OSError("alive")]
+            ),
+        ):
             self.assertFalse(process_control._terminate_stale_process(stale))
 
     def test_recovery_requires_identity_and_distinguishes_permission_from_absence(self):
@@ -1644,22 +2070,37 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "process_boot_id": "boot",
         }
         for identity in ((None, None), ("start", None), (None, "boot")):
-            with self.subTest(identity=identity), \
-                    patch.object(process_control, "_proc_identity", return_value=identity), \
-                    patch.object(execution.os, "killpg", return_value=None):
+            with (
+                self.subTest(identity=identity),
+                patch.object(process_control, "_proc_identity", return_value=identity),
+                patch.object(execution.os, "killpg", return_value=None),
+            ):
                 self.assertFalse(process_control._terminate_stale_process(stale))
-        for missing in ({}, {"process_start_time": "start"}, {"process_boot_id": "boot"}):
+        for missing in (
+            {},
+            {"process_start_time": "start"},
+            {"process_boot_id": "boot"},
+        ):
             incomplete = {key: stale[key] for key in ("process_id", "process_group_id")}
             incomplete.update(missing)
-            with self.subTest(missing=missing), patch.object(execution.os, "killpg", return_value=None):
+            with (
+                self.subTest(missing=missing),
+                patch.object(execution.os, "killpg", return_value=None),
+            ):
                 self.assertFalse(process_control._terminate_stale_process(incomplete))
-        with patch.object(process_control, "_proc_identity", return_value=(None, None)), \
-                patch.object(execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")):
+        with (
+            patch.object(process_control, "_proc_identity", return_value=(None, None)),
+            patch.object(
+                execution.os, "killpg", side_effect=OSError(errno.ESRCH, "gone")
+            ),
+        ):
             self.assertTrue(process_control._terminate_stale_process(stale))
 
     def test_crash_before_process_checkpoint_blocks_recovery(self):
         manager = self.manager()
-        manager.create([self.phase("launching", "launching")], execution_id="launch-window")
+        manager.create(
+            [self.phase("launching", "launching")], execution_id="launch-window"
+        )
         record = manager.get("launch-window")
         phase = record["phases"][0]
         phase["status"] = "started"
@@ -1668,7 +2109,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager.store.save(record)
         recovered = manager.public("launch-window")
         self.assertFalse(recovered["resume"]["available"])
-        self.assertTrue(manager.get("launch-window")["phases"][0]["process_fence_pending"])
+        self.assertTrue(
+            manager.get("launch-window")["phases"][0]["process_fence_pending"]
+        )
 
     def test_legacy_started_record_is_recovered_fail_closed(self):
         manager = self.manager()
@@ -1683,7 +2126,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager.store.save(record)
         recovered = manager.public("legacy-started")
         self.assertFalse(recovered["resume"]["available"])
-        self.assertTrue(manager.get("legacy-started")["phases"][0]["process_fence_pending"])
+        self.assertTrue(
+            manager.get("legacy-started")["phases"][0]["process_fence_pending"]
+        )
 
     def test_pending_process_fence_blocks_resume(self):
         manager = self.manager()
@@ -1723,7 +2168,11 @@ class TestPhaseExecutionManager(unittest.TestCase):
         ):
             manager.resume("pending-fence")
         self.assertEqual(
-            len(manager.store.load("pending-fence", recover=False)["phases"][0]["events"]),
+            len(
+                manager.store.load("pending-fence", recover=False)["phases"][0][
+                    "events"
+                ]
+            ),
             event_count,
         )
 
@@ -1746,26 +2195,39 @@ class TestPhaseExecutionManager(unittest.TestCase):
         base = self.manager()
         interrupted = KeyboardInterrupt("interrupted")
         interrupted.cleanup_confirmed = False
+
         def interrupted_runner(*_args, **kwargs):
             kwargs["process_started"](123, 456)
             raise interrupted
 
-        with patch.object(
-            execution,
-            "run_command_bounded",
-            side_effect=interrupted_runner,
-        ), patch.object(process_control, "_proc_identity", return_value=("start", "boot")):
+        with (
+            patch.object(
+                execution,
+                "run_command_bounded",
+                side_effect=interrupted_runner,
+            ),
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+        ):
             manager = PhaseExecutionManager(
                 base.store.state_dir,
                 command_runner=execution.run_command_bounded,
             )
             with self.assertRaises(KeyboardInterrupt):
-                manager.start([self.phase("unsafe", "unsafe")], execution_id="default-fence")
+                manager.start(
+                    [self.phase("unsafe", "unsafe")], execution_id="default-fence"
+                )
         record = manager.store.load("default-fence", recover=False)
         phase = record["phases"][0]
         self.assertTrue(phase["process_fence_pending"])
         self.assertEqual(
-            (phase["process_id"], phase["process_group_id"], phase["process_start_time"], phase["process_boot_id"]),
+            (
+                phase["process_id"],
+                phase["process_group_id"],
+                phase["process_start_time"],
+                phase["process_boot_id"],
+            ),
             (123, 456, "start", "boot"),
         )
         with patch.object(
@@ -1785,25 +2247,38 @@ class TestPhaseExecutionManager(unittest.TestCase):
         base = self.manager()
         failure = RuntimeError("runner failed")
         failure.cleanup_confirmed = False
+
         def failed_runner(*_args, **kwargs):
             kwargs["process_started"](123, 456)
             raise failure
 
-        with patch.object(
-            execution,
-            "run_command_bounded",
-            side_effect=failed_runner,
-        ), patch.object(process_control, "_proc_identity", return_value=("start", "boot")):
+        with (
+            patch.object(
+                execution,
+                "run_command_bounded",
+                side_effect=failed_runner,
+            ),
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+        ):
             manager = PhaseExecutionManager(
                 base.store.state_dir,
                 command_runner=execution.run_command_bounded,
             )
-            result = manager.start([self.phase("failed", "failed")], execution_id="default-error-fence")
+            result = manager.start(
+                [self.phase("failed", "failed")], execution_id="default-error-fence"
+            )
         self.assertEqual(result["phases"][0]["status"], "failed")
         phase = manager.store.load("default-error-fence", recover=False)["phases"][0]
         self.assertTrue(phase["process_fence_pending"])
         self.assertEqual(
-            (phase["process_id"], phase["process_group_id"], phase["process_start_time"], phase["process_boot_id"]),
+            (
+                phase["process_id"],
+                phase["process_group_id"],
+                phase["process_start_time"],
+                phase["process_boot_id"],
+            ),
             (123, 456, "start", "boot"),
         )
         with patch.object(
@@ -1824,13 +2299,20 @@ class TestPhaseExecutionManager(unittest.TestCase):
             False,
             cleanup_confirmed=False,
         )
+
         def failed_runner(*_args, **kwargs):
             kwargs["process_started"](123, 456)
             return result
 
-        with patch.object(execution, "run_command_bounded", side_effect=failed_runner) as runner, \
-                patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=False):
+        with (
+            patch.object(
+                execution, "run_command_bounded", side_effect=failed_runner
+            ) as runner,
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=False),
+        ):
             manager = PhaseExecutionManager(base.store.state_dir)
             first = manager.start(
                 [self.phase("failed", "failed")],
@@ -1838,7 +2320,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             )
             self.assertEqual(first["phases"][0]["status"], "failed")
             self.assertTrue(
-                manager.get("default-non-timeout-fence")["phases"][0]["process_fence_pending"]
+                manager.get("default-non-timeout-fence")["phases"][0][
+                    "process_fence_pending"
+                ]
             )
             manager.resume(
                 "default-non-timeout-fence",
@@ -1867,37 +2351,59 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record["phases"][0]["process_group_id"] = 456
         record["phases"][0]["process_start_time"] = "start"
         record["phases"][0]["process_boot_id"] = "boot"
-        record["phases"][0]["process_containment"] = process_control.PROCESS_CONTAINMENT_SUBREAPER
+        record["phases"][0]["process_containment"] = (
+            process_control.PROCESS_CONTAINMENT_SUBREAPER
+        )
         manager.store.save(record)
         fresh = PhaseExecutionManager(manager.store.state_dir, command_runner=runner)
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+        ):
             blocked = fresh.resume("unsafe-started")
         self.assertEqual(blocked["phases"][0]["status"], "interrupted")
         self.assertTrue(blocked["resume"]["unsafe_confirmation_required"])
         self.assertEqual(runner.calls, [])
-        with patch.object(process_control, "_proc_identity", return_value=("start", "boot")), \
-                patch.object(process_control, "_terminate_pidfd", return_value=True):
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+        ):
             completed = fresh.resume("unsafe-started", confirm_unsafe=True)
         self.assertEqual(completed["execution_status"], "completed")
 
     def test_runner_error_is_persisted_and_can_be_retried(self):
-        runner = Runner({"broken": RuntimeError("runner unavailable"), "long-error": RuntimeError("x" * 5000)})
+        runner = Runner(
+            {
+                "broken": RuntimeError("runner unavailable"),
+                "long-error": RuntimeError("x" * 5000),
+            }
+        )
         manager = self.manager(runner, process_cleanup=lambda: None)
-        failed = manager.start([self.phase("broken", "broken")], execution_id="runner-error")
+        failed = manager.start(
+            [self.phase("broken", "broken")], execution_id="runner-error"
+        )
         self.assertEqual(failed["phases"][0]["status"], "failed")
         self.assertEqual(failed["phases"][0]["result"]["error_type"], "RuntimeError")
         runner.results["broken"] = ("fixed", 0, False, 5, False)
         recovered = manager.resume("runner-error", retry_failed=True)
         self.assertEqual(recovered["execution_status"], "completed")
-        long_error = manager.start([self.phase("long-error", "long-error")], execution_id="long-error")
+        long_error = manager.start(
+            [self.phase("long-error", "long-error")], execution_id="long-error"
+        )
         self.assertEqual(len(long_error["phases"][0]["error"].encode("utf-8")), 4096)
 
     def test_runner_interrupt_is_persisted_and_reraised(self):
         runner = Runner({"interrupt": KeyboardInterrupt()})
         manager = self.manager(runner)
         with self.assertRaises(KeyboardInterrupt):
-            manager.start([self.phase("interrupt", "interrupt")], execution_id="keyboard-interrupt")
+            manager.start(
+                [self.phase("interrupt", "interrupt")],
+                execution_id="keyboard-interrupt",
+            )
         record = manager.get("keyboard-interrupt")
         self.assertEqual(record["phases"][0]["status"], "interrupted")
         self.assertTrue(record["phases"][0]["process_fence_pending"])
@@ -1911,7 +2417,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             process_cleanup=lambda: cleanup_calls.append("cleaned"),
         )
         with self.assertRaises(KeyboardInterrupt):
-            manager.start([self.phase("interrupt", "interrupt")], execution_id="clean-interrupt")
+            manager.start(
+                [self.phase("interrupt", "interrupt")], execution_id="clean-interrupt"
+            )
         self.assertEqual(cleanup_calls, ["cleaned"])
         record = manager.get("clean-interrupt")
         self.assertEqual(record["phases"][0]["status"], "interrupted")
@@ -1935,7 +2443,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager = self.manager(runner, process_cleanup=cleanup)
         with self.assertRaises(KeyboardInterrupt):
             manager.start([self.phase("opaque", "opaque")], execution_id="opaque-retry")
-        self.assertTrue(manager.get("opaque-retry")["phases"][0]["process_fence_pending"])
+        self.assertTrue(
+            manager.get("opaque-retry")["phases"][0]["process_fence_pending"]
+        )
         resumed = manager.resume("opaque-retry")
         self.assertEqual(resumed["execution_status"], "completed")
         self.assertEqual(attempts, {"runner": 2, "cleanup": 2})
@@ -1943,20 +2453,26 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_timeout_without_cleanup_confirmation_blocks_retry(self):
         runner = Runner({"timeout": ("partial", 124, False, 7, True)})
         manager = self.manager(runner)
-        result = manager.start([self.phase("timeout", "timeout")], execution_id="timeout-fence")
+        result = manager.start(
+            [self.phase("timeout", "timeout")], execution_id="timeout-fence"
+        )
         self.assertEqual(result["phases"][0]["status"], "timed_out")
-        self.assertTrue(manager.get("timeout-fence")["phases"][0]["process_fence_pending"])
+        self.assertTrue(
+            manager.get("timeout-fence")["phases"][0]["process_fence_pending"]
+        )
         blocked = manager.resume("timeout-fence", retry_failed=True)
         self.assertEqual(blocked["phases"][0]["attempts"], 1)
         self.assertEqual([call[0] for call in runner.calls], ["timeout"])
         self.assertFalse(manager.list_public()[0]["resume"]["available"])
 
     def test_successful_leader_with_confirmed_cleanup_is_completed(self):
-        runner = Runner({
-            "successful": BoundedCommandResult(
-                "leader output", 0, False, 13, False, cleanup_confirmed=True
-            )
-        })
+        runner = Runner(
+            {
+                "successful": BoundedCommandResult(
+                    "leader output", 0, False, 13, False, cleanup_confirmed=True
+                )
+            }
+        )
         manager = self.manager(runner)
 
         result = manager.start(
@@ -1988,7 +2504,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 phase["process_group_id"] = 456
                 phase["process_start_time"] = "start"
                 phase["process_boot_id"] = "boot"
-                phase["process_containment"] = process_control.PROCESS_CONTAINMENT_SUBREAPER
+                phase["process_containment"] = (
+                    process_control.PROCESS_CONTAINMENT_SUBREAPER
+                )
                 phase["process_fence_pending"] = True
                 manager.store.save(record)
 
@@ -2050,9 +2568,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
         )
         self.assertEqual(seen, [("metric", "output:metric", 0)])
         self.assertEqual(result["phases"][0]["result"]["capture_id"], "cap_phase")
-        self.assertEqual(result["phases"][0]["result"]["structured_metrics"], {"items": 3})
+        self.assertEqual(
+            result["phases"][0]["result"]["structured_metrics"], {"items": 3}
+        )
         self.assertEqual(result["phases"][0]["structured_metrics"], {"items": 3})
-        self.assertNotIn("structured_metrics", result["phases"][0]["attempt_results"][0])
+        self.assertNotIn(
+            "structured_metrics", result["phases"][0]["attempt_results"][0]
+        )
 
     def test_output_handler_failure_does_not_lose_completed_result(self):
         manager = self.manager()
@@ -2060,9 +2582,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
         def handler(*_args):
             raise OSError("capture unavailable")
 
-        result = manager.start([self.phase("captured", "captured")], execution_id="handler-error", output_handler=handler)
+        result = manager.start(
+            [self.phase("captured", "captured")],
+            execution_id="handler-error",
+            output_handler=handler,
+        )
         self.assertEqual(result["execution_status"], "completed")
-        self.assertEqual(result["phases"][0]["result"]["capture_error"], "capture unavailable")
+        self.assertEqual(
+            result["phases"][0]["result"]["capture_error"], "capture unavailable"
+        )
 
     def test_retry_runner_error_clears_previous_attempt_output(self):
         attempts = {"retry": 0}
@@ -2088,7 +2616,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertTrue(Path(relative["phases"][0]["cwd"]).is_absolute())
         with self.assertRaisesRegex(ValueError, "contradictory"):
             manager.create(
-                [self.phase("conflict", "conflict", side_effects="unsafe", unsafe_side_effects=False)],
+                [
+                    self.phase(
+                        "conflict",
+                        "conflict",
+                        side_effects="unsafe",
+                        unsafe_side_effects=False,
+                    )
+                ],
                 execution_id="conflicting-safety",
             )
         with self.assertRaisesRegex(ValueError, "boolean"):
@@ -2103,15 +2638,26 @@ class TestPhaseExecutionManager(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "exceeds"):
             manager.create(
-                [self.phase("large-metrics", "large-metrics", structured_metrics={"x": "y" * 20000})],
+                [
+                    self.phase(
+                        "large-metrics",
+                        "large-metrics",
+                        structured_metrics={"x": "y" * 20000},
+                    )
+                ],
                 execution_id="large-metrics",
             )
         with self.assertRaisesRegex(ValueError, "at most"):
             manager.create(
-                [self.phase(str(index), "noop") for index in range(MAX_EXECUTION_PHASES + 1)],
+                [
+                    self.phase(str(index), "noop")
+                    for index in range(MAX_EXECUTION_PHASES + 1)
+                ],
                 execution_id="too-many-phases",
             )
-        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024 * 1024 + 6 * 1024):
+        with patch.object(
+            execution, "MAX_EXECUTION_STATE_BYTES", 1024 * 1024 + 6 * 1024
+        ):
             with self.assertRaisesRegex(ValueError, "cannot exceed"):
                 manager.create(
                     [self.phase("a", "a", max_output_bytes=1024), self.phase("b", "b")],
@@ -2138,14 +2684,18 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertFalse(manager.store.is_locked("unsupported"))
             manager.store.save({"execution_id": "unsupported-save"})
 
-        with patch.object(execution.fcntl, "flock", side_effect=OSError(1, "not permitted")):
+        with patch.object(
+            execution.fcntl, "flock", side_effect=OSError(1, "not permitted")
+        ):
             with self.assertRaisesRegex(OSError, "not permitted"):
                 with manager.store.lease("lease-error"):
                     pass
         lock_path = manager.store._lock_path("probe-error")
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path.touch()
-        with patch.object(execution.fcntl, "flock", side_effect=OSError(1, "not permitted")):
+        with patch.object(
+            execution.fcntl, "flock", side_effect=OSError(1, "not permitted")
+        ):
             with self.assertRaisesRegex(OSError, "not permitted"):
                 manager.store.is_locked("probe-error")
         self.assertFalse(manager.store.is_locked("missing-lock"))
@@ -2197,16 +2747,30 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ([self.phase("x", "x", idempotency_key=1)], "idempotency_key"),
             ([self.phase("x", "x", structured_metrics=[])], "structured_metrics"),
         ]
-        cases.append(([self.phase("x", "x", structured_metrics=object())], "JSON-compatible"))
+        cases.append(
+            ([self.phase("x", "x", structured_metrics=object())], "JSON-compatible")
+        )
         for index, (phases, message) in enumerate(cases):
-            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
                 manager.create(phases, execution_id=f"invalid-{index}")
         with self.assertRaisesRegex(ValueError, "unique"):
-            manager.create([self.phase("same", "one"), self.phase("same", "two")], execution_id="duplicate")
+            manager.create(
+                [self.phase("same", "one"), self.phase("same", "two")],
+                execution_id="duplicate",
+            )
         with self.assertRaisesRegex(ValueError, "resume_policy"):
-            manager.create([self.phase("x", "x")], execution_id="bad-policy", resume_policy="always")
+            manager.create(
+                [self.phase("x", "x")],
+                execution_id="bad-policy",
+                resume_policy="always",
+            )
         with self.assertRaisesRegex(ValueError, "label"):
-            manager.create([self.phase("x", "x")], execution_id="label", label="x" * 1025)
+            manager.create(
+                [self.phase("x", "x")], execution_id="label", label="x" * 1025
+            )
         with self.assertRaisesRegex(ValueError, "execution_id"):
             manager.create([self.phase("x", "x")], execution_id="x" * 257)
         generated = manager.create([self.phase("generated", "generated")])
@@ -2222,7 +2786,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 store.load("missing")
             self.assertEqual(store.list(), [])
             with tempfile.TemporaryDirectory() as missing_directory:
-                self.assertEqual(ExecutionStore(Path(missing_directory) / "missing").list(), [])
+                self.assertEqual(
+                    ExecutionStore(Path(missing_directory) / "missing").list(), []
+                )
             corrupt = Path(directory) / "corrupt.json"
             corrupt.write_text("not json", encoding="utf-8")
             valid = Path(directory) / "valid.json"
@@ -2246,7 +2812,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     raise OSError("summary replace failed")
                 return original_replace(source, destination)
 
-            with patch("ephemeral_buffer_mcp.execution.os.replace", side_effect=replace_main_only):
+            with patch(
+                "ephemeral_buffer_mcp.execution.os.replace",
+                side_effect=replace_main_only,
+            ):
                 with self.assertRaisesRegex(OSError, "summary replace failed"):
                     store.save(reconciled)
             self.assertFalse(summary_path.exists())
@@ -2256,9 +2825,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertEqual(listed_after_partial_save["listed"]["label"], "reconciled")
             retirement_preview = store.retire(["listed"], dry_run=True)
             self.assertEqual(retirement_preview["blocked_count"], 1)
-            self.assertIn("summary is missing", retirement_preview["items"][0]["reason"])
+            self.assertIn(
+                "summary is missing", retirement_preview["items"][0]["reason"]
+            )
             invalid_state = store._path("invalid-state")
-            invalid_state.write_text(json.dumps({"execution_id": "other"}), encoding="utf-8")
+            invalid_state.write_text(
+                json.dumps({"execution_id": "other"}), encoding="utf-8"
+            )
             with self.assertRaisesRegex(ValueError, "invalid state"):
                 store.load("invalid-state")
             unreadable = store._path("unreadable")
@@ -2270,24 +2843,33 @@ class TestPhaseExecutionManager(unittest.TestCase):
             started["phases"][0]["attempts"] = 1
             store.save(started)
             listed_records = {item["execution_id"]: item for item in store.list()}
-            self.assertEqual(listed_records["listed"]["execution_status"], "interrupted")
+            self.assertEqual(
+                listed_records["listed"]["execution_status"], "interrupted"
+            )
             self.assertEqual(store.list(offset=100), [])
             orphan_summary = store._summary_path("orphan")
             orphan_summary.write_text(
-                json.dumps({
-                    "execution_id": "orphan",
-                    "updated_at": "9999-01-01T00:00:00Z",
-                    "phases": [{"status": "started"}],
-                }),
+                json.dumps(
+                    {
+                        "execution_id": "orphan",
+                        "updated_at": "9999-01-01T00:00:00Z",
+                        "phases": [{"status": "started"}],
+                    }
+                ),
                 encoding="utf-8",
             )
             self.assertEqual(store.list(limit=1), [])
-            with patch("ephemeral_buffer_mcp.execution.os.replace", side_effect=OSError("replace failed")):
+            with patch(
+                "ephemeral_buffer_mcp.execution.os.replace",
+                side_effect=OSError("replace failed"),
+            ):
                 with self.assertRaisesRegex(OSError, "replace failed"):
                     store.save({"execution_id": "replace-failure"})
             with tempfile.TemporaryDirectory() as outside_directory:
                 outside = Path(outside_directory) / "outside-record.json"
-                outside.write_text(json.dumps({"execution_id": "outside"}), encoding="utf-8")
+                outside.write_text(
+                    json.dumps({"execution_id": "outside"}), encoding="utf-8"
+                )
                 record_path = store._path("listed")
                 record_path.unlink()
                 record_path.symlink_to(outside)
@@ -2310,11 +2892,16 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         self.assertEqual(record_path.read_bytes(), original_record)
         self.assertEqual(summary_path.read_bytes(), original_summary)
-        self.assertEqual(manager.store.load("non-finite-save", recover=False)["phases"][0]["result"], None)
+        self.assertEqual(
+            manager.store.load("non-finite-save", recover=False)["phases"][0]["result"],
+            None,
+        )
 
     def test_summary_write_failure_without_old_summary_keeps_pair_incomplete(self):
         manager = self.manager()
-        manager.create([self.phase("phase", "phase")], execution_id="missing-old-summary")
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="missing-old-summary"
+        )
         record = manager.store.load("missing-old-summary", recover=False)
         record["label"] = "new record"
         summary_path = manager.store._summary_path("missing-old-summary")
@@ -2329,7 +2916,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 raise OSError("summary replace failed")
             return original_replace(source, destination)
 
-        with patch("ephemeral_buffer_mcp.execution.os.replace", side_effect=fail_summary_replace):
+        with patch(
+            "ephemeral_buffer_mcp.execution.os.replace",
+            side_effect=fail_summary_replace,
+        ):
             with self.assertRaisesRegex(OSError, "summary replace failed"):
                 manager.store.save(record)
 
@@ -2346,7 +2936,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             manager.resume("missing")
         self.assertFalse(manager.store._lock_path("missing").exists())
         manager.create([self.phase("x", "x")], execution_id="lookup")
-        self.assertEqual(manager.public("lookup", include_output=True)["phases"][0]["output"], "")
+        self.assertEqual(
+            manager.public("lookup", include_output=True)["phases"][0]["output"], ""
+        )
         pending = manager.get("lookup")
         pending["phases"][0]["output"] = "x" * 1024
         manager.store.save(pending)
@@ -2416,9 +3008,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 phase["next_offset"],
                 phase["offset"] + len(phase["output"].encode("utf-8")),
             )
-            self.assertEqual(
-                phase["output_byte_size"], len(original.encode("utf-8"))
-            )
+            self.assertEqual(phase["output_byte_size"], len(original.encode("utf-8")))
             if not phase["truncated"]:
                 break
             offset = phase["next_offset"]
@@ -2438,9 +3028,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record["phases"][0]["output"] = original
         manager.store.save(record)
 
-        middle_of_character = manager.output(
-            "unicode-offset", "unicode", offset=1
-        )["phases"][0]
+        middle_of_character = manager.output("unicode-offset", "unicode", offset=1)[
+            "phases"
+        ][0]
         self.assertEqual(middle_of_character["offset"], 2)
         self.assertEqual(middle_of_character["output"], "🙂tail")
         self.assertEqual(
@@ -2481,7 +3071,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 parent_link / "state", command_runner=Runner()
             )
             with self.assertRaisesRegex(ValueError, "path component"):
-                parent_manager.create([self.phase("x", "x")], execution_id="parent-link")
+                parent_manager.create(
+                    [self.phase("x", "x")], execution_id="parent-link"
+                )
 
     def test_state_directory_rejects_non_directory_after_creation(self):
         manager = self.manager()
@@ -2537,7 +3129,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_capacity_reports_pairs_and_does_not_run_recovery(self):
         manager = self.manager()
-        manager.create([self.phase("inspect", "inspect")], execution_id="capacity-record")
+        manager.create(
+            [self.phase("inspect", "inspect")], execution_id="capacity-record"
+        )
         record = manager.get("capacity-record")
         record["phases"][0]["status"] = "started"
         record["phases"][0]["process_fence_pending"] = True
@@ -2545,7 +3139,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
         extra = manager.store.state_dir / "unmanaged.bin"
         extra.write_bytes(b"other")
 
-        with patch("ephemeral_buffer_mcp.process_control._terminate_stale_process", side_effect=AssertionError("capacity must not recover")):
+        with patch(
+            "ephemeral_buffer_mcp.process_control._terminate_stale_process",
+            side_effect=AssertionError("capacity must not recover"),
+        ):
             capacity = manager.capacity()
 
         self.assertEqual(capacity["record_count"], 1)
@@ -2553,7 +3150,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(capacity["paired_record_count"], 1)
         self.assertEqual(capacity["fence_pending_record_count"], 1)
         self.assertEqual(capacity["other_file_bytes"], 5)
-        self.assertEqual(capacity["committed_bytes"], capacity["record_bytes"] + capacity["summary_bytes"])
+        self.assertEqual(
+            capacity["committed_bytes"],
+            capacity["record_bytes"] + capacity["summary_bytes"],
+        )
         self.assertTrue(capacity["capacity_confident"])
 
     def test_capacity_reports_missing_paths_and_uncertain_filesystem_or_leases(self):
@@ -2564,9 +3164,16 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertEqual(capacity["record_count"], 0)
 
         manager = self.manager()
-        manager.create([self.phase("capacity", "capacity")], execution_id="capacity-lock")
-        with patch("ephemeral_buffer_mcp.execution.shutil.disk_usage", side_effect=OSError("no statvfs")), \
-                patch.object(manager.store, "is_locked", side_effect=OSError("lock error")):
+        manager.create(
+            [self.phase("capacity", "capacity")], execution_id="capacity-lock"
+        )
+        with (
+            patch(
+                "ephemeral_buffer_mcp.execution.shutil.disk_usage",
+                side_effect=OSError("no statvfs"),
+            ),
+            patch.object(manager.store, "is_locked", side_effect=OSError("lock error")),
+        ):
             capacity = manager.capacity()
         self.assertIsNone(capacity["filesystem"]["free_bytes"])
         self.assertGreater(capacity["uncertain_lock_count"], 0)
@@ -2602,8 +3209,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(capacity["available_bytes"], 0)
 
     def test_aggregate_quota_and_checkpoint_reservation_are_accounted(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            execution, "MAX_EXECUTION_STATE_BYTES", 4096
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 4096),
         ):
             store = ExecutionStore(
                 directory,
@@ -2612,11 +3220,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
             )
             store.save({"execution_id": "quota-a", "payload": "a" * 1100})
             store.save({"execution_id": "quota-b", "payload": "b" * 1100})
-            with self.assertRaisesRegex(execution.ExecutionQuotaError, "aggregate quota"):
+            with self.assertRaisesRegex(
+                execution.ExecutionQuotaError, "aggregate quota"
+            ):
                 store.save({"execution_id": "quota-c", "payload": "c" * 1100})
 
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            execution, "MAX_EXECUTION_STATE_BYTES", 1024
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             store = ExecutionStore(
                 directory,
@@ -2629,16 +3240,23 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 capacity = store.capacity()
                 self.assertEqual(capacity["active_reserved_bytes"], 512)
                 with self.assertRaisesRegex(ValueError, "exceeded its reserved growth"):
-                    store.save({
-                        "execution_id": "reserved",
-                        "phases": [],
-                        "large": "x" * 800,
-                    })
+                    store.save(
+                        {
+                            "execution_id": "reserved",
+                            "phases": [],
+                            "large": "x" * 800,
+                        }
+                    )
                 store.save({"execution_id": "reserved", "phases": [], "updated": True})
                 store.release_checkpoint("reserved")
                 store.reserve_checkpoint("reserved", 512)
                 store.save(
-                    {"execution_id": "reserved", "phases": [], "updated": True, "result": "done"},
+                    {
+                        "execution_id": "reserved",
+                        "phases": [],
+                        "updated": True,
+                        "result": "done",
+                    },
                     consume_checkpoint_reservation=True,
                 )
                 store.release_checkpoint("reserved")
@@ -2656,9 +3274,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 ):
                     store.reserve_checkpoint("reserved", 3000)
 
-            with store.lease("reserved"), patch(
-                "ephemeral_buffer_mcp.execution.shutil.disk_usage",
-                return_value=SimpleNamespace(total=4096, used=4096, free=0),
+            with (
+                store.lease("reserved"),
+                patch(
+                    "ephemeral_buffer_mcp.execution.shutil.disk_usage",
+                    return_value=SimpleNamespace(total=4096, used=4096, free=0),
+                ),
             ):
                 with self.assertRaisesRegex(
                     execution.ExecutionDiskSpaceError,
@@ -2667,15 +3288,20 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     store.reserve_checkpoint("reserved", 512)
 
     def test_storage_limits_and_checkpoint_reservation_validate_inputs(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            execution, "MAX_EXECUTION_STATE_BYTES", 1024
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             with self.assertRaisesRegex(ValueError, "quota must be a positive integer"):
                 ExecutionStore(directory, quota_bytes=0, checkpoint_reserve_bytes=1024)
             with self.assertRaisesRegex(ValueError, "at least 1,024 bytes"):
-                ExecutionStore(directory, quota_bytes=4096, checkpoint_reserve_bytes=512)
+                ExecutionStore(
+                    directory, quota_bytes=4096, checkpoint_reserve_bytes=512
+                )
             with self.assertRaisesRegex(ValueError, "smaller than the quota"):
-                ExecutionStore(directory, quota_bytes=1024, checkpoint_reserve_bytes=1024)
+                ExecutionStore(
+                    directory, quota_bytes=1024, checkpoint_reserve_bytes=1024
+                )
 
             store = ExecutionStore(
                 directory,
@@ -2691,7 +3317,11 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_retirement_dry_run_and_archive_preserve_record_pair(self):
         manager = self.manager()
-        manager.create([self.phase("archive", "archive")], execution_id="archive-me", label="archive label")
+        manager.create(
+            [self.phase("archive", "archive")],
+            execution_id="archive-me",
+            label="archive label",
+        )
         record_path = manager.store._path("archive-me")
         summary_path = manager.store._summary_path("archive-me")
         expected_bytes = record_path.stat().st_size + summary_path.stat().st_size
@@ -2749,14 +3379,18 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_retirement_validates_ids_and_archive_destination(self):
         manager = self.manager()
-        manager.create([self.phase("archive", "archive")], execution_id="archive-validation")
+        manager.create(
+            [self.phase("archive", "archive")], execution_id="archive-validation"
+        )
         with self.assertRaisesRegex(ValueError, "non-empty list"):
             manager.retire([])
         with self.assertRaisesRegex(ValueError, "at most"):
-            manager.retire([
-                f"retire-{index}"
-                for index in range(execution.MAX_EXECUTION_RETIRE_BATCH + 1)
-            ])
+            manager.retire(
+                [
+                    f"retire-{index}"
+                    for index in range(execution.MAX_EXECUTION_RETIRE_BATCH + 1)
+                ]
+            )
         with self.assertRaisesRegex(ValueError, "duplicates"):
             manager.retire(["archive-validation", "archive-validation"])
         with self.assertRaisesRegex(ValueError, "execution_id"):
@@ -2770,11 +3404,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-empty"):
                 manager.retire(["archive-validation"], archive_path="", dry_run=False)
             with self.assertRaisesRegex(ValueError, "too long"):
-                manager.retire(["archive-validation"], archive_path="x" * 4097, dry_run=False)
+                manager.retire(
+                    ["archive-validation"], archive_path="x" * 4097, dry_run=False
+                )
             with self.assertRaisesRegex(ValueError, "already exist"):
                 manager.retire(
                     ["archive-validation"],
-                    archive_path=str(Path(archive_directory) / "missing" / "archive.tar"),
+                    archive_path=str(
+                        Path(archive_directory) / "missing" / "archive.tar"
+                    ),
                     dry_run=False,
                 )
             existing = Path(archive_directory) / "existing.tar"
@@ -2825,7 +3463,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 os.chmod(archive_directory, parent_mode)
 
             foreign_uid = os.stat(archive_directory).st_uid + 1
-            with patch("ephemeral_buffer_mcp.execution.os.getuid", return_value=foreign_uid):
+            with patch(
+                "ephemeral_buffer_mcp.execution.os.getuid", return_value=foreign_uid
+            ):
                 with self.assertRaisesRegex(ValueError, "owned by the current user"):
                     manager.retire(
                         ["archive-validation"],
@@ -2839,18 +3479,24 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertFalse(missing["items"][0]["eligible"])
         self.assertIn("missing", missing["items"][0]["reason"])
 
-        manager.create([self.phase("unpaired", "unpaired")], execution_id="unpaired-record")
+        manager.create(
+            [self.phase("unpaired", "unpaired")], execution_id="unpaired-record"
+        )
         manager.store._summary_path("unpaired-record").unlink()
         unpaired = manager.retire(["unpaired-record"])
         self.assertFalse(unpaired["items"][0]["eligible"])
         self.assertEqual(unpaired["projected_reclaimed_bytes"], 0)
         capacity = manager.capacity()
         self.assertEqual(capacity["unpaired_record_count"], 1)
-        (manager.store.state_dir / "invalid.json").write_text("not json", encoding="utf-8")
+        (manager.store.state_dir / "invalid.json").write_text(
+            "not json", encoding="utf-8"
+        )
         self.assertEqual(manager.capacity()["invalid_record_count"], 1)
 
         manager.create([self.phase("corrupt", "corrupt")], execution_id="corrupt-pair")
-        manager.store._summary_path("corrupt-pair").write_text("not json", encoding="utf-8")
+        manager.store._summary_path("corrupt-pair").write_text(
+            "not json", encoding="utf-8"
+        )
         corrupt = manager.retire(["corrupt-pair"])
         self.assertFalse(corrupt["items"][0]["eligible"])
         self.assertIn("unreadable", corrupt["items"][0]["reason"])
@@ -2863,17 +3509,23 @@ class TestPhaseExecutionManager(unittest.TestCase):
             archive_path = Path(archive_directory) / "raced.tar"
             original_writer = store._write_archive_temp
 
-            def change_record_after_archiving(target, snapshots, *, source_digests=None):
+            def change_record_after_archiving(
+                target, snapshots, *, source_digests=None
+            ):
                 temporary = original_writer(
                     target,
                     snapshots,
                     source_digests=source_digests,
                 )
                 record_path = snapshots[0][2]
-                record_path.write_bytes(record_path.read_bytes().replace(b"race", b"racy", 1))
+                record_path.write_bytes(
+                    record_path.read_bytes().replace(b"race", b"racy", 1)
+                )
                 return temporary
 
-            with patch.object(store, "_write_archive_temp", side_effect=change_record_after_archiving):
+            with patch.object(
+                store, "_write_archive_temp", side_effect=change_record_after_archiving
+            ):
                 with self.assertRaisesRegex(ValueError, "state changed"):
                     manager.retire(
                         ["retire-race"],
@@ -2896,10 +3548,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertIn("became active", refused["reason"])
             self.assertFalse(archive_path.exists())
 
-        manager.create([self.phase("archive-failure", "archive-failure")], execution_id="archive-failure")
+        manager.create(
+            [self.phase("archive-failure", "archive-failure")],
+            execution_id="archive-failure",
+        )
         with tempfile.TemporaryDirectory() as archive_directory:
             archive_path = Path(archive_directory) / "failed.tar"
-            with patch.object(store, "_write_archive_temp", side_effect=OSError("disk full")):
+            with patch.object(
+                store, "_write_archive_temp", side_effect=OSError("disk full")
+            ):
                 with self.assertRaisesRegex(OSError, "disk full"):
                     manager.retire(
                         ["archive-failure"],
@@ -2911,8 +3568,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_archive_temp_cleanup_when_a_source_disappears(self):
         manager = self.manager()
-        manager.create([self.phase("archive-temp", "archive-temp")], execution_id="archive-temp")
-        item, record, record_path, summary_path = manager.store._retirement_snapshot("archive-temp")
+        manager.create(
+            [self.phase("archive-temp", "archive-temp")], execution_id="archive-temp"
+        )
+        item, record, record_path, summary_path = manager.store._retirement_snapshot(
+            "archive-temp"
+        )
         record_path.unlink()
         with tempfile.TemporaryDirectory() as archive_directory:
             archive_path = Path(archive_directory) / "temporary.tar"
@@ -2921,7 +3582,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     archive_path,
                     [(item, record, record_path, summary_path)],
                 )
-            self.assertEqual(list(Path(archive_directory).glob(".ephemeral-executions-archive-*")), [])
+            self.assertEqual(
+                list(Path(archive_directory).glob(".ephemeral-executions-archive-*")),
+                [],
+            )
 
     def test_managed_file_inventory_handles_disappearing_and_unmanaged_entries(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2955,9 +3619,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a regular file"):
                 missing._managed_file_sizes()
 
-    def test_save_and_checkpoint_reservation_clean_temporary_files_before_quota_checks(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            execution, "MAX_EXECUTION_STATE_BYTES", 1024
+    def test_save_and_checkpoint_reservation_clean_temporary_files_before_quota_checks(
+        self,
+    ):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             store = ExecutionStore(
                 directory,
@@ -3016,8 +3683,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertEqual(capacity["symlink_count"], 1)
 
     def test_temporary_cleanup_failure_remains_in_quota_accounting(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            execution, "MAX_EXECUTION_STATE_BYTES", 1024
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             store = ExecutionStore(
                 directory,
@@ -3114,12 +3782,16 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     writer_lock_attempted.set()
                 return original_flock(fd, operation)
 
-            with patch.object(execution.fcntl, "flock", side_effect=observe_writer_lock_attempt), \
-                    patch.object(
-                        store,
-                        "_cleanup_temporary_files_locked",
-                        side_effect=track_cleanup,
-                    ):
+            with (
+                patch.object(
+                    execution.fcntl, "flock", side_effect=observe_writer_lock_attempt
+                ),
+                patch.object(
+                    store,
+                    "_cleanup_temporary_files_locked",
+                    side_effect=track_cleanup,
+                ),
+            ):
                 with store._record_lease():
                     writer = threading.Thread(target=write_record, daemon=True)
                     writer.start()
@@ -3129,7 +3801,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
                 writer.join(timeout=30)
 
-            self.assertTrue(attempted_lock, "writer did not attempt the exclusive record lock")
+            self.assertTrue(
+                attempted_lock, "writer did not attempt the exclusive record lock"
+            )
             self.assertFalse(cleanup_ran_while_locked)
             self.assertTrue(leftover_remained_while_locked)
             self.assertFalse(writer.is_alive())
@@ -3160,7 +3834,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 json.dumps({"execution_id": execution_id, "reserved_bytes": 9}),
                 encoding="utf-8",
             )
-            with patch("ephemeral_buffer_mcp.execution.stat.S_ISREG", side_effect=[True, False]):
+            with patch(
+                "ephemeral_buffer_mcp.execution.stat.S_ISREG", side_effect=[True, False]
+            ):
                 scanned = store._reservation_entries()
             self.assertTrue(scanned[0]["invalid"])
             reservation.write_text(
@@ -3179,8 +3855,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     raise FileNotFoundError(path)
                 return original_unlink(path, *args, **kwargs)
 
-            with patch.object(store, "is_locked", return_value=False), patch.object(
-                Path, "unlink", stale_reservation_disappears
+            with (
+                patch.object(store, "is_locked", return_value=False),
+                patch.object(Path, "unlink", stale_reservation_disappears),
             ):
                 self.assertEqual(
                     store._reserved_checkpoint_bytes_locked(clean_stale=True), 0
@@ -3199,7 +3876,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertFalse(store._reservation_path("own-stale-reservation").exists())
 
             replacement_failure = store._reservation_path("replace-failure")
-            with patch("ephemeral_buffer_mcp.execution.os.replace", side_effect=OSError("replace failed")):
+            with patch(
+                "ephemeral_buffer_mcp.execution.os.replace",
+                side_effect=OSError("replace failed"),
+            ):
                 with self.assertRaisesRegex(OSError, "replace failed"):
                     store._write_reservation_locked("replace-failure", 1)
             self.assertFalse(replacement_failure.exists())
@@ -3230,7 +3910,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_capacity_skips_vanished_nonregular_and_temporary_entries(self):
         manager = self.manager()
-        manager.create([self.phase("capacity-race", "capacity-race")], execution_id="capacity-race")
+        manager.create(
+            [self.phase("capacity-race", "capacity-race")], execution_id="capacity-race"
+        )
         state_dir = manager.store.state_dir
         (state_dir / "not-a-file").mkdir()
         (state_dir / ".diagnostic-note").write_bytes(b"hidden")
@@ -3248,8 +3930,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 raise FileNotFoundError(path)
             return original_stat(path, *args, **kwargs)
 
-        with patch.object(Path, "stat", stat_with_disappearing_file), patch.object(
-            manager.store, "is_locked", side_effect=OSError("lease state unavailable")
+        with (
+            patch.object(Path, "stat", stat_with_disappearing_file),
+            patch.object(
+                manager.store,
+                "is_locked",
+                side_effect=OSError("lease state unavailable"),
+            ),
         ):
             capacity = manager.capacity()
 
@@ -3276,7 +3963,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertIn("ValueError", invalid_phases["reason"])
 
         invalid_summary_id = "retirement-invalid-summary"
-        manager.create([self.phase("summary", "summary")], execution_id=invalid_summary_id)
+        manager.create(
+            [self.phase("summary", "summary")], execution_id=invalid_summary_id
+        )
         store._summary_path(invalid_summary_id).write_text("[]", encoding="utf-8")
         invalid_summary = store._retirement_snapshot(invalid_summary_id)[0]
         self.assertIn("unreadable", invalid_summary["reason"])
@@ -3298,7 +3987,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         with tempfile.TemporaryDirectory() as archive_directory:
             archive_root = Path(archive_directory)
 
-            manager.create([self.phase("fenced", "fenced")], execution_id="retire-fenced")
+            manager.create(
+                [self.phase("fenced", "fenced")], execution_id="retire-fenced"
+            )
             fenced = manager.get("retire-fenced")
             fenced["phases"][0]["process_fence_pending"] = True
             store.save(fenced)
@@ -3325,7 +4016,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     execution_id, ignore_active_lease=ignore_active_lease
                 )
 
-            with patch.object(store, "_retirement_snapshot", side_effect=become_fence_pending):
+            with patch.object(
+                store, "_retirement_snapshot", side_effect=become_fence_pending
+            ):
                 changed = manager.retire(
                     [refresh_id],
                     archive_path=str(archive_root / "refresh.tar"),
@@ -3335,7 +4028,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertIn("no longer eligible", changed["reason"])
 
             nonregular_id = "retire-nonregular-reservation"
-            manager.create([self.phase("reservation", "reservation")], execution_id=nonregular_id)
+            manager.create(
+                [self.phase("reservation", "reservation")], execution_id=nonregular_id
+            )
             store._reservation_path(nonregular_id).mkdir()
             with self.assertRaisesRegex(ValueError, "not a regular file"):
                 manager.retire(
@@ -3367,7 +4062,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertTrue(record_path.exists())
 
             reservation_id = "retire-reservation-unlink-failure"
-            manager.create([self.phase("reservation-remove", "reservation-remove")], execution_id=reservation_id)
+            manager.create(
+                [self.phase("reservation-remove", "reservation-remove")],
+                execution_id=reservation_id,
+            )
             reservation_path = store._reservation_path(reservation_id)
             store._write_reservation_locked(reservation_id, 32)
 
@@ -3395,7 +4093,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     raise OSError("state directory fsync failed")
                 return original_fsync_directory(path)
 
-            with patch.object(store, "_fsync_directory", side_effect=fail_state_directory_fsync):
+            with patch.object(
+                store, "_fsync_directory", side_effect=fail_state_directory_fsync
+            ):
                 fsync_result = manager.retire(
                     [fsync_id],
                     archive_path=str(archive_root / "fsync.tar"),
@@ -3443,9 +4143,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
             self.assertIn(
                 f"state/{store._summary_path(execution_id).name}", archived_names
             )
-            self.assertIn(
-                f"state/{unreadable_reservation.name}", archived_names
-            )
+            self.assertIn(f"state/{unreadable_reservation.name}", archived_names)
             self.assertNotEqual(archive_path.parent, state_dir)
             self.assertEqual(archive_path.stat().st_mode & 0o777, 0o600)
 
@@ -3464,8 +4162,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_retirement_archive_temp_cleanup_tolerates_missing_temp_files(self):
         manager = self.manager()
         store = manager.store
-        manager.create([self.phase("archive-temp-race", "archive-temp-race")], execution_id="archive-temp-race")
-        item, metadata, record_path, summary_path = store._retirement_snapshot("archive-temp-race")
+        manager.create(
+            [self.phase("archive-temp-race", "archive-temp-race")],
+            execution_id="archive-temp-race",
+        )
+        item, metadata, record_path, summary_path = store._retirement_snapshot(
+            "archive-temp-race"
+        )
         record_path.unlink()
         original_unlink = Path.unlink
 
@@ -3483,7 +4186,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
                         [(item, metadata, record_path, summary_path)],
                     )
 
-            manager.create([self.phase("retire-temp-race", "retire-temp-race")], execution_id="retire-temp-race")
+            manager.create(
+                [self.phase("retire-temp-race", "retire-temp-race")],
+                execution_id="retire-temp-race",
+            )
             original_writer = store._write_archive_temp
             temporary_archives = []
 
@@ -3498,9 +4204,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     raise FileNotFoundError(path)
                 return original_unlink(path, *args, **kwargs)
 
-            with patch.object(store, "_write_archive_temp", side_effect=remember_archive_temp), \
-                    patch.object(store, "_file_digest", side_effect=OSError("digest failed")), \
-                    patch.object(Path, "unlink", final_archive_temp_disappears):
+            with (
+                patch.object(
+                    store, "_write_archive_temp", side_effect=remember_archive_temp
+                ),
+                patch.object(
+                    store, "_file_digest", side_effect=OSError("digest failed")
+                ),
+                patch.object(Path, "unlink", final_archive_temp_disappears),
+            ):
                 with self.assertRaisesRegex(OSError, "digest failed"):
                     manager.retire(
                         ["retire-temp-race"],
@@ -3512,9 +4224,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager = self.manager(Runner())
         initial_id = "initial-save-failure"
         initial_reservation = manager.store._reservation_path(initial_id)
-        with patch.object(manager.store, "save", side_effect=OSError("initial save failed")):
+        with patch.object(
+            manager.store, "save", side_effect=OSError("initial save failed")
+        ):
             with self.assertRaisesRegex(OSError, "initial save failed"):
-                manager.start([self.phase("initial", "initial")], execution_id=initial_id)
+                manager.start(
+                    [self.phase("initial", "initial")], execution_id=initial_id
+                )
         self.assertFalse(initial_reservation.exists())
 
         started_id = "started-save-failure"
@@ -3531,7 +4247,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         with patch.object(manager.store, "save", side_effect=fail_started_save):
             with self.assertRaisesRegex(OSError, "started save failed"):
-                manager.start([self.phase("started", "started")], execution_id=started_id)
+                manager.start(
+                    [self.phase("started", "started")], execution_id=started_id
+                )
         self.assertFalse(started_reservation.exists())
 
     def test_cancellation_before_phase_start_releases_checkpoint_reservation(self):
@@ -3608,11 +4326,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(attempts["phase"], 2)
 
     def test_cancelled_command_is_checkpointed_as_interrupted(self):
-        runner = Runner({
-            "cancelled": BoundedCommandResult(
-                "partial output", 130, False, 14, False, cancelled=True
-            )
-        })
+        runner = Runner(
+            {
+                "cancelled": BoundedCommandResult(
+                    "partial output", 130, False, 14, False, cancelled=True
+                )
+            }
+        )
         manager = self.manager(runner)
 
         result = manager.start(
@@ -3627,9 +4347,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_background_failure_is_persisted_and_exposed_in_public_lists(self):
         manager = self.manager(Runner({"explode": RuntimeError("runner exploded")}))
         self.addCleanup(manager.shutdown, 1)
-        manager.create([self.phase("explode", "explode")], execution_id="failed-background")
+        manager.create(
+            [self.phase("explode", "explode")], execution_id="failed-background"
+        )
 
-        manager._record_background_failure("failed-background", RuntimeError("runner exploded"))
+        manager._record_background_failure(
+            "failed-background", RuntimeError("runner exploded")
+        )
 
         public = manager.public("failed-background")
         listed = manager.list_public()[0]
@@ -3675,13 +4399,17 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertNotIn(started["execution_id"], manager._background_futures)
         result = manager.public(started["execution_id"])
         self.assertEqual(result["execution_status"], "partial")
-        self.assertIn("RuntimeError: unexpected worker failure", result["background_error"])
+        self.assertIn(
+            "RuntimeError: unexpected worker failure", result["background_error"]
+        )
 
     def test_background_failure_falls_back_to_memory_when_persistence_fails(self):
         manager = self.manager()
         manager.create([self.phase("phase", "phase")], execution_id="unpersisted-error")
 
-        with patch.object(manager.store, "save", side_effect=OSError("disk unavailable")):
+        with patch.object(
+            manager.store, "save", side_effect=OSError("disk unavailable")
+        ):
             manager._record_background_failure(
                 "unpersisted-error", RuntimeError("background failed")
             )
@@ -3693,7 +4421,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
     def test_background_manager_guards_capacity_and_submission_failures(self):
         manager = self.manager()
-        manager.create([self.phase("phase", "phase")], execution_id="guarded-background")
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="guarded-background"
+        )
 
         manager._closing = True
         with self.assertRaisesRegex(RuntimeError, "shutting down"):
@@ -3721,7 +4451,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             side_effect=RuntimeError("executor rejected work"),
         ):
             with self.assertRaisesRegex(RuntimeError, "rejected work"):
-                manager._submit_background("guarded-background", resume=True, options={})
+                manager._submit_background(
+                    "guarded-background", resume=True, options={}
+                )
         self.assertNotIn("guarded-background", manager._active_cancellations)
 
         manager._closing = True
@@ -3746,28 +4478,39 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record["background_error"] = "old worker failure"
         manager.store.save(record)
 
-        with patch.object(manager.store, "_recover_started", return_value=True) as recover:
+        with patch.object(
+            manager.store, "_recover_started", return_value=True
+        ) as recover:
             manager.resume_background("resume-background")
             deadline = time.monotonic() + 30
-            while "resume-background" in manager._background_futures and time.monotonic() < deadline:
+            while (
+                "resume-background" in manager._background_futures
+                and time.monotonic() < deadline
+            ):
                 time.sleep(0.01)
 
         recover.assert_called_once()
         self.assertNotIn("resume-background", manager._background_futures)
-        self.assertEqual(manager.public("resume-background")["execution_status"], "completed")
+        self.assertEqual(
+            manager.public("resume-background")["execution_status"], "completed"
+        )
         self.assertNotIn("background_error", manager.get("resume-background"))
 
     def test_background_done_callback_records_unexpected_and_cancelled_failures(self):
         manager = self.manager()
         self.addCleanup(manager.shutdown, 1)
-        manager.create([self.phase("phase", "phase")], execution_id="unexpected-background")
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="unexpected-background"
+        )
         failed_future = Future()
         failed_future.set_exception(RuntimeError("callback-only failure"))
         cancellation_event = threading.Event()
         manager._background_futures["unexpected-background"] = failed_future
         manager._active_cancellations["unexpected-background"] = cancellation_event
 
-        manager._finish_background("unexpected-background", failed_future, cancellation_event)
+        manager._finish_background(
+            "unexpected-background", failed_future, cancellation_event
+        )
 
         self.assertIn(
             "RuntimeError: callback-only failure",
@@ -3775,7 +4518,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         )
         self.assertNotIn("unexpected-background", manager._background_futures)
 
-        manager.create([self.phase("phase", "phase")], execution_id="cancelled-background")
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="cancelled-background"
+        )
         with manager.store.lease("cancelled-background"):
             manager.store.reserve_checkpoint("cancelled-background", 1024)
         cancelled_future = Future()
@@ -3783,13 +4528,19 @@ class TestPhaseExecutionManager(unittest.TestCase):
         cancellation_event = threading.Event()
         manager._background_futures["cancelled-background"] = cancelled_future
         manager._active_cancellations["cancelled-background"] = cancellation_event
-        manager._finish_background("cancelled-background", cancelled_future, cancellation_event)
+        manager._finish_background(
+            "cancelled-background", cancelled_future, cancellation_event
+        )
 
         cancelled = manager.public("cancelled-background")
         self.assertEqual(cancelled["execution_status"], "interrupted")
-        self.assertFalse(manager.store._reservation_path("cancelled-background").exists())
+        self.assertFalse(
+            manager.store._reservation_path("cancelled-background").exists()
+        )
 
-        manager.create([self.phase("phase", "phase")], execution_id="cancel-save-failure")
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="cancel-save-failure"
+        )
         cancelled_future = Future()
         cancelled_future.cancel()
         with patch.object(
@@ -3800,7 +4551,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             manager._finish_background(
                 "cancel-save-failure", cancelled_future, threading.Event()
             )
-        self.assertIn("could not be saved", manager._background_failures["cancel-save-failure"])
+        self.assertIn(
+            "could not be saved", manager._background_failures["cancel-save-failure"]
+        )
 
     def test_background_shutdown_cancels_active_work_and_reports_unfinished_ids(self):
         manager = self.manager()
@@ -3809,7 +4562,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager._active_cancellations["unfinished"] = cancellation_event
         manager._background_futures["unfinished"] = future
 
-        with patch.object(manager._background_executor, "shutdown") as executor_shutdown:
+        with patch.object(
+            manager._background_executor, "shutdown"
+        ) as executor_shutdown:
             report = manager.shutdown(0)
 
         self.assertTrue(cancellation_event.is_set())

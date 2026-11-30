@@ -72,10 +72,13 @@ def _line_reference_category(item: Any, category: str) -> str:
     total = item.get("count")
     rate = value.get("rate")
     if (
-        isinstance(count, bool) or not isinstance(count, int)
-        or isinstance(total, bool) or not isinstance(total, int)
+        isinstance(count, bool)
+        or not isinstance(count, int)
+        or isinstance(total, bool)
+        or not isinstance(total, int)
         or not total
-        or not isinstance(rate, (int, float)) or isinstance(rate, bool)
+        or not isinstance(rate, (int, float))
+        or isinstance(rate, bool)
     ):
         return "n/a"
     return f"{count}/{total} ({rate * 100:.1f}%)"
@@ -89,7 +92,9 @@ def _display_status(value: Any) -> str:
         "within_practical_range": "within practical range",
         "collect_more": "collect more",
     }
-    return labels.get(value, value.replace("_", " ") if isinstance(value, str) else "unknown")
+    return labels.get(
+        value, value.replace("_", " ") if isinstance(value, str) else "unknown"
+    )
 
 
 def _task_ids(summary: dict[str, Any]) -> set[str]:
@@ -141,22 +146,29 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
             "scenario matrix is available; default exploratory schedules retain "
             "a lightweight design summary."
         )
-    lines.extend((
-        "",
-        "| Revision | Run evidence label | Design repetitions | Stage | Pilot evidence |",
-        "|---|---|---:|---|---|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Run evidence label | Design repetitions | Stage | Pilot evidence |",
+            "|---|---|---:|---|---|",
+        )
+    )
     for revision, summary in summaries:
         design = summary.get("statistical_design")
         adequacy = summary.get("statistical_adequacy")
         if not isinstance(design, dict):
             lines.append(f"| {revision} | unknown (legacy summary) | n/a | n/a | n/a |")
             continue
-        status = adequacy.get("status", "unknown") if isinstance(adequacy, dict) else "unknown"
+        status = (
+            adequacy.get("status", "unknown")
+            if isinstance(adequacy, dict)
+            else "unknown"
+        )
         stage = adequacy.get("extension_stage") if isinstance(adequacy, dict) else None
         stage_label = (
             f"{stage.get('percent')}% ({stage.get('repetitions')} reps)"
-            if isinstance(stage, dict) else "n/a"
+            if isinstance(stage, dict)
+            else "n/a"
         )
         evidence = design.get("pilot_evidence_source", "unknown")
         if design.get("pilot_required"):
@@ -167,21 +179,29 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         )
 
     if has_scenarios:
-        lines.extend((
-            "",
-            "| Revision | Difference target | Target power | Validated minimum power (adjusted lower bound) | Repetitions/task/mode | Paired score CI half-width (pp) | Invocations/variant | Runtime/variant (s) | Input tokens/variant | Output tokens/variant |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-        ))
+        lines.extend(
+            (
+                "",
+                "| Revision | Difference target | Target power | Validated minimum power (adjusted lower bound) | Repetitions/task/mode | Paired score CI half-width (pp) | Invocations/variant | Runtime/variant (s) | Input tokens/variant | Output tokens/variant |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            )
+        )
         for revision, summary in summaries:
             design = summary.get("statistical_design")
-            scenarios = design.get("scenario_matrix", []) if isinstance(design, dict) else []
+            scenarios = (
+                design.get("scenario_matrix", []) if isinstance(design, dict) else []
+            )
             if not scenarios:
-                lines.append(f"| {revision} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |")
+                lines.append(
+                    f"| {revision} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |"
+                )
                 continue
             for scenario in scenarios:
                 powers = scenario.get("simulated_power_by_task", {})
                 lower_bounds = scenario.get("power_lower_bound_by_task", {})
-                design_version = design.get("schema_version") if isinstance(design, dict) else None
+                design_version = (
+                    design.get("schema_version") if isinstance(design, dict) else None
+                )
                 power_is_validated = (
                     isinstance(design_version, int)
                     and not isinstance(design_version, bool)
@@ -189,7 +209,8 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
                 )
                 simulated_power = (
                     f"{min(powers.values()) * 100:.1f}% (LB {min(lower_bounds.values()) * 100:.1f}%)"
-                    if power_is_validated and powers and lower_bounds else "n/a"
+                    if power_is_validated and powers and lower_bounds
+                    else "n/a"
                 )
                 lines.append(
                     f"| {revision} | {scenario.get('effect_pp', 'n/a')} pp | "
@@ -205,19 +226,27 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
     missing_runtime = any(
         scenario.get("estimated_runtime_seconds_per_variant") is None
         for _, summary in summaries
-        for scenario in (summary.get("statistical_design") or {}).get("scenario_matrix", [])
+        for scenario in (summary.get("statistical_design") or {}).get(
+            "scenario_matrix", []
+        )
     )
     missing_tokens = any(
         scenario.get("estimated_input_tokens_per_variant") is None
         or scenario.get("estimated_output_tokens_per_variant") is None
         for _, summary in summaries
-        for scenario in (summary.get("statistical_design") or {}).get("scenario_matrix", [])
+        for scenario in (summary.get("statistical_design") or {}).get(
+            "scenario_matrix", []
+        )
     )
     notes = []
     if missing_runtime:
-        notes.append("`n/a` runtime projections mean current-protocol timing data is unavailable.")
+        notes.append(
+            "`n/a` runtime projections mean current-protocol timing data is unavailable."
+        )
     if missing_tokens:
-        notes.append("Provider token estimates remain unavailable until usage semantics are interpretable.")
+        notes.append(
+            "Provider token estimates remain unavailable until usage semantics are interpretable."
+        )
     if notes:
         lines.extend(("", " ".join(notes)))
 
@@ -227,29 +256,45 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         "within-task MCP minus control percentage points with a 95% confidence "
         "interval half-width. `n/a` means the summary predates that metric."
     )
-    lines.extend((
-        "",
-        "| Revision | Task | Control success | MCP success | MCP − control (pp ± 95% CI half-width) | Evidence status | Adjusted paired interval | Holm p |",
-        "|---|---|---:|---:|---:|---|---:|---:|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Task | Control success | MCP success | MCP − control (pp ± 95% CI half-width) | Evidence status | Adjusted paired interval | Holm p |",
+            "|---|---|---:|---:|---:|---|---:|---:|",
+        )
+    )
 
     for revision, summary in summaries:
         by_mode = summary.get("task_success_by_mode", {})
-        paired = summary.get("paired_task_success_deltas_mcp_minus_control", {}).get("tasks", {})
+        paired = summary.get("paired_task_success_deltas_mcp_minus_control", {}).get(
+            "tasks", {}
+        )
         adequacy = summary.get("statistical_adequacy", {})
         adequacy_tasks = adequacy.get("tasks", {}) if isinstance(adequacy, dict) else {}
         task_ids = sorted(_task_ids(summary))
         if not task_ids:
-            lines.append(f"| {revision} | task-level data unavailable | n/a | n/a | n/a | unknown (legacy summary) | n/a | n/a |")
+            lines.append(
+                f"| {revision} | task-level data unavailable | n/a | n/a | n/a | unknown (legacy summary) | n/a | n/a |"
+            )
             continue
         for task_id in task_ids:
             control = by_mode.get("control", {}).get("tasks", {}).get(task_id)
             mcp = by_mode.get("mcp", {}).get("tasks", {}).get(task_id)
             delta = paired.get(task_id)
             evidence = adequacy_tasks.get(task_id, {})
-            interval = evidence.get("paired_score_interval") if isinstance(evidence, dict) else None
-            adjusted_p = evidence.get("holm_adjusted_p") if isinstance(evidence, dict) else None
-            task_status = evidence.get("status", "unknown") if isinstance(evidence, dict) else "unknown"
+            interval = (
+                evidence.get("paired_score_interval")
+                if isinstance(evidence, dict)
+                else None
+            )
+            adjusted_p = (
+                evidence.get("holm_adjusted_p") if isinstance(evidence, dict) else None
+            )
+            task_status = (
+                evidence.get("status", "unknown")
+                if isinstance(evidence, dict)
+                else "unknown"
+            )
             lines.append(
                 f"| {revision} | {task_id} | {_fraction(control, 'successes')} "
                 f"| {_fraction(mcp, 'successes')} | {_paired_delta(delta)} | "
@@ -266,15 +311,19 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         "show successful responses and runs with at least one response. Response text "
         "is not stored."
     )
-    lines.extend((
-        "",
-        "| Revision | Task | Criterion | Control answer | MCP answer | MCP − control (pp ± 95% CI half-width) | Search hit runs | Search responses (total/runs) | Slice hit runs | Slice responses (total/runs) |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Task | Criterion | Control answer | MCP answer | MCP − control (pp ± 95% CI half-width) | Search hit runs | Search responses (total/runs) | Slice hit runs | Slice responses (total/runs) |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        )
+    )
 
     for revision, summary in summaries:
         criteria = summary.get("criterion_summaries_by_mode", {})
-        deltas = summary.get("paired_criterion_deltas_mcp_minus_control", {}).get("tasks", {})
+        deltas = summary.get("paired_criterion_deltas_mcp_minus_control", {}).get(
+            "tasks", {}
+        )
         exposure = (
             summary.get("criterion_exposure_summaries_by_mode", {})
             .get("mcp", {})
@@ -285,13 +334,27 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
             | set(criteria.get("mcp", {}).get("tasks", {}))
         )
         for task_id in task_ids:
-            control_items = criteria.get("control", {}).get("tasks", {}).get(task_id, [])
+            control_items = (
+                criteria.get("control", {}).get("tasks", {}).get(task_id, [])
+            )
             mcp_items = criteria.get("mcp", {}).get("tasks", {}).get(task_id, [])
             count = max(len(control_items), len(mcp_items))
-            search_items = exposure.get("search_capture", {}).get("tasks", {}).get(task_id, [])
-            slice_items = exposure.get("get_capture_slice", {}).get("tasks", {}).get(task_id, [])
-            search_counts = exposure.get("search_capture", {}).get("response_counts_by_task", {}).get(task_id, {})
-            slice_counts = exposure.get("get_capture_slice", {}).get("response_counts_by_task", {}).get(task_id, {})
+            search_items = (
+                exposure.get("search_capture", {}).get("tasks", {}).get(task_id, [])
+            )
+            slice_items = (
+                exposure.get("get_capture_slice", {}).get("tasks", {}).get(task_id, [])
+            )
+            search_counts = (
+                exposure.get("search_capture", {})
+                .get("response_counts_by_task", {})
+                .get(task_id, {})
+            )
+            slice_counts = (
+                exposure.get("get_capture_slice", {})
+                .get("response_counts_by_task", {})
+                .get(task_id, {})
+            )
             task_deltas = deltas.get(task_id, [])
             for index in range(count):
                 control = control_items[index] if index < len(control_items) else None
@@ -301,11 +364,13 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
                 delta = task_deltas[index] if index < len(task_deltas) else None
                 search_response_text = (
                     f"{search_counts.get('total', 0)}/{search_counts.get('runs_with_response', 0)}"
-                    if search_counts else "n/a"
+                    if search_counts
+                    else "n/a"
                 )
                 slice_response_text = (
                     f"{slice_counts.get('total', 0)}/{slice_counts.get('runs_with_response', 0)}"
-                    if slice_counts else "n/a"
+                    if slice_counts
+                    else "n/a"
                 )
                 lines.append(
                     f"| {revision} | {task_id} | {index + 1} | {_fraction(control, 'passed')} "
@@ -324,11 +389,13 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         "whether the tool was called. Criterion absence does not establish semantic "
         "irrelevance, and these cross-tabs show association rather than causation."
     )
-    lines.extend((
-        "",
-        "| Revision | Task | Criterion | Source | Criterion hit (pass/fail) | Response without criterion hit (pass/fail) | No successful response (pass/fail) |",
-        "|---|---|---:|---|---:|---:|---:|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Task | Criterion | Source | Criterion hit (pass/fail) | Response without criterion hit (pass/fail) | No successful response (pass/fail) |",
+            "|---|---|---:|---|---:|---:|---:|",
+        )
+    )
     for revision, summary in summaries:
         criteria_by_mode = summary.get("criterion_summaries_by_mode", {})
         sources = (
@@ -338,28 +405,40 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         )
         task_ids = sorted(
             set(criteria_by_mode.get("mcp", {}).get("tasks", {}))
-            | set().union(*(set(sources.get(source, {}).get("tasks", {})) for source in SOURCES))
+            | set().union(
+                *(set(sources.get(source, {}).get("tasks", {})) for source in SOURCES)
+            )
         )
         if not task_ids:
-            lines.append(f"| {revision} | task-level data unavailable | n/a | unavailable | n/a | n/a | n/a |")
+            lines.append(
+                f"| {revision} | task-level data unavailable | n/a | unavailable | n/a | n/a | n/a |"
+            )
             continue
         for task_id in task_ids:
-            mcp_criteria = criteria_by_mode.get("mcp", {}).get("tasks", {}).get(task_id, [])
+            mcp_criteria = (
+                criteria_by_mode.get("mcp", {}).get("tasks", {}).get(task_id, [])
+            )
             for source in SOURCES:
-                source_criteria = sources.get(source, {}).get("tasks", {}).get(task_id, [])
+                source_criteria = (
+                    sources.get(source, {}).get("tasks", {}).get(task_id, [])
+                )
                 count = max(len(mcp_criteria), len(source_criteria))
                 for index in range(count):
-                    criterion = source_criteria[index] if index < len(source_criteria) else None
+                    criterion = (
+                        source_criteria[index] if index < len(source_criteria) else None
+                    )
                     cross_tab = (
                         criterion.get("answer_outcomes_by_response_state", {})
-                        if isinstance(criterion, dict) else {}
+                        if isinstance(criterion, dict)
+                        else {}
                     )
                     values = []
                     for state in RESPONSE_STATES:
                         outcome = _response_state_outcome(cross_tab, state)
                         values.append(
                             f"{outcome.get('passed', 0)}/{outcome.get('failed', 0)}"
-                            if isinstance(outcome, dict) else "n/a"
+                            if isinstance(outcome, dict)
+                            else "n/a"
                         )
                     lines.append(
                         f"| {revision} | {task_id} | {index + 1} | {source} "
@@ -374,11 +453,13 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         "appeared without an accepted reference format; `expected_number_absent` "
         "means that standalone integer was absent. Only fixed categories and indexes are stored."
     )
-    lines.extend((
-        "",
-        "| Revision | Mode | Task | Criterion | Recognized reference (count/rate) | Number present, unrecognized format (count/rate) | Number absent (count/rate) |",
-        "|---|---|---|---:|---:|---:|---:|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Mode | Task | Criterion | Recognized reference (count/rate) | Number present, unrecognized format (count/rate) | Number absent (count/rate) |",
+            "|---|---|---|---:|---:|---:|---:|",
+        )
+    )
     diagnostic_categories = (
         "recognized_reference",
         "expected_number_present_unrecognized_format",
@@ -393,7 +474,9 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
             available = available or (
                 isinstance(mode_summary, dict) and mode_summary.get("available") is True
             )
-            task_summaries = mode_summary.get("tasks", {}) if isinstance(mode_summary, dict) else {}
+            task_summaries = (
+                mode_summary.get("tasks", {}) if isinstance(mode_summary, dict) else {}
+            )
             for task_id, criteria in sorted(task_summaries.items()):
                 for criterion in criteria:
                     emitted = True
@@ -407,7 +490,9 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
                         f"{cells[0]} | {cells[1]} | {cells[2]} |"
                     )
         if not emitted:
-            status = "no unbound line criteria" if available else "diagnostics unavailable"
+            status = (
+                "no unbound line criteria" if available else "diagnostics unavailable"
+            )
             lines.append(f"| {revision} | n/a | {status} | n/a | n/a | n/a | n/a |")
 
     lines.extend(("", "## MCP tool failure diagnostics", ""))
@@ -417,11 +502,13 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
         "Rows are grouped by task and treatment mode; no argument values, error messages, "
         "or tool payloads are stored."
     )
-    lines.extend((
-        "",
-        "| Revision | Mode | Task | Tool | Category | Kind | Error code | Request shape | Failures | Mean duration (ms) |",
-        "|---|---|---|---|---|---|---|---|---:|---:|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Mode | Task | Tool | Category | Kind | Error code | Request shape | Failures | Mean duration (ms) |",
+            "|---|---|---|---|---|---|---|---|---:|---:|",
+        )
+    )
     for revision, summary in summaries:
         failure_diagnostics = summary.get("mcp_tool_failures_by_mode", {})
         emitted = False
@@ -431,12 +518,16 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
             available = available or (
                 isinstance(mode_summary, dict) and mode_summary.get("available") is True
             )
-            task_summaries = mode_summary.get("tasks", {}) if isinstance(mode_summary, dict) else {}
+            task_summaries = (
+                mode_summary.get("tasks", {}) if isinstance(mode_summary, dict) else {}
+            )
             for task_id, task in sorted(task_summaries.items()):
                 for failure in task.get("failures", []):
                     emitted = True
                     duration = failure.get("duration_ms", {})
-                    mean_duration = duration.get("mean") if isinstance(duration, dict) else None
+                    mean_duration = (
+                        duration.get("mean") if isinstance(duration, dict) else None
+                    )
                     mean_text = (
                         f"{mean_duration:.3f}"
                         if isinstance(mean_duration, (int, float))
@@ -451,18 +542,22 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
                     )
         if not emitted:
             status = "no failures recorded" if available else "diagnostics unavailable"
-            lines.append(f"| {revision} | n/a | {status} | n/a | n/a | n/a | n/a | n/a | 0 | n/a |")
+            lines.append(
+                f"| {revision} | n/a | {status} | n/a | n/a | n/a | n/a | n/a | 0 | n/a |"
+            )
 
     lines.extend(("", "## MCP invocation timeout diagnostics", ""))
     lines.append(
         "Timeout records retain only the last tool event, tool name, lifecycle call ID, "
         "pending-call count, and an explicit no-tool-event flag."
     )
-    lines.extend((
-        "",
-        "| Revision | Mode | Task | Timeouts | No-tool-event | Last event | Last tool | Last call ID | Mean pending calls |",
-        "|---|---|---|---:|---:|---|---|---|---:|",
-    ))
+    lines.extend(
+        (
+            "",
+            "| Revision | Mode | Task | Timeouts | No-tool-event | Last event | Last tool | Last call ID | Mean pending calls |",
+            "|---|---|---|---:|---:|---|---|---|---:|",
+        )
+    )
     for revision, summary in summaries:
         timeout_diagnostics = summary.get("mcp_invocation_timeout_by_mode", {})
         emitted = False
@@ -472,13 +567,17 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
             available = available or (
                 isinstance(mode_summary, dict) and mode_summary.get("available") is True
             )
-            task_summaries = mode_summary.get("tasks", {}) if isinstance(mode_summary, dict) else {}
+            task_summaries = (
+                mode_summary.get("tasks", {}) if isinstance(mode_summary, dict) else {}
+            )
             for task_id, task in sorted(task_summaries.items()):
                 if not task.get("timeout_count"):
                     continue
                 emitted = True
                 pending = task.get("pending_tool_calls", {})
-                mean_pending = pending.get("mean") if isinstance(pending, dict) else None
+                mean_pending = (
+                    pending.get("mean") if isinstance(pending, dict) else None
+                )
                 mean_pending_text = (
                     f"{mean_pending:.3f}"
                     if isinstance(mean_pending, (int, float))
@@ -492,15 +591,22 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
                 )
         if not emitted:
             status = "no timeouts recorded" if available else "diagnostics unavailable"
-            lines.append(f"| {revision} | n/a | {status} | 0 | 0 | n/a | n/a | n/a | n/a |")
+            lines.append(
+                f"| {revision} | n/a | {status} | 0 | 0 | n/a | n/a | n/a | n/a |"
+            )
     return "\n".join(lines) + "\n"
 
 
-def append_agent_ab_report(baseline_path: Path, candidate_path: Path, report_path: Path) -> None:
+def append_agent_ab_report(
+    baseline_path: Path, candidate_path: Path, report_path: Path
+) -> None:
     """Append report sections for whichever revision summaries are available."""
     summaries = [
         result
-        for revision, path in (("baseline", baseline_path), ("candidate", candidate_path))
+        for revision, path in (
+            ("baseline", baseline_path),
+            ("candidate", candidate_path),
+        )
         if (result := _read_summary(revision, path)) is not None
     ]
     if summaries:

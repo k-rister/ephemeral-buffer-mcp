@@ -28,7 +28,9 @@ def _command_for_lines(line_count: int) -> str:
 def _measure_direct(command: str) -> dict[str, float | int]:
     """Measure a direct command that returns its complete output to the caller."""
     started = time.perf_counter()
-    completed = subprocess.run(command, shell=True, capture_output=True, check=False, text=True)
+    completed = subprocess.run(
+        command, shell=True, capture_output=True, check=False, text=True
+    )
     output = completed.stdout + completed.stderr
     return {
         "seconds": time.perf_counter() - started,
@@ -38,7 +40,9 @@ def _measure_direct(command: str) -> dict[str, float | int]:
     }
 
 
-def _measure_captured(command: str, engine: EphemeralEngine, label: str) -> dict[str, float | int]:
+def _measure_captured(
+    command: str, engine: EphemeralEngine, label: str
+) -> dict[str, float | int]:
     """Measure bounded capture, ingestion, and summary generation."""
     started = time.perf_counter()
     output, exit_code, truncated, original_bytes, timed_out = run_command_bounded(
@@ -87,7 +91,9 @@ def _summary(samples: list[dict[str, float | int]], line_count: int) -> dict[str
         "captured_seconds_median": captured_median,
         "captured_seconds_p95": _nearest_rank(captured),
         "capture_overhead_seconds_median": captured_median - direct_median,
-        "capture_overhead_ratio_median": captured_median / direct_median if direct_median else None,
+        "capture_overhead_ratio_median": captured_median / direct_median
+        if direct_median
+        else None,
     }
 
 
@@ -101,20 +107,26 @@ def run_benchmark(line_counts: tuple[int, ...], samples: int) -> dict[str, Any]:
     if samples < 1:
         raise ValueError("samples must be positive")
     # Prefetch is disabled so captured-path timings reflect ingestion and summary only.
-    engine = EphemeralEngine(max_captures=max(25, samples * len(line_counts) + 1), semantic_prefetch=False)
+    engine = EphemeralEngine(
+        max_captures=max(25, samples * len(line_counts) + 1), semantic_prefetch=False
+    )
     measurements = []
     try:
         for line_count in line_counts:
             command = _command_for_lines(line_count)
             for _ in range(samples):
                 direct = _measure_direct(command)
-                captured = _measure_captured(command, engine, PROFILE_NAMES.get(line_count, "custom"))
-                measurements.append({
-                    "line_count": line_count,
-                    "output_bytes": direct["output_bytes"],
-                    "direct_seconds": direct["seconds"],
-                    "captured_seconds": captured["seconds"],
-                })
+                captured = _measure_captured(
+                    command, engine, PROFILE_NAMES.get(line_count, "custom")
+                )
+                measurements.append(
+                    {
+                        "line_count": line_count,
+                        "output_bytes": direct["output_bytes"],
+                        "direct_seconds": direct["seconds"],
+                        "captured_seconds": captured["seconds"],
+                    }
+                )
     finally:
         # Background index work must not outlive the run and delay process exit.
         engine.shutdown()
@@ -123,7 +135,14 @@ def run_benchmark(line_counts: tuple[int, ...], samples: int) -> dict[str, Any]:
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "profiles": [
-            _summary([sample for sample in measurements if sample["line_count"] == line_count], line_count)
+            _summary(
+                [
+                    sample
+                    for sample in measurements
+                    if sample["line_count"] == line_count
+                ],
+                line_count,
+            )
             for line_count in line_counts
         ],
     }
@@ -134,33 +153,44 @@ def workload_result(results: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for profile in results["profiles"]:
         samples = profile["samples"]
-        runs.append(wr.run(
-            f"{profile['profile']}-{profile['line_count']}",
-            labels={"profile": profile["profile"], "line_count": profile["line_count"]},
-            measurements={
-                "output_bytes": wr.measurement("bytes", value=profile["output_bytes"]),
-                "direct_seconds": wr.measurement(
-                    "seconds",
-                    median=profile["direct_seconds_median"],
-                    p95=profile["direct_seconds_p95"],
-                    samples=samples,
-                    note="direct execution returning complete output",
-                ),
-                "captured_seconds": wr.measurement(
-                    "seconds",
-                    median=profile["captured_seconds_median"],
-                    p95=profile["captured_seconds_p95"],
-                    samples=samples,
-                    note="bounded capture, ingestion, and summary",
-                ),
-                "capture_overhead_seconds": wr.measurement(
-                    "seconds", median=profile["capture_overhead_seconds_median"], samples=samples
-                ),
-                "capture_overhead_ratio": wr.measurement(
-                    "ratio", median=profile["capture_overhead_ratio_median"], samples=samples
-                ),
-            },
-        ))
+        runs.append(
+            wr.run(
+                f"{profile['profile']}-{profile['line_count']}",
+                labels={
+                    "profile": profile["profile"],
+                    "line_count": profile["line_count"],
+                },
+                measurements={
+                    "output_bytes": wr.measurement(
+                        "bytes", value=profile["output_bytes"]
+                    ),
+                    "direct_seconds": wr.measurement(
+                        "seconds",
+                        median=profile["direct_seconds_median"],
+                        p95=profile["direct_seconds_p95"],
+                        samples=samples,
+                        note="direct execution returning complete output",
+                    ),
+                    "captured_seconds": wr.measurement(
+                        "seconds",
+                        median=profile["captured_seconds_median"],
+                        p95=profile["captured_seconds_p95"],
+                        samples=samples,
+                        note="bounded capture, ingestion, and summary",
+                    ),
+                    "capture_overhead_seconds": wr.measurement(
+                        "seconds",
+                        median=profile["capture_overhead_seconds_median"],
+                        samples=samples,
+                    ),
+                    "capture_overhead_ratio": wr.measurement(
+                        "ratio",
+                        median=profile["capture_overhead_ratio_median"],
+                        samples=samples,
+                    ),
+                },
+            )
+        )
     return wr.build_result(
         workload="capture-routing",
         kind="benchmark",
@@ -177,8 +207,12 @@ def workload_result(results: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--line-counts", nargs="+", type=int, default=DEFAULT_LINE_COUNTS)
-    parser.add_argument("--samples", type=int, default=5, help="Samples per output size")
+    parser.add_argument(
+        "--line-counts", nargs="+", type=int, default=DEFAULT_LINE_COUNTS
+    )
+    parser.add_argument(
+        "--samples", type=int, default=5, help="Samples per output size"
+    )
     parser.add_argument("--output", type=Path, help="Optional JSON output path")
     wr.add_result_argument(parser)
     args = parser.parse_args()
@@ -189,7 +223,9 @@ def main() -> None:
     report = wr.report_stream(args.result)
     for profile in results["profiles"]:
         overhead_ratio = profile["capture_overhead_ratio_median"]
-        overhead_ratio_text = f"{overhead_ratio:.2f}x" if overhead_ratio is not None else "n/a"
+        overhead_ratio_text = (
+            f"{overhead_ratio:.2f}x" if overhead_ratio is not None else "n/a"
+        )
         print(
             f"profile={profile['profile']} lines={profile['line_count']} bytes={profile['output_bytes']} "
             f"direct_median={profile['direct_seconds_median']:.6f}s "
@@ -199,9 +235,15 @@ def main() -> None:
         )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.output.write_text(
+            json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     if args.result:
-        wr.write_result(workload_result(results), args.result, experiment=wr.experiment_from_args(args))
+        wr.write_result(
+            workload_result(results),
+            args.result,
+            experiment=wr.experiment_from_args(args),
+        )
 
 
 if __name__ == "__main__":

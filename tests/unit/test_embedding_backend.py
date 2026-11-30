@@ -10,7 +10,11 @@ from unittest.mock import patch
 import numpy as np
 
 from ephemeral_buffer_mcp import embedding_backend as backend
-from ephemeral_buffer_mcp.config import BGE_SMALL_HF_REPO, CATALOGUE_EMBEDDING_MODEL, FP32_EMBEDDING_MODEL
+from ephemeral_buffer_mcp.config import (
+    BGE_SMALL_HF_REPO,
+    CATALOGUE_EMBEDDING_MODEL,
+    FP32_EMBEDDING_MODEL,
+)
 
 
 class FakeTokenizer:
@@ -50,7 +54,9 @@ class FakeTokenizer:
 class FakeSession:
     def __init__(self, input_names, output, outputs=None):
         self.inputs = [SimpleNamespace(name=name) for name in input_names]
-        self.outputs = outputs if outputs is not None else [SimpleNamespace(name="vectors")]
+        self.outputs = (
+            outputs if outputs is not None else [SimpleNamespace(name="vectors")]
+        )
         self.output = output
         self.calls = []
 
@@ -69,8 +75,12 @@ class FakeSession:
 
 class TestEmbeddingBackend(unittest.TestCase):
     def test_repository_aliases_and_validation(self):
-        self.assertEqual(backend._repository_id(FP32_EMBEDDING_MODEL), BGE_SMALL_HF_REPO)
-        self.assertEqual(backend._repository_id(CATALOGUE_EMBEDDING_MODEL), BGE_SMALL_HF_REPO)
+        self.assertEqual(
+            backend._repository_id(FP32_EMBEDDING_MODEL), BGE_SMALL_HF_REPO
+        )
+        self.assertEqual(
+            backend._repository_id(CATALOGUE_EMBEDDING_MODEL), BGE_SMALL_HF_REPO
+        )
         with self.assertRaisesRegex(ValueError, "supports only"):
             backend._repository_id("org/model")
         with self.assertRaisesRegex(ValueError, "supports only"):
@@ -141,8 +151,14 @@ class TestEmbeddingBackend(unittest.TestCase):
             self._write_tokenizer_metadata(directory)
             tokenizer = FakeTokenizer()
             with (
-                patch.object(backend, "Tokenizer", SimpleNamespace(from_file=lambda _path: tokenizer)),
-                patch.object(backend, "AddedToken", side_effect=lambda **kwargs: kwargs),
+                patch.object(
+                    backend,
+                    "Tokenizer",
+                    SimpleNamespace(from_file=lambda _path: tokenizer),
+                ),
+                patch.object(
+                    backend, "AddedToken", side_effect=lambda **kwargs: kwargs
+                ),
             ):
                 loaded = backend._load_tokenizer(Path(directory))
 
@@ -176,7 +192,9 @@ class TestEmbeddingBackend(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "must define a padding token"):
                     backend._load_tokenizer(Path(directory))
 
-            self._write_tokenizer_metadata(directory, pad_token="[PAD]", pad_id="invalid")
+            self._write_tokenizer_metadata(
+                directory, pad_token="[PAD]", pad_id="invalid"
+            )
             with patch.object(
                 backend,
                 "Tokenizer",
@@ -191,18 +209,30 @@ class TestEmbeddingBackend(unittest.TestCase):
             with patch.object(
                 backend,
                 "Tokenizer",
-                SimpleNamespace(from_file=lambda _path: (_ for _ in ()).throw(ValueError("bad tokenizer"))),
+                SimpleNamespace(
+                    from_file=lambda _path: (_ for _ in ()).throw(
+                        ValueError("bad tokenizer")
+                    )
+                ),
             ):
                 with self.assertRaisesRegex(ValueError, "Could not load tokenizer"):
                     backend._load_tokenizer(Path(directory))
 
-    def _construct_embedding(self, directory, session, *, model_name=FP32_EMBEDDING_MODEL, **kwargs):
+    def _construct_embedding(
+        self, directory, session, *, model_name=FP32_EMBEDDING_MODEL, **kwargs
+    ):
         options = SimpleNamespace()
         with (
-            patch.object(backend, "snapshot_download", return_value=str(directory)) as download,
+            patch.object(
+                backend, "snapshot_download", return_value=str(directory)
+            ) as download,
             patch.object(backend.ort, "SessionOptions", return_value=options),
-            patch.object(backend.ort, "InferenceSession", return_value=session) as create_session,
-            patch.object(backend, "_load_tokenizer", return_value=FakeTokenizer()) as load_tokenizer,
+            patch.object(
+                backend.ort, "InferenceSession", return_value=session
+            ) as create_session,
+            patch.object(
+                backend, "_load_tokenizer", return_value=FakeTokenizer()
+            ) as load_tokenizer,
         ):
             model = backend.TextEmbedding(model_name=model_name, **kwargs)
         return model, download, options, create_session, load_tokenizer
@@ -216,22 +246,28 @@ class TestEmbeddingBackend(unittest.TestCase):
                 ["input_ids", "attention_mask", "token_type_ids"],
                 np.zeros((1, 2, 3), dtype=np.float32),
             )
-            model, download, options, create_session, load_tokenizer = self._construct_embedding(
-                directory,
-                session,
-                cache_dir="/cache",
-                threads=3,
-                enable_cpu_mem_arena=True,
+            model, download, options, create_session, load_tokenizer = (
+                self._construct_embedding(
+                    directory,
+                    session,
+                    cache_dir="/cache",
+                    threads=3,
+                    enable_cpu_mem_arena=True,
+                )
             )
 
         self.assertEqual(model.repository_id, BGE_SMALL_HF_REPO)
         self.assertEqual(download.call_args.kwargs["repo_id"], BGE_SMALL_HF_REPO)
-        self.assertEqual(download.call_args.kwargs["revision"], backend._BGE_SMALL_REVISION)
+        self.assertEqual(
+            download.call_args.kwargs["revision"], backend._BGE_SMALL_REVISION
+        )
         self.assertEqual(download.call_args.kwargs["cache_dir"], "/cache")
         self.assertEqual(options.intra_op_num_threads, 3)
         self.assertEqual(options.inter_op_num_threads, 3)
         self.assertTrue(options.enable_cpu_mem_arena)
-        self.assertEqual(create_session.call_args.kwargs["providers"], ["CPUExecutionProvider"])
+        self.assertEqual(
+            create_session.call_args.kwargs["providers"], ["CPUExecutionProvider"]
+        )
         self.assertEqual(model.output_name, "vectors")
         self.assertIs(model.model.tokenizer, model.tokenizer)
         load_tokenizer.assert_called_once()
@@ -240,11 +276,18 @@ class TestEmbeddingBackend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "model.onnx").touch()
             session = FakeSession(["input_ids"], np.zeros((1, 3), dtype=np.float32))
-            model, download, options, _session, _tokenizer = self._construct_embedding(directory, session)
+            model, download, options, _session, _tokenizer = self._construct_embedding(
+                directory, session
+            )
 
         self.assertEqual(model.repository_id, BGE_SMALL_HF_REPO)
-        self.assertEqual(download.call_args.kwargs["revision"], backend._BGE_SMALL_REVISION)
-        self.assertEqual(options.graph_optimization_level, backend.ort.GraphOptimizationLevel.ORT_ENABLE_ALL)
+        self.assertEqual(
+            download.call_args.kwargs["revision"], backend._BGE_SMALL_REVISION
+        )
+        self.assertEqual(
+            options.graph_optimization_level,
+            backend.ort.GraphOptimizationLevel.ORT_ENABLE_ALL,
+        )
         self.assertFalse(options.enable_cpu_mem_arena)
 
     def test_model_load_rejects_unverified_model_ids(self):
@@ -258,15 +301,22 @@ class TestEmbeddingBackend(unittest.TestCase):
 
     def test_model_load_rejects_missing_model_files_and_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaisesRegex(FileNotFoundError, "no supported ONNX model file"):
-                self._construct_embedding(directory, FakeSession(["input_ids"], np.zeros((1, 2))))
+            with self.assertRaisesRegex(
+                FileNotFoundError, "no supported ONNX model file"
+            ):
+                self._construct_embedding(
+                    directory, FakeSession(["input_ids"], np.zeros((1, 2)))
+                )
             (Path(directory) / "model.onnx").touch()
 
             with self.assertRaisesRegex(ValueError, "must accept input_ids"):
-                self._construct_embedding(directory, FakeSession(["attention_mask"], np.zeros((1, 2))))
+                self._construct_embedding(
+                    directory, FakeSession(["attention_mask"], np.zeros((1, 2)))
+                )
             with self.assertRaisesRegex(ValueError, "may only require"):
                 self._construct_embedding(
-                    directory, FakeSession(["input_ids", "position_ids"], np.zeros((1, 2)))
+                    directory,
+                    FakeSession(["input_ids", "position_ids"], np.zeros((1, 2))),
                 )
             with self.assertRaisesRegex(ValueError, "has no outputs"):
                 self._construct_embedding(
@@ -284,7 +334,9 @@ class TestEmbeddingBackend(unittest.TestCase):
                 ],
                 dtype=np.float32,
             )
-            session = FakeSession(["input_ids", "attention_mask", "token_type_ids"], output)
+            session = FakeSession(
+                ["input_ids", "attention_mask", "token_type_ids"], output
+            )
             model, *_ = self._construct_embedding(directory, session)
 
         vectors = list(model.embed(["one", "two"], batch_size=1))
@@ -298,7 +350,9 @@ class TestEmbeddingBackend(unittest.TestCase):
     def test_embed_accepts_sentence_vectors_and_optional_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "model.onnx").touch()
-            session = FakeSession(["input_ids"], np.asarray([[3.0, 4.0]], dtype=np.float32))
+            session = FakeSession(
+                ["input_ids"], np.asarray([[3.0, 4.0]], dtype=np.float32)
+            )
             model, *_ = self._construct_embedding(directory, session)
 
         vectors = list(model.embed("text"))
@@ -308,7 +362,9 @@ class TestEmbeddingBackend(unittest.TestCase):
     def test_embed_rejects_invalid_batches_and_output_shapes(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "model.onnx").touch()
-            session = FakeSession(["input_ids"], np.zeros((1, 1, 1, 1), dtype=np.float32))
+            session = FakeSession(
+                ["input_ids"], np.zeros((1, 1, 1, 1), dtype=np.float32)
+            )
             model, *_ = self._construct_embedding(directory, session)
 
         with self.assertRaisesRegex(ValueError, "batch_size must be positive"):

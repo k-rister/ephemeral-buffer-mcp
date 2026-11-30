@@ -125,7 +125,9 @@ def parse_reference(text: str) -> Reference:
     if not path or not group:
         raise ComparisonError(f"reference {text!r} must be {REFERENCE_FORMS}")
     try:
-        where = tuple(wr.parse_key_value(item, "metadata selector") for item in selectors)
+        where = tuple(
+            wr.parse_key_value(item, "metadata selector") for item in selectors
+        )
     except wr.WorkloadResultError as exc:
         raise ComparisonError(f"reference {text!r}: {exc}") from exc
     return Reference(Path(path), run_id, group, where)
@@ -177,7 +179,9 @@ def _claimed_group(path: Path) -> Any:
         return None
 
 
-def scan_directory(directory: Path, scanned: dict[Path, Scanned] | None = None) -> Scanned:
+def scan_directory(
+    directory: Path, scanned: dict[Path, Scanned] | None = None
+) -> Scanned:
     """Return every result document under ``directory``, reading it once per comparison."""
     key = directory.resolve()
     if scanned is not None and key in scanned:
@@ -203,7 +207,9 @@ def resolve_group(
     reports them).
     """
     if not parsed.path.is_dir():
-        raise ComparisonError(f"reference {reference!r} names group {parsed.group!r} but {parsed.path} is not a directory")
+        raise ComparisonError(
+            f"reference {reference!r} names group {parsed.group!r} but {parsed.path} is not a directory"
+        )
     selected: list[tuple[str, Path]] = []
     groups: set[str] = set()
     for path, result, error in scan_directory(parsed.path, scanned):
@@ -220,7 +226,9 @@ def resolve_group(
             selected.append((wr.experiment_timestamp(result), path))
     if not selected:
         available = ", ".join(sorted(groups)) or "none"
-        raise ComparisonError(f"{reference!r} selects no result document under {parsed.path} (groups there: {available})")
+        raise ComparisonError(
+            f"{reference!r} selects no result document under {parsed.path} (groups there: {available})"
+        )
     return [path for _, path in sorted(selected)]
 
 
@@ -243,10 +251,16 @@ def _load_selected(
         runs = [item for item in runs if item["id"] == run_id]
         if not runs:
             available = ", ".join(item["id"] for item in result["runs"]) or "none"
-            raise ComparisonError(f"{path} has no run {run_id!r} (available: {available})")
+            raise ComparisonError(
+                f"{path} has no run {run_id!r} (available: {available})"
+            )
     filters = list(label_filters)
     for key, value in filters:
-        runs = [item for item in runs if key in item["labels"] and label_matches(item["labels"][key], value)]
+        runs = [
+            item
+            for item in runs
+            if key in item["labels"] and label_matches(item["labels"][key], value)
+        ]
     narrowed = run_id is not None or bool(filters)
     return {
         "reference": reference,
@@ -256,7 +270,9 @@ def _load_selected(
         "workload": result["workload"],
         "environment": result["environment"],
         "experiment": wr.experiment_block(result),
-        "status": selected_status(runs, result["errors"]) if narrowed else result["status"],
+        "status": selected_status(runs, result["errors"])
+        if narrowed
+        else result["status"],
         "document_status": result["status"],
         "errors": list(result["errors"]),
         "measurements": result["measurements"],
@@ -285,11 +301,15 @@ def load_documents(
     parsed = parse_reference(reference)
     filters = list(label_filters)
     if parsed.group is None:
-        return [_load_selected(reference, parsed.path, parsed.run_id, filters, loaded, None)]
+        return [
+            _load_selected(reference, parsed.path, parsed.run_id, filters, loaded, None)
+        ]
     documents = []
     for path in resolve_group(reference, parsed, loaded, scanned):
         concrete = str(path) + (f"#{parsed.run_id}" if parsed.run_id else "")
-        documents.append(_load_selected(concrete, path, parsed.run_id, filters, loaded, reference))
+        documents.append(
+            _load_selected(concrete, path, parsed.run_id, filters, loaded, reference)
+        )
     return documents
 
 
@@ -297,7 +317,9 @@ def load_documents(
 # Deltas
 
 
-def direction_for(name: str, unit: str, overrides: dict[str, str] | None = None) -> str | None:
+def direction_for(
+    name: str, unit: str, overrides: dict[str, str] | None = None
+) -> str | None:
     """Return the better direction for a measurement, if one is known."""
     if overrides and name in overrides:
         return overrides[name]
@@ -309,13 +331,20 @@ def direction_for(name: str, unit: str, overrides: dict[str, str] | None = None)
 def validate_tolerance(tolerance_percent: float) -> float:
     """Return ``tolerance_percent`` after checking it is a finite, non-negative percentage."""
     if not math.isfinite(tolerance_percent):
-        raise ComparisonError(f"tolerance must be a finite percentage, not {tolerance_percent}")
+        raise ComparisonError(
+            f"tolerance must be a finite percentage, not {tolerance_percent}"
+        )
     if tolerance_percent < 0:
         raise ComparisonError("tolerance must not be negative")
     return tolerance_percent
 
 
-def classify(delta: float, delta_percent: float | None, direction: str | None, tolerance_percent: float) -> str:
+def classify(
+    delta: float,
+    delta_percent: float | None,
+    direction: str | None,
+    tolerance_percent: float,
+) -> str:
     """Return the outcome for one numeric delta."""
     tolerance_percent = validate_tolerance(tolerance_percent)
     if delta == 0:
@@ -363,13 +392,22 @@ def compare_measurement(
     if baseline is None or candidate is None:
         present = baseline if candidate is None else candidate
         side = "candidate" if candidate is None else "baseline"
-        return [_entry(**common, unit=present["unit"], outcome="missing", reason=f"absent in {side}")]
+        return [
+            _entry(
+                **common,
+                unit=present["unit"],
+                outcome="missing",
+                reason=f"absent in {side}",
+            )
+        ]
     if baseline["unit"] != candidate["unit"]:
-        return [_entry(
-            **common,
-            outcome="incompatible",
-            reason=f"unit {baseline['unit']} in baseline but {candidate['unit']} in candidate",
-        )]
+        return [
+            _entry(
+                **common,
+                outcome="incompatible",
+                reason=f"unit {baseline['unit']} in baseline but {candidate['unit']} in candidate",
+            )
+        ]
     unit = baseline["unit"]
     level_direction = direction_for(name, unit, directions)
     entries = []
@@ -379,27 +417,46 @@ def compare_measurement(
         before = wr.statistic(baseline, statistic)
         after = wr.statistic(candidate, statistic)
         direction = None if statistic in DISPERSION_STATISTICS else level_direction
-        common_stat = dict(common, statistic=statistic, unit=unit, baseline=before, candidate=after, direction=direction)
+        common_stat = dict(
+            common,
+            statistic=statistic,
+            unit=unit,
+            baseline=before,
+            candidate=after,
+            direction=direction,
+        )
         if before is None or after is None:
             if before is None and after is None:
                 reason = "unavailable in both"
             else:
-                reason = "unavailable in baseline" if before is None else "unavailable in candidate"
+                reason = (
+                    "unavailable in baseline"
+                    if before is None
+                    else "unavailable in candidate"
+                )
             entries.append(_entry(**common_stat, outcome="missing", reason=reason))
             continue
         delta = after - before
         if not math.isfinite(delta):
-            entries.append(_entry(**common_stat, outcome="changed", reason="difference is too large to represent"))
+            entries.append(
+                _entry(
+                    **common_stat,
+                    outcome="changed",
+                    reason="difference is too large to represent",
+                )
+            )
             continue
         delta_percent = (delta / abs(before)) * 100.0 if before != 0 else None
         if delta_percent is not None and not math.isfinite(delta_percent):
             delta_percent = None
-        entries.append(_entry(
-            **common_stat,
-            delta=delta,
-            delta_percent=delta_percent,
-            outcome=classify(delta, delta_percent, direction, tolerance_percent),
-        ))
+        entries.append(
+            _entry(
+                **common_stat,
+                delta=delta,
+                delta_percent=delta_percent,
+                outcome=classify(delta, delta_percent, direction, tolerance_percent),
+            )
+        )
     return entries
 
 
@@ -420,38 +477,65 @@ def compare_measurement_blocks(
     entries: list[dict[str, Any]] = []
     names = list(baseline) + [name for name in candidate if name not in baseline]
     for name in names:
-        entries.extend(compare_measurement(
-            name,
-            baseline.get(name),
-            candidate.get(name),
-            statistics=statistics,
-            tolerance_percent=tolerance_percent,
-            directions=directions,
-            run=run,
-            kind=kind,
-        ))
+        entries.extend(
+            compare_measurement(
+                name,
+                baseline.get(name),
+                candidate.get(name),
+                statistics=statistics,
+                tolerance_percent=tolerance_percent,
+                directions=directions,
+                run=run,
+                kind=kind,
+            )
+        )
     return entries
 
 
 def _phases(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {entry["name"]: {key: value for key, value in entry.items() if key != "name"} for entry in run["phases"]}
+    return {
+        entry["name"]: {key: value for key, value in entry.items() if key != "name"}
+        for entry in run["phases"]
+    }
 
 
-def pair_runs(baseline: dict[str, Any], candidate: dict[str, Any]) -> list[tuple[str, dict[str, Any] | None, dict[str, Any] | None]]:
+def pair_runs(
+    baseline: dict[str, Any], candidate: dict[str, Any]
+) -> list[tuple[str, dict[str, Any] | None, dict[str, Any] | None]]:
     """Return ``(pair id, baseline run, candidate run)`` for every run on either side."""
-    if baseline["selected_run"] and candidate["selected_run"] and len(baseline["runs"]) == 1 and len(candidate["runs"]) == 1:
+    if (
+        baseline["selected_run"]
+        and candidate["selected_run"]
+        and len(baseline["runs"]) == 1
+        and len(candidate["runs"]) == 1
+    ):
         before, after = baseline["runs"][0], candidate["runs"][0]
-        pair_id = before["id"] if before["id"] == after["id"] else f"{before['id']} -> {after['id']}"
+        pair_id = (
+            before["id"]
+            if before["id"] == after["id"]
+            else f"{before['id']} -> {after['id']}"
+        )
         return [(pair_id, before, after)]
     after_by_id = {item["id"]: item for item in candidate["runs"]}
-    pairs = [(item["id"], item, after_by_id.pop(item["id"], None)) for item in baseline["runs"]]
+    pairs = [
+        (item["id"], item, after_by_id.pop(item["id"], None))
+        for item in baseline["runs"]
+    ]
     pairs.extend((item["id"], None, item) for item in after_by_id.values())
     return pairs
 
 
-def _differences(before: dict[str, Any], after: dict[str, Any], ignore: frozenset[str] = frozenset()) -> dict[str, list[Any]]:
-    keys = [key for key in before if key not in ignore] + [key for key in after if key not in before and key not in ignore]
-    return {key: [before.get(key), after.get(key)] for key in keys if before.get(key) != after.get(key)}
+def _differences(
+    before: dict[str, Any], after: dict[str, Any], ignore: frozenset[str] = frozenset()
+) -> dict[str, list[Any]]:
+    keys = [key for key in before if key not in ignore] + [
+        key for key in after if key not in before and key not in ignore
+    ]
+    return {
+        key: [before.get(key), after.get(key)]
+        for key in keys
+        if before.get(key) != after.get(key)
+    }
 
 
 def _flatten_experiment(block: dict[str, Any]) -> dict[str, Any]:
@@ -476,9 +560,17 @@ def compare_documents(
     statistics = tuple(statistics)
     wanted = set(metrics) if metrics is not None else None
     metrics = wanted
-    options = dict(statistics=statistics, tolerance_percent=tolerance_percent, directions=directions)
+    options = dict(
+        statistics=statistics,
+        tolerance_percent=tolerance_percent,
+        directions=directions,
+    )
     entries = compare_measurement_blocks(
-        baseline["measurements"], candidate["measurements"], run=None, kind="measurement", **options
+        baseline["measurements"],
+        candidate["measurements"],
+        run=None,
+        kind="measurement",
+        **options,
     )
     runs = []
     for pair_id, before, after in pair_runs(baseline, candidate):
@@ -490,32 +582,67 @@ def compare_documents(
             "candidate_status": after["status"] if after else None,
             "baseline_errors": list(before["errors"]) if before else [],
             "candidate_errors": list(after["errors"]) if after else [],
-            "labels": [before["labels"] if before else None, after["labels"] if after else None],
+            "labels": [
+                before["labels"] if before else None,
+                after["labels"] if after else None,
+            ],
         }
         if before is None or after is None:
             record["outcome"] = "missing"
-            record["reason"] = "absent in candidate" if after is None else "absent in baseline"
+            record["reason"] = (
+                "absent in candidate" if after is None else "absent in baseline"
+            )
         else:
             record["outcome"] = "compared"
             record["reason"] = None
-            entries.extend(compare_measurement_blocks(
-                before["measurements"], after["measurements"], run=pair_id, kind="measurement", **options
-            ))
-            entries.extend(compare_measurement_blocks(_phases(before), _phases(after), run=pair_id, kind="phase", **options))
+            entries.extend(
+                compare_measurement_blocks(
+                    before["measurements"],
+                    after["measurements"],
+                    run=pair_id,
+                    kind="measurement",
+                    **options,
+                )
+            )
+            entries.extend(
+                compare_measurement_blocks(
+                    _phases(before),
+                    _phases(after),
+                    run=pair_id,
+                    kind="phase",
+                    **options,
+                )
+            )
         runs.append(record)
     if wanted is not None:
         entries = [entry for entry in entries if entry["name"] in wanted]
-    summary = {outcome: sum(1 for entry in entries if entry["outcome"] == outcome) for outcome in OUTCOMES}
-    summary["runs_compared"] = sum(1 for record in runs if record["outcome"] == "compared")
-    summary["runs_missing"] = sum(1 for record in runs if record["outcome"] == "missing")
+    summary = {
+        outcome: sum(1 for entry in entries if entry["outcome"] == outcome)
+        for outcome in OUTCOMES
+    }
+    summary["runs_compared"] = sum(
+        1 for record in runs if record["outcome"] == "compared"
+    )
+    summary["runs_missing"] = sum(
+        1 for record in runs if record["outcome"] == "missing"
+    )
     summary["statuses"] = [baseline["status"], candidate["status"]]
-    summary["all_succeeded"] = baseline["status"] == "success" and candidate["status"] == "success"
+    summary["all_succeeded"] = (
+        baseline["status"] == "success" and candidate["status"] == "success"
+    )
     return {
         "baseline": baseline["reference"],
         "candidate": candidate["reference"],
-        "parameter_differences": _differences(baseline["workload"]["parameters"], candidate["workload"]["parameters"]),
-        "environment_differences": _differences(baseline["environment"], candidate["environment"], UNINFORMATIVE_ENVIRONMENT),
-        "experiment_differences": _differences(_flatten_experiment(baseline["experiment"]), _flatten_experiment(candidate["experiment"])),
+        "parameter_differences": _differences(
+            baseline["workload"]["parameters"], candidate["workload"]["parameters"]
+        ),
+        "environment_differences": _differences(
+            baseline["environment"], candidate["environment"], UNINFORMATIVE_ENVIRONMENT
+        ),
+        "experiment_differences": _differences(
+            _flatten_experiment(baseline["experiment"]),
+            _flatten_experiment(candidate["experiment"]),
+        ),
         "runs": runs,
         "entries": entries,
         "summary": summary,
@@ -543,17 +670,28 @@ def compare(
     statistics = tuple(statistics)
     unknown = [name for name in statistics if name not in wr.STATISTICS]
     if unknown:
-        raise ComparisonError(f"unknown statistic {', '.join(unknown)}; expected one of {', '.join(wr.STATISTICS)}")
+        raise ComparisonError(
+            f"unknown statistic {', '.join(unknown)}; expected one of {', '.join(wr.STATISTICS)}"
+        )
     filters = list(label_filters)
     wanted = sorted(set(metrics)) if metrics is not None else None
     loaded: dict[Path, dict[str, Any]] = {}
     scanned: dict[Path, Scanned] = {}
-    documents = [document for reference in references for document in load_documents(reference, filters, loaded, scanned)]
+    documents = [
+        document
+        for reference in references
+        for document in load_documents(reference, filters, loaded, scanned)
+    ]
     if len(documents) < 2:
-        raise ComparisonError(f"at least two documents are required; {', '.join(map(repr, references))} selects {len(documents)}")
+        raise ComparisonError(
+            f"at least two documents are required; {', '.join(map(repr, references))} selects {len(documents)}"
+        )
     baseline = documents[0]
     for document in documents[1:]:
-        if document["workload"]["name"] != baseline["workload"]["name"] and not allow_workload_mismatch:
+        if (
+            document["workload"]["name"] != baseline["workload"]["name"]
+            and not allow_workload_mismatch
+        ):
             raise ComparisonError(
                 f"{document['reference']} measures workload {document['workload']['name']!r} but the baseline "
                 f"{baseline['reference']} measures {baseline['workload']['name']!r}; pass --allow-workload-mismatch to compare anyway"
@@ -601,7 +739,9 @@ def compare(
         "comparisons": comparisons,
         "summary": {
             "regressions": regressions,
-            "all_succeeded": all(document["status"] == "success" for document in documents),
+            "all_succeeded": all(
+                document["status"] == "success" for document in documents
+            ),
         },
     }
 
@@ -614,7 +754,10 @@ def check_passes(comparison: dict[str, Any]) -> bool:
     """
     if check_selection_failure(comparison):
         return False
-    return comparison["summary"]["regressions"] == 0 and comparison["summary"]["all_succeeded"]
+    return (
+        comparison["summary"]["regressions"] == 0
+        and comparison["summary"]["all_succeeded"]
+    )
 
 
 def check_selection_failure(comparison: dict[str, Any]) -> str | None:
@@ -629,7 +772,9 @@ def check_selection_failure(comparison: dict[str, Any]) -> str | None:
         )
     ):
         return "label filters selected no comparable run pairs"
-    if options.get("metrics") is not None and not any(item["entries"] for item in comparisons):
+    if options.get("metrics") is not None and not any(
+        item["entries"] for item in comparisons
+    ):
         return "requested metrics selected no measurements"
     return None
 
@@ -675,7 +820,11 @@ def _describe_document(document: dict[str, Any]) -> str:
         f"producer={document['workload']['producer']}",
         f"kind={document['workload']['kind']}",
         f"status={document['status']}",
-        *([f"document_status={document['document_status']}"] if document["document_status"] != document["status"] else []),
+        *(
+            [f"document_status={document['document_status']}"]
+            if document["document_status"] != document["status"]
+            else []
+        ),
         f"runs={len(document['runs'])}",
         f"recorded={env['recorded_at']}",
         f"python={env['python_version']}",
@@ -690,12 +839,18 @@ def _describe_document(document: dict[str, Any]) -> str:
 def format_report(comparison: dict[str, Any]) -> str:
     """Return the human-readable comparison."""
     lines = [f"workload: {comparison['workload']}"]
-    lines.extend("  " + _describe_document(document) for document in comparison["documents"])
+    lines.extend(
+        "  " + _describe_document(document) for document in comparison["documents"]
+    )
     options = comparison["options"]
     lines.append(
         f"  statistics={','.join(options['statistics'])} tolerance={options['tolerance_percent']:g}%"
         + (f" metrics={','.join(options['metrics'])}" if options["metrics"] else "")
-        + (f" filters={' '.join(f'{key}={json.dumps(value)}' for key, value in options['label_filters'])}" if options["label_filters"] else "")
+        + (
+            f" filters={' '.join(f'{key}={json.dumps(value)}' for key, value in options['label_filters'])}"
+            if options["label_filters"]
+            else ""
+        )
     )
     for item in comparison["comparisons"]:
         lines.append("")
@@ -706,42 +861,89 @@ def format_report(comparison: dict[str, Any]) -> str:
             ("experiment", item["experiment_differences"]),
         ):
             if differences:
-                described = "; ".join(f"{key}: {json.dumps(before)} -> {json.dumps(after)}" for key, (before, after) in differences.items())
+                described = "; ".join(
+                    f"{key}: {json.dumps(before)} -> {json.dumps(after)}"
+                    for key, (before, after) in differences.items()
+                )
                 lines.append(f"  {title} differences: {described}")
         rows = []
         for record in item["runs"]:
             errors = "; ".join(record["baseline_errors"] + record["candidate_errors"])
             if record["outcome"] == "missing":
-                rows.append([
-                    record["id"], "(run)", "", record["baseline_status"] or "", record["candidate_status"] or "", "", "",
-                    f"missing: {record['reason']}" + (f" ({errors})" if errors else ""),
-                ])
-            elif record["baseline_status"] != "success" or record["candidate_status"] != "success":
-                rows.append([
-                    record["id"], "(run status)", "", record["baseline_status"], record["candidate_status"], "", "",
-                    errors or "non-success status",
-                ])
+                rows.append(
+                    [
+                        record["id"],
+                        "(run)",
+                        "",
+                        record["baseline_status"] or "",
+                        record["candidate_status"] or "",
+                        "",
+                        "",
+                        f"missing: {record['reason']}"
+                        + (f" ({errors})" if errors else ""),
+                    ]
+                )
+            elif (
+                record["baseline_status"] != "success"
+                or record["candidate_status"] != "success"
+            ):
+                rows.append(
+                    [
+                        record["id"],
+                        "(run status)",
+                        "",
+                        record["baseline_status"],
+                        record["candidate_status"],
+                        "",
+                        "",
+                        errors or "non-success status",
+                    ]
+                )
         for entry in item["entries"]:
             absolute, percent = format_delta(entry)
-            name = entry["name"] if entry["kind"] == "measurement" else f"phase:{entry['name']}"
-            outcome = entry["outcome"] + (f": {entry['reason']}" if entry["reason"] else "")
-            rows.append([
-                entry["run"] or "(workload)",
-                name,
-                entry["statistic"] or "",
-                format_value(entry["baseline"], entry["unit"]),
-                format_value(entry["candidate"], entry["unit"]),
-                absolute,
-                percent,
-                outcome,
-            ])
+            name = (
+                entry["name"]
+                if entry["kind"] == "measurement"
+                else f"phase:{entry['name']}"
+            )
+            outcome = entry["outcome"] + (
+                f": {entry['reason']}" if entry["reason"] else ""
+            )
+            rows.append(
+                [
+                    entry["run"] or "(workload)",
+                    name,
+                    entry["statistic"] or "",
+                    format_value(entry["baseline"], entry["unit"]),
+                    format_value(entry["candidate"], entry["unit"]),
+                    absolute,
+                    percent,
+                    outcome,
+                ]
+            )
         if rows:
-            lines.extend("  " + line for line in _table(rows, ["run", "metric", "stat", "baseline", "candidate", "delta", "change", "outcome"]))
+            lines.extend(
+                "  " + line
+                for line in _table(
+                    rows,
+                    [
+                        "run",
+                        "metric",
+                        "stat",
+                        "baseline",
+                        "candidate",
+                        "delta",
+                        "change",
+                        "outcome",
+                    ],
+                )
+            )
         else:
             lines.append("  nothing to compare")
         summary = item["summary"]
         lines.append(
-            "  summary: " + ", ".join(f"{summary[outcome]} {outcome}" for outcome in OUTCOMES)
+            "  summary: "
+            + ", ".join(f"{summary[outcome]} {outcome}" for outcome in OUTCOMES)
             + f"; runs compared={summary['runs_compared']} missing={summary['runs_missing']}"
             + f"; status {summary['statuses'][0]} -> {summary['statuses'][1]}"
         )
@@ -761,20 +963,65 @@ def build_parser() -> argparse.ArgumentParser:
             "result document under DIR in that experiment group, ordered by started_at metadata or recorded_at."
         ),
     )
-    parser.add_argument("references", nargs="+", help="Workload result files or DIR@GROUP experiment groups to compare (baseline first)")
-    parser.add_argument("--format", choices=("text", "json"), default="text", help="What to print on stdout (default: text)")
-    parser.add_argument("--output", metavar="PATH", help="Also write the JSON comparison document to PATH")
     parser.add_argument(
-        "--statistic", action="append", metavar="NAME", dest="statistics",
+        "references",
+        nargs="+",
+        help="Workload result files or DIR@GROUP experiment groups to compare (baseline first)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="What to print on stdout (default: text)",
+    )
+    parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help="Also write the JSON comparison document to PATH",
+    )
+    parser.add_argument(
+        "--statistic",
+        action="append",
+        metavar="NAME",
+        dest="statistics",
         help=f"Statistic to compare (repeatable; default: {', '.join(DEFAULT_STATISTICS)}; 'all' compares every statistic)",
     )
-    parser.add_argument("--metric", action="append", metavar="NAME", dest="metrics", help="Only report this measurement or phase name (repeatable)")
-    parser.add_argument("--select", action="append", metavar="KEY=VALUE", default=[], help="Only compare runs whose label KEY equals VALUE (repeatable)")
-    parser.add_argument("--direction", action="append", metavar="NAME=lower|higher", default=[], help="Declare which direction is better for a measurement (repeatable)")
-    parser.add_argument("--tolerance", type=float, default=0.0, metavar="PERCENT", help="Changes within this percentage are unchanged (default: 0)")
-    parser.add_argument("--allow-workload-mismatch", action="store_true", help="Compare documents whose workload names differ")
     parser.add_argument(
-        "--check", action="store_true",
+        "--metric",
+        action="append",
+        metavar="NAME",
+        dest="metrics",
+        help="Only report this measurement or phase name (repeatable)",
+    )
+    parser.add_argument(
+        "--select",
+        action="append",
+        metavar="KEY=VALUE",
+        default=[],
+        help="Only compare runs whose label KEY equals VALUE (repeatable)",
+    )
+    parser.add_argument(
+        "--direction",
+        action="append",
+        metavar="NAME=lower|higher",
+        default=[],
+        help="Declare which direction is better for a measurement (repeatable)",
+    )
+    parser.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.0,
+        metavar="PERCENT",
+        help="Changes within this percentage are unchanged (default: 0)",
+    )
+    parser.add_argument(
+        "--allow-workload-mismatch",
+        action="store_true",
+        help="Compare documents whose workload names differ",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
         help=(
             f"Exit with status {EXIT_CHECK_FAILED} when any metric regressed or any document (its selected runs, "
             "when narrowed with PATH#RUN_ID or --select) has a non-success status; fail if --select or --metric "
@@ -792,7 +1039,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.statistics and "all" in args.statistics:
             statistics: tuple[str, ...] = wr.STATISTICS
         else:
-            statistics = tuple(args.statistics) if args.statistics else DEFAULT_STATISTICS
+            statistics = (
+                tuple(args.statistics) if args.statistics else DEFAULT_STATISTICS
+            )
         directions = dict(parse_direction(text) for text in args.direction)
         comparison = compare(
             args.references,

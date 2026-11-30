@@ -51,14 +51,18 @@ class TestLoggingUtils(unittest.TestCase):
     def test_exception_logging_omits_exception_values_by_default(self):
         secret = "capture input: customer-token-123"
         stderr = io.StringIO()
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            logging_utils.os.environ,
-            {
-                "EPHEMERAL_LOG_FILE": str(Path(directory) / "events.jsonl"),
-                "EPHEMERAL_LOG_LEVEL": "ERROR",
-            },
-            clear=True,
-        ), redirect_stderr(stderr):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(
+                logging_utils.os.environ,
+                {
+                    "EPHEMERAL_LOG_FILE": str(Path(directory) / "events.jsonl"),
+                    "EPHEMERAL_LOG_LEVEL": "ERROR",
+                },
+                clear=True,
+            ),
+            redirect_stderr(stderr),
+        ):
             logger = logging_utils.get_logger("test_file_logging")
             try:
                 raise ValueError(secret)
@@ -90,7 +94,9 @@ class TestLoggingUtils(unittest.TestCase):
                         for frame in record["exception"]["frames"]
                     )
                 )
-                self.assertRegex(record["exception"]["correlation_id"], r"^[0-9a-f]{32}$")
+                self.assertRegex(
+                    record["exception"]["correlation_id"], r"^[0-9a-f]{32}$"
+                )
                 self.assertNotIn(secret, json.dumps(record))
                 self.assertNotIn("unsafe_input", record)
                 self.assertNotIn("protected_traceback", record)
@@ -103,15 +109,19 @@ class TestLoggingUtils(unittest.TestCase):
     def test_protected_tracebacks_are_written_only_to_private_file(self):
         secret = "capture input: private-customer-value"
         stderr = io.StringIO()
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            logging_utils.os.environ,
-            {
-                "EPHEMERAL_LOG_FILE": str(Path(directory) / "events.jsonl"),
-                "EPHEMERAL_LOG_LEVEL": "ERROR",
-                "EPHEMERAL_LOG_DIAGNOSTICS": "traceback",
-            },
-            clear=True,
-        ), redirect_stderr(stderr):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(
+                logging_utils.os.environ,
+                {
+                    "EPHEMERAL_LOG_FILE": str(Path(directory) / "events.jsonl"),
+                    "EPHEMERAL_LOG_LEVEL": "ERROR",
+                    "EPHEMERAL_LOG_DIAGNOSTICS": "traceback",
+                },
+                clear=True,
+            ),
+            redirect_stderr(stderr),
+        ):
             logger = logging_utils.get_logger("test_file_logging")
             try:
                 raise RuntimeError(secret)
@@ -138,14 +148,17 @@ class TestLoggingUtils(unittest.TestCase):
     def test_traceback_mode_without_private_file_keeps_stderr_sanitized(self):
         secret = "input-like diagnostic"
         stderr = io.StringIO()
-        with patch.dict(
-            logging_utils.os.environ,
-            {
-                "EPHEMERAL_LOG_DIAGNOSTICS": "traceback",
-                "EPHEMERAL_LOG_LEVEL": "ERROR",
-            },
-            clear=True,
-        ), redirect_stderr(stderr):
+        with (
+            patch.dict(
+                logging_utils.os.environ,
+                {
+                    "EPHEMERAL_LOG_DIAGNOSTICS": "traceback",
+                    "EPHEMERAL_LOG_LEVEL": "ERROR",
+                },
+                clear=True,
+            ),
+            redirect_stderr(stderr),
+        ):
             logger = logging_utils.get_logger("test_file_logging")
             try:
                 raise RuntimeError(secret)
@@ -178,7 +191,10 @@ class TestLoggingUtils(unittest.TestCase):
 
             self.assertEqual(target_path.read_text(encoding="utf-8"), "do not append\n")
             self.assertFalse(
-                any(isinstance(handler, logging.FileHandler) for handler in logger.handlers)
+                any(
+                    isinstance(handler, logging.FileHandler)
+                    for handler in logger.handlers
+                )
             )
 
     def test_unavailable_secure_file_creation_falls_back_to_stderr(self):
@@ -189,11 +205,15 @@ class TestLoggingUtils(unittest.TestCase):
                 return False
             return original_hasattr(value, name)
 
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            logging_utils.os.environ,
-            {"EPHEMERAL_LOG_FILE": str(Path(directory) / "events.jsonl")},
-            clear=True,
-        ), patch("builtins.hasattr", side_effect=secure_open_unavailable):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(
+                logging_utils.os.environ,
+                {"EPHEMERAL_LOG_FILE": str(Path(directory) / "events.jsonl")},
+                clear=True,
+            ),
+            patch("builtins.hasattr", side_effect=secure_open_unavailable),
+        ):
             logger = logging_utils.get_logger("test_file_logging")
 
         self.assertEqual(len(logger.handlers), 1)
@@ -215,11 +235,12 @@ class TestLoggingUtils(unittest.TestCase):
                         st_uid=owner,
                         st_nlink=link_count,
                     )
-                    with patch.object(
-                        logging_utils.os, "fstat", return_value=fake_stat
-                    ), patch.object(
-                        logging_utils.os, "close", wraps=os.close
-                    ) as close_descriptor:
+                    with (
+                        patch.object(logging_utils.os, "fstat", return_value=fake_stat),
+                        patch.object(
+                            logging_utils.os, "close", wraps=os.close
+                        ) as close_descriptor,
+                    ):
                         with self.assertRaises(OSError) as raised:
                             logging_utils._PrivateFileHandler(
                                 str(log_path), encoding="utf-8"
@@ -229,11 +250,14 @@ class TestLoggingUtils(unittest.TestCase):
                     close_descriptor.assert_called_once()
 
     def test_unwritable_file_does_not_prevent_logger_configuration(self):
-        with patch.dict(
-            logging_utils.os.environ,
-            {"EPHEMERAL_LOG_FILE": "/path/that/does/not/exist/events.jsonl"},
-            clear=True,
-        ), patch.object(logging_utils, "_PrivateFileHandler", side_effect=OSError):
+        with (
+            patch.dict(
+                logging_utils.os.environ,
+                {"EPHEMERAL_LOG_FILE": "/path/that/does/not/exist/events.jsonl"},
+                clear=True,
+            ),
+            patch.object(logging_utils, "_PrivateFileHandler", side_effect=OSError),
+        ):
             logger = logging_utils.get_logger("test_file_logging")
 
         self.assertEqual(len(logger.handlers), 1)

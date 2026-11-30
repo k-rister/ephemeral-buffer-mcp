@@ -167,7 +167,6 @@ class FakeWriter:
         return default
 
 
-
 class FakeBoundSocket:
     def fileno(self):
         return 41
@@ -223,7 +222,9 @@ def successful_socket_probe_connector(response_payload=None):
 def response_json(writer):
     framed = writer.writes[0]
     length = decode_header(framed[:FRAME_HEADER_SIZE])
-    return decode_socket_response(framed[FRAME_HEADER_SIZE:FRAME_HEADER_SIZE + length])
+    return decode_socket_response(
+        framed[FRAME_HEADER_SIZE : FRAME_HEADER_SIZE + length]
+    )
 
 
 def mcp_result_text(result):
@@ -289,6 +290,7 @@ class TestServerTools(unittest.TestCase):
 
     async def call_mcp_tool_inline(self, name, arguments):
         """Exercise the registered response adapter with deterministic inline work."""
+
         async def run_inline(
             _ticket,
             function,
@@ -306,7 +308,9 @@ class TestServerTools(unittest.TestCase):
     def test_package_exports_the_supported_embedding_api(self):
         self.assertIn("Python embedding API", ephemeral_buffer_mcp.__doc__)
         self.assertIs(ephemeral_buffer_mcp.create_mcp_server, server.create_mcp_server)
-        self.assertIs(ephemeral_buffer_mcp.create_service_context, server.create_service_context)
+        self.assertIs(
+            ephemeral_buffer_mcp.create_service_context, server.create_service_context
+        )
         self.assertEqual(
             ephemeral_buffer_mcp.__all__,
             ["create_mcp_server", "create_service_context"],
@@ -359,18 +363,26 @@ class TestServerTools(unittest.TestCase):
                 self.assertIsNone(second._execution_manager)
 
                 with server._activate_service_context(first):
-                    first_response = json.loads(server.capture_text("first context output"))
+                    first_response = json.loads(
+                        server.capture_text("first context output")
+                    )
                 with server._activate_service_context(second):
-                    second_response = json.loads(server.capture_text("second context output"))
+                    second_response = json.loads(
+                        server.capture_text("second context output")
+                    )
 
                 first_capture_id = first_response["capture_id"]
                 second_capture_id = second_response["capture_id"]
                 self.assertEqual(
-                    first.engine.get_slice_page(1, 1, capture_id=first_capture_id)["content"],
+                    first.engine.get_slice_page(1, 1, capture_id=first_capture_id)[
+                        "content"
+                    ],
                     "first context output",
                 )
                 self.assertEqual(
-                    second.engine.get_slice_page(1, 1, capture_id=second_capture_id)["content"],
+                    second.engine.get_slice_page(1, 1, capture_id=second_capture_id)[
+                        "content"
+                    ],
                     "second context output",
                 )
                 self.assertIsNone(server.engine.get_capture(first_capture_id))
@@ -417,6 +429,7 @@ class TestServerTools(unittest.TestCase):
 
     def test_tool_instrumentation_logs_content_free_lifecycle(self):
         with patch.object(instrumentation_tools, "log_event") as log:
+
             @instrumentation_tools._instrument_tool("probe_tool")
             def successful_tool(query):
                 return f"result for {query}"
@@ -467,13 +480,18 @@ class TestServerTools(unittest.TestCase):
         cancel_event = threading.Event()
         metrics = LocalMetrics(enabled=True)
 
-        with patch.object(
-            instrumentation_tools, "active_metrics", return_value=metrics
-        ), patch.object(
-            instrumentation_tools,
-            "current_request_cancel_event",
-            return_value=cancel_event,
-        ), patch.object(instrumentation_tools, "write_metrics_snapshot") as write_snapshot:
+        with (
+            patch.object(instrumentation_tools, "active_metrics", return_value=metrics),
+            patch.object(
+                instrumentation_tools,
+                "current_request_cancel_event",
+                return_value=cancel_event,
+            ),
+            patch.object(
+                instrumentation_tools, "write_metrics_snapshot"
+            ) as write_snapshot,
+        ):
+
             @instrumentation_tools._instrument_tool("cancelled_probe")
             def cancelled_probe():
                 cancel_event.set()
@@ -487,12 +505,26 @@ class TestServerTools(unittest.TestCase):
         write_snapshot.assert_called_once_with()
 
     def test_failure_classifiers_cover_content_free_categories(self):
-        self.assertEqual(instrumentation_tools._classify_failure_text("deadline exceeded"), "timeout")
-        self.assertEqual(instrumentation_tools._classify_failure_text("socket reset"), "socket")
-        self.assertEqual(instrumentation_tools._classify_failure_text("embedding unavailable"), "embedding")
-        self.assertEqual(instrumentation_tools._classify_failure_text("capture evicted"), "eviction")
-        self.assertEqual(instrumentation_tools._classify_failure_text("invalid request"), "validation")
-        self.assertEqual(instrumentation_tools._classify_failure_text("unexpected detail"), "other")
+        self.assertEqual(
+            instrumentation_tools._classify_failure_text("deadline exceeded"), "timeout"
+        )
+        self.assertEqual(
+            instrumentation_tools._classify_failure_text("socket reset"), "socket"
+        )
+        self.assertEqual(
+            instrumentation_tools._classify_failure_text("embedding unavailable"),
+            "embedding",
+        )
+        self.assertEqual(
+            instrumentation_tools._classify_failure_text("capture evicted"), "eviction"
+        )
+        self.assertEqual(
+            instrumentation_tools._classify_failure_text("invalid request"),
+            "validation",
+        )
+        self.assertEqual(
+            instrumentation_tools._classify_failure_text("unexpected detail"), "other"
+        )
 
         class EvictedError(RuntimeError):
             pass
@@ -502,7 +534,9 @@ class TestServerTools(unittest.TestCase):
             "eviction",
         )
         self.assertEqual(
-            instrumentation_tools._classify_tool_exception("probe", ConnectionError(), {}),
+            instrumentation_tools._classify_tool_exception(
+                "probe", ConnectionError(), {}
+            ),
             "socket",
         )
         self.assertEqual(
@@ -515,6 +549,7 @@ class TestServerTools(unittest.TestCase):
         metrics = LocalMetrics(enabled=True)
         server.METRICS = metrics
         try:
+
             @instrumentation_tools._instrument_tool("validation_probe")
             def validation_probe():
                 return "Error: invalid private request"
@@ -537,14 +572,18 @@ class TestServerTools(unittest.TestCase):
 
             @instrumentation_tools._instrument_tool("start_execution")
             def partial_execution_probe():
-                return json.dumps({
-                    "status": "ok",
-                    "execution_status": "partial",
-                    "phases": [{
-                        "status": "failed",
-                        "result": {"timed_out": True},
-                    }],
-                })
+                return json.dumps(
+                    {
+                        "status": "ok",
+                        "execution_status": "partial",
+                        "phases": [
+                            {
+                                "status": "failed",
+                                "result": {"timed_out": True},
+                            }
+                        ],
+                    }
+                )
 
             self.assertTrue(validation_probe().startswith("Error:"))
             self.assertIn('"timed_out": true', timeout_probe())
@@ -602,6 +641,7 @@ class TestServerTools(unittest.TestCase):
         metrics = LocalMetrics(enabled=True)
         server.METRICS = metrics
         try:
+
             async def call_with_missing_required_argument():
                 await mcp_transport.mcp.call_tool("capture_text", {})
 
@@ -689,8 +729,13 @@ class TestServerTools(unittest.TestCase):
                 ),
             ):
                 factory = (
-                    (lambda: server.ToolResponseEnvelope(status="ok", data={}, text="ok"))
-                    if structured else None
+                    (
+                        lambda: server.ToolResponseEnvelope(
+                            status="ok", data={}, text="ok"
+                        )
+                    )
+                    if structured
+                    else None
                 )
 
                 adapters[name] = self.build_mcp_adapter(
@@ -707,7 +752,9 @@ class TestServerTools(unittest.TestCase):
                 ("busy_diagnostics_probe", "mcp"),
                 ("get_buffer_stats", "diagnostics"),
             ):
-                with patch.object(mcp_transport, "admission_gate", return_value=BusyGate()) as gate:
+                with patch.object(
+                    mcp_transport, "admission_gate", return_value=BusyGate()
+                ) as gate:
                     with patch.object(server, "log_event") as log_event:
                         result = await adapters[name]()
                 gate.assert_called_once_with(category)
@@ -725,12 +772,16 @@ class TestServerTools(unittest.TestCase):
 
         asyncio.run(exercise())
 
-    def test_worker_adapter_propagates_context_and_retains_admission_after_cancellation(self):
+    def test_worker_adapter_propagates_context_and_retains_admission_after_cancellation(
+        self,
+    ):
         async def exercise():
             context_value = ContextVar("worker_context", default="missing")
             token = context_value.set("request-scope")
             try:
-                self.assertEqual(await server.to_thread(context_value.get), "request-scope")
+                self.assertEqual(
+                    await server.to_thread(context_value.get), "request-scope"
+                )
             finally:
                 context_value.reset(token)
 
@@ -741,7 +792,9 @@ class TestServerTools(unittest.TestCase):
                 engine_options={"embedding_warmup": False, "semantic_prefetch": False},
             )
             self.addCleanup(context.close)
-            call_id, cancellation_event = context.register_tool_call("execute_and_capture")
+            call_id, cancellation_event = context.register_tool_call(
+                "execute_and_capture"
+            )
             cancel_token = server._REQUEST_CANCEL_EVENT.set(cancellation_event)
             started = threading.Event()
             finish = threading.Event()
@@ -751,12 +804,14 @@ class TestServerTools(unittest.TestCase):
                 finish.wait()
                 return "finished"
 
-            task = asyncio.create_task(server._run_admitted_thread(
-                ticket,
-                blocking_work,
-                _service_context=context,
-                _call_id=call_id,
-            ))
+            task = asyncio.create_task(
+                server._run_admitted_thread(
+                    ticket,
+                    blocking_work,
+                    _service_context=context,
+                    _call_id=call_id,
+                )
+            )
             try:
                 self.assertTrue(
                     await asyncio.to_thread(started.wait, 30),
@@ -786,7 +841,9 @@ class TestServerTools(unittest.TestCase):
                         pass
                 server._REQUEST_CANCEL_EVENT.reset(cancel_token)
 
-        with patch("ephemeral_buffer_mcp.admission.ADMISSION_METRICS", AdmissionMetrics()):
+        with patch(
+            "ephemeral_buffer_mcp.admission.ADMISSION_METRICS", AdmissionMetrics()
+        ):
             asyncio.run(exercise())
 
     def test_service_context_tracks_deferred_work_and_close_callers(self):
@@ -841,12 +898,20 @@ class TestServerTools(unittest.TestCase):
             return original_wait(*args, **kwargs)
 
         close_resources = Mock(side_effect=slow_close)
-        with patch.object(context, "_close_resources", close_resources), \
-                patch.object(context._close_complete, "wait", side_effect=observe_second_wait):
+        with (
+            patch.object(context, "_close_resources", close_resources),
+            patch.object(
+                context._close_complete, "wait", side_effect=observe_second_wait
+            ),
+        ):
             first_results = []
             second_results = []
-            first = threading.Thread(target=lambda: first_results.append(context.close()))
-            second = threading.Thread(target=lambda: second_results.append(context.close()))
+            first = threading.Thread(
+                target=lambda: first_results.append(context.close())
+            )
+            second = threading.Thread(
+                target=lambda: second_results.append(context.close())
+            )
             first.start()
             self.assertTrue(close_started.wait(timeout=1))
             second.start()
@@ -870,7 +935,9 @@ class TestServerTools(unittest.TestCase):
             metrics_file=None,
             engine_options={"embedding_warmup": False, "semantic_prefetch": False},
         )
-        with patch.object(context, "_close_resources", side_effect=RuntimeError("close failed")):
+        with patch.object(
+            context, "_close_resources", side_effect=RuntimeError("close failed")
+        ):
             with self.assertRaisesRegex(RuntimeError, "close failed"):
                 context.close()
             with self.assertRaisesRegex(RuntimeError, "close failed"):
@@ -904,7 +971,9 @@ class TestServerTools(unittest.TestCase):
         async def exercise():
             with context._lifecycle_lock:
                 context._closing = True
-            structured = await app.call_tool("capture_text", {"content": "shutdown probe"})
+            structured = await app.call_tool(
+                "capture_text", {"content": "shutdown probe"}
+            )
             execution = await app.call_tool(
                 "start_execution",
                 {"phases": [{"name": "shutdown-probe", "command": "true"}]},
@@ -956,7 +1025,9 @@ class TestServerTools(unittest.TestCase):
                 async def acquire(self, _work_type):
                     raise RuntimeError("admission failed")
 
-            with patch.object(mcp_transport, "admission_gate", return_value=FailingGate()):
+            with patch.object(
+                mcp_transport, "admission_gate", return_value=FailingGate()
+            ):
                 with self.assertRaises(Exception) as raised:
                     await app.call_tool("get_buffer_stats", {})
             self.assertEqual(str(raised.exception.__cause__), "admission failed")
@@ -1014,7 +1085,9 @@ class TestServerTools(unittest.TestCase):
 
     def test_tool_registry_validates_result_and_payload_contract_metadata(self):
         with self.assertRaisesRegex(ValueError, "unknown tool result policy"):
-            register_tool("invalid_result_policy_probe", "retrieval", result_policy="other")
+            register_tool(
+                "invalid_result_policy_probe", "retrieval", result_policy="other"
+            )
         with self.assertRaisesRegex(ValueError, "unknown tool text policy"):
             register_tool(
                 "invalid_text_policy_probe",
@@ -1045,7 +1118,9 @@ class TestServerTools(unittest.TestCase):
                 payload_model=object(),
                 payload_schema_version=1,
             )
-        with self.assertRaisesRegex(ValueError, "factories require the structured_envelope"):
+        with self.assertRaisesRegex(
+            ValueError, "factories require the structured_envelope"
+        ):
             register_tool(
                 "legacy_structured_factory_probe",
                 "retrieval",
@@ -1067,12 +1142,8 @@ class TestServerTools(unittest.TestCase):
             get_tool_registration("get_buffer_stats").mcp_admission_lane,
             "diagnostics",
         )
-        self.assertTrue(
-            get_tool_registration("start_execution").background_execution
-        )
-        self.assertTrue(
-            get_tool_registration("resume_execution").background_execution
-        )
+        self.assertTrue(get_tool_registration("start_execution").background_execution)
+        self.assertTrue(get_tool_registration("resume_execution").background_execution)
 
     def test_tool_result_policy_is_independent_of_descriptive_category(self):
         adapter = self.build_mcp_adapter(
@@ -1120,7 +1191,9 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(result, "registered legacy result")
 
     def test_unregistered_mcp_adapter_requires_explicit_result_policy(self):
-        with self.assertRaisesRegex(ValueError, "must declare an explicit result_policy"):
+        with self.assertRaisesRegex(
+            ValueError, "must declare an explicit result_policy"
+        ):
             self.build_mcp_adapter(
                 lambda: "plain result",
                 "missing_result_policy_probe",
@@ -1214,11 +1287,16 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("duration independently of output size", execute_doc)
         self.assertIn("inherits the server process directory", execute_doc)
         self.assertIn("filesystem safety", execute_doc)
-        self.assertIn("capture_id references a currently buffered capture", normalized_search_doc)
+        self.assertIn(
+            "capture_id references a currently buffered capture", normalized_search_doc
+        )
         self.assertIn("list_captures refreshes IDs", normalized_search_doc)
         self.assertIn("content_type accepts auto", execute_doc)
         self.assertIn("evidence is absent or truncated", execute_doc)
-        self.assertIn("returns 124 on confirmed cleanup or 125 on unconfirmed cleanup", execute_doc)
+        self.assertIn(
+            "returns 124 on confirmed cleanup or 125 on unconfirmed cleanup",
+            execute_doc,
+        )
         self.assertIn("JSON-compatible named metrics", execute_doc)
         self.assertIn("one command as one phase", start_execution_doc)
         self.assertIn("get_execution_output", start_execution_doc)
@@ -1266,15 +1344,21 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("framed CLI request", server.handle_socket_client.__doc__)
 
     def test_bounded_summary_text_handles_marker_larger_than_budget(self):
-        text, truncated = formatting_tools.bounded_summary_text("a long value", 4, "[cut]")
+        text, truncated = formatting_tools.bounded_summary_text(
+            "a long value", 4, "[cut]"
+        )
 
         self.assertTrue(truncated)
         self.assertEqual(text, "[cut"[:4])
         self.assertLessEqual(len(text.encode("utf-8")), 4)
-        self.assertEqual(formatting_tools.bounded_summary_text("value", 0, "[cut]"), ("", True))
+        self.assertEqual(
+            formatting_tools.bounded_summary_text("value", 0, "[cut]"), ("", True)
+        )
 
     def test_preflight_reports_repo_executable_and_does_not_run_command(self):
-        result = json.loads(server.preflight_command("printf 'secret output'", cwd=os.getcwd()))
+        result = json.loads(
+            server.preflight_command("printf 'secret output'", cwd=os.getcwd())
+        )
 
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["working_directory"]["status"], "ok")
@@ -1304,14 +1388,22 @@ class TestServerTools(unittest.TestCase):
             linked = json.loads(server.preflight_command("echo hello", cwd=str(link)))
             self.assertTrue(linked["working_directory"]["is_symlink"])
             self.assertEqual(linked["working_directory"]["status"], "ok")
-            self.assertEqual(linked["working_directory"]["symlink_target"], str(target.resolve()))
+            self.assertEqual(
+                linked["working_directory"]["symlink_target"], str(target.resolve())
+            )
 
-            missing_result = json.loads(server.preflight_command("echo hello", cwd=str(missing)))
+            missing_result = json.loads(
+                server.preflight_command("echo hello", cwd=str(missing))
+            )
             self.assertEqual(missing_result["working_directory"]["status"], "missing")
             self.assertEqual(missing_result["repository"]["status"], "unavailable")
 
-            dangling_result = json.loads(server.preflight_command("echo hello", cwd=str(dangling)))
-            self.assertEqual(dangling_result["working_directory"]["status"], "dangling-symlink")
+            dangling_result = json.loads(
+                server.preflight_command("echo hello", cwd=str(dangling))
+            )
+            self.assertEqual(
+                dangling_result["working_directory"]["status"], "dangling-symlink"
+            )
 
     def test_preflight_distinguishes_unavailable_command_resolution(self):
         missing = json.loads(server.preflight_command("definitely-not-a-real-command"))
@@ -1331,13 +1423,21 @@ class TestServerTools(unittest.TestCase):
             executable.chmod(0o755)
             relative = json.loads(server.preflight_command("./tool", cwd=str(root)))
             self.assertEqual(relative["command"]["executable"]["status"], "resolved")
-            unavailable = json.loads(server.preflight_command("./missing", cwd=str(root)))
-            self.assertEqual(unavailable["command"]["executable"]["status"], "unavailable")
+            unavailable = json.loads(
+                server.preflight_command("./missing", cwd=str(root))
+            )
+            self.assertEqual(
+                unavailable["command"]["executable"]["status"], "unavailable"
+            )
 
             regular_file = root / "regular-file"
             regular_file.write_text("not a directory", encoding="utf-8")
-            not_directory = json.loads(server.preflight_command("echo hello", cwd=str(regular_file)))
-            self.assertEqual(not_directory["working_directory"]["status"], "not-a-directory")
+            not_directory = json.loads(
+                server.preflight_command("echo hello", cwd=str(regular_file))
+            )
+            self.assertEqual(
+                not_directory["working_directory"]["status"], "not-a-directory"
+            )
 
     def test_preflight_resolves_path_entries_from_requested_cwd(self):
         process_cwd = os.getcwd()
@@ -1394,12 +1494,20 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(os.getcwd(), process_cwd)
 
     def test_preflight_reports_repository_probe_and_unexpected_failures(self):
-        with patch.object(server.subprocess, "run", side_effect=OSError("git unavailable")):
-            unavailable = json.loads(server.preflight_command("echo hello", cwd=os.getcwd()))
+        with patch.object(
+            server.subprocess, "run", side_effect=OSError("git unavailable")
+        ):
+            unavailable = json.loads(
+                server.preflight_command("echo hello", cwd=os.getcwd())
+            )
         self.assertEqual(unavailable["repository"]["status"], "unavailable")
         self.assertEqual(unavailable["repository"]["reason"], "OSError")
 
-        with patch.object(execution_tools, "_resolve_preflight_cwd", side_effect=RuntimeError("unexpected")):
+        with patch.object(
+            execution_tools,
+            "_resolve_preflight_cwd",
+            side_effect=RuntimeError("unexpected"),
+        ):
             error = json.loads(server.preflight_command("echo hello"))
             mcp_response = asyncio.run(
                 self.call_mcp_tool_inline(
@@ -1449,17 +1557,24 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("not a regular file", result)
 
     def test_capture_file_reports_read_failure(self):
-        with tempfile.NamedTemporaryFile() as file_handle, \
-                patch.object(capture_tools, "read_file_bounded", side_effect=OSError("permission denied")):
+        with (
+            tempfile.NamedTemporaryFile() as file_handle,
+            patch.object(
+                capture_tools,
+                "read_file_bounded",
+                side_effect=OSError("permission denied"),
+            ),
+        ):
             result = server.capture_file(file_handle.name)
 
         self.assertIn("Error reading file", result)
         self.assertIn("permission denied", result)
 
     def test_capture_file_rejects_unsupported_content_type_before_reading(self):
-        with tempfile.NamedTemporaryFile() as file_handle, patch.object(
-            capture_tools, "read_file_bounded"
-        ) as read_file:
+        with (
+            tempfile.NamedTemporaryFile() as file_handle,
+            patch.object(capture_tools, "read_file_bounded") as read_file,
+        ):
             result = server.capture_file(file_handle.name, content_type="html")
 
         self.assertEqual(
@@ -1482,7 +1597,11 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("at least 512", result)
 
     def test_execute_reports_command_failure(self):
-        with patch.object(capture_tools, "run_command_bounded", side_effect=OSError("unable to start command")):
+        with patch.object(
+            capture_tools,
+            "run_command_bounded",
+            side_effect=OSError("unable to start command"),
+        ):
             result = server.execute_and_capture("missing-command")
 
         self.assertIn("Error executing command", result)
@@ -1559,12 +1678,9 @@ class TestServerTools(unittest.TestCase):
 
     def test_execute_includes_bounded_previews_for_plain_text_output(self):
         lines = [
-            f"inspection record {number:02d}: unchanged"
-            for number in range(1, 32)
+            f"inspection record {number:02d}: unchanged" for number in range(1, 32)
         ]
-        lines.append(
-            "inspection result: TARGETED_SIGNAL cache key collision in parser"
-        )
+        lines.append("inspection result: TARGETED_SIGNAL cache key collision in parser")
         output = "\n".join(lines)
         with patch.object(
             capture_tools,
@@ -1579,7 +1695,9 @@ class TestServerTools(unittest.TestCase):
             ),
         ):
             result = json.loads(
-                server.execute_and_capture("python3 tools/repository_checks.py targeted")
+                server.execute_and_capture(
+                    "python3 tools/repository_checks.py targeted"
+                )
             )
 
         self.assertEqual(result["content_type"], "text")
@@ -1604,16 +1722,24 @@ class TestServerTools(unittest.TestCase):
             ),
             (
                 BoundedCommandResult(
-                    "cancelled", 130, False, 9, False,
-                    cleanup_confirmed=True, cancelled=True,
+                    "cancelled",
+                    130,
+                    False,
+                    9,
+                    False,
+                    cleanup_confirmed=True,
+                    cancelled=True,
                 ),
                 "cancelled",
                 True,
             ),
         )
         for command_result, expected_status, expected_cleanup in cases:
-            with self.subTest(command_status=expected_status), patch.object(
-                capture_tools, "run_command_bounded", return_value=command_result
+            with (
+                self.subTest(command_status=expected_status),
+                patch.object(
+                    capture_tools, "run_command_bounded", return_value=command_result
+                ),
             ):
                 summary = json.loads(server.execute_and_capture("command"))
                 mcp_response = None
@@ -1627,11 +1753,15 @@ class TestServerTools(unittest.TestCase):
             self.assertEqual(summary["capture_status"], "captured")
             self.assertEqual(summary["exit_code"], command_result[1])
             self.assertEqual(summary["cleanup_confirmed"], expected_cleanup)
-            self.assertEqual(summary["command_cancelled"], expected_status == "cancelled")
+            self.assertEqual(
+                summary["command_cancelled"], expected_status == "cancelled"
+            )
             if mcp_response is not None:
                 self.assertFalse(mcp_response.is_error)
                 self.assertEqual(mcp_response.structured_content["status"], "ok")
-                self.assertEqual(mcp_response.structured_content["data"]["exit_code"], 7)
+                self.assertEqual(
+                    mcp_response.structured_content["data"]["exit_code"], 7
+                )
 
     def test_execute_uses_null_when_runner_does_not_report_cleanup(self):
         with patch.object(
@@ -1645,7 +1775,9 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(summary["capture_status"], "captured")
         self.assertIsNone(summary["cleanup_confirmed"])
 
-    def test_execute_preserves_command_outcome_when_capture_fails_and_maps_mcp_error(self):
+    def test_execute_preserves_command_outcome_when_capture_fails_and_maps_mcp_error(
+        self,
+    ):
         server.engine.max_buffer_bytes = 512
         command_label = "L" * 600
         command_output = "unretained command output"
@@ -1653,14 +1785,20 @@ class TestServerTools(unittest.TestCase):
             capture_tools,
             "run_command_bounded",
             return_value=BoundedCommandResult(
-                command_output, 7, False, len(command_output), False,
+                command_output,
+                7,
+                False,
+                len(command_output),
+                False,
                 cleanup_confirmed=False,
             ),
         ):
-            response = asyncio.run(self.call_mcp_tool_inline(
-                "execute_and_capture",
-                {"command": "failing-command", "label": command_label},
-            ))
+            response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "execute_and_capture",
+                    {"command": "failing-command", "label": command_label},
+                )
+            )
 
         structured = response.structured_content
         self.assertEqual(structured["status"], "error")
@@ -1701,7 +1839,9 @@ class TestServerTools(unittest.TestCase):
     def test_consolidate_captures_preserves_sources_and_is_searchable(self):
         server.capture_text("alpha failure\nalpha detail", label="repo-a")
         server.capture_text("beta success\nbeta detail", label="repo-b")
-        source_ids = [item["capture_id"] for item in reversed(server.engine.list_captures())]
+        source_ids = [
+            item["capture_id"] for item in reversed(server.engine.list_captures())
+        ]
 
         result = json.loads(server.consolidate_captures(source_ids, max_bytes=2048))
 
@@ -1712,8 +1852,14 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(result["record_count"], 4)
         self.assertIn("estimated_tokens", result)
         self.assertIn("retrieval", result)
-        self.assertIn(source_ids[0], server.search_capture("alpha", capture_id=result["capture_id"]))
-        self.assertIn("source_line", server.get_capture_slice(1, 100, capture_id=result["capture_id"]))
+        self.assertIn(
+            source_ids[0],
+            server.search_capture("alpha", capture_id=result["capture_id"]),
+        )
+        self.assertIn(
+            "source_line",
+            server.get_capture_slice(1, 100, capture_id=result["capture_id"]),
+        )
 
     def test_capture_responses_identify_admission_evictions(self):
         from ephemeral_buffer_mcp.engine import EphemeralEngine
@@ -1757,9 +1903,16 @@ class TestServerTools(unittest.TestCase):
             server._ENGINE_OVERRIDE.reset(token)
             engine.shutdown()
 
-        self.assertEqual(len(response["evicted_captures"]), server.MAX_CAPTURE_EVICTION_DETAILS)
-        self.assertEqual(response["evicted_captures_omitted"], 36 - server.MAX_CAPTURE_EVICTION_DETAILS)
-        self.assertEqual(len(capture.evicted_captures), server.MAX_CAPTURE_EVICTION_DETAILS)
+        self.assertEqual(
+            len(response["evicted_captures"]), server.MAX_CAPTURE_EVICTION_DETAILS
+        )
+        self.assertEqual(
+            response["evicted_captures_omitted"],
+            36 - server.MAX_CAPTURE_EVICTION_DETAILS,
+        )
+        self.assertEqual(
+            len(capture.evicted_captures), server.MAX_CAPTURE_EVICTION_DETAILS
+        )
         self.assertEqual(
             capture.evicted_captures_omitted,
             response["evicted_captures_omitted"],
@@ -1779,10 +1932,12 @@ class TestServerTools(unittest.TestCase):
             unrelated = json.loads(server.capture_text("unrelated", label="unrelated"))
             source_a = json.loads(server.capture_text("alpha", label="source-a"))
             source_b = json.loads(server.capture_text("beta", label="source-b"))
-            consolidated = json.loads(server.consolidate_captures(
-                [source_a["capture_id"], source_b["capture_id"]],
-                max_bytes=2048,
-            ))
+            consolidated = json.loads(
+                server.consolidate_captures(
+                    [source_a["capture_id"], source_b["capture_id"]],
+                    max_bytes=2048,
+                )
+            )
         finally:
             server._ENGINE_OVERRIDE.reset(token)
             engine.shutdown()
@@ -1796,9 +1951,7 @@ class TestServerTools(unittest.TestCase):
         server.capture_text("schema version", label="schema-version")
         source_id = server.engine.list_captures()[0]["capture_id"]
 
-        result = server._consolidated_jsonl(
-            [source_id], max_captures=1, max_bytes=4096
-        )
+        result = server._consolidated_jsonl([source_id], max_captures=1, max_bytes=4096)
 
         self.assertEqual(
             json.loads(result["content"])["schema_version"],
@@ -1831,15 +1984,21 @@ class TestServerTools(unittest.TestCase):
                 "timed_out",
             },
         )
-        self.assertEqual(set(payload["records"][0]), {"capture_id", "source_line", "text"})
+        self.assertEqual(
+            set(payload["records"][0]), {"capture_id", "source_line", "text"}
+        )
 
     def test_consolidate_captures_reports_omitted_records_and_missing_ids(self):
         server.capture_text("important failure " * 20, label="large")
         source_id = server.engine.list_captures()[0]["capture_id"]
 
-        result = json.loads(server.consolidate_captures(
-            [source_id, "missing"], max_bytes=512, max_captures=2,
-        ))
+        result = json.loads(
+            server.consolidate_captures(
+                [source_id, "missing"],
+                max_bytes=512,
+                max_captures=2,
+            )
+        )
 
         self.assertEqual(result["selected_capture_count"], 2)
         self.assertEqual(result["source_count"], 1)
@@ -1862,7 +2021,10 @@ class TestServerTools(unittest.TestCase):
             server.engine.max_captures = original_max_captures
 
     def test_consolidate_captures_validates_limits(self):
-        self.assertIn("max_captures must be at least 1", server.consolidate_captures(max_captures=0))
+        self.assertIn(
+            "max_captures must be at least 1",
+            server.consolidate_captures(max_captures=0),
+        )
         self.assertIn(
             "max_captures must be at most",
             server.consolidate_captures(max_captures=26),
@@ -1884,7 +2046,10 @@ class TestServerTools(unittest.TestCase):
             server.consolidate_captures([123]),
         )
         server.engine.max_buffer_bytes = 512
-        self.assertIn("exceeds the configured buffer limit", server.consolidate_captures(max_bytes=513))
+        self.assertIn(
+            "exceeds the configured buffer limit",
+            server.consolidate_captures(max_bytes=513),
+        )
 
     def test_consolidate_uses_compact_payload_when_pretty_payload_is_too_large(self):
         server.capture_text("compact payload", label="compact")
@@ -1907,7 +2072,9 @@ class TestServerTools(unittest.TestCase):
         result = server._consolidated_jsonl([source_id], max_captures=1, max_bytes=1024)
         content = result["content"]
         payload = json.loads(content)
-        record_lines = [line for line in content.splitlines() if '"source_line":' in line]
+        record_lines = [
+            line for line in content.splitlines() if '"source_line":' in line
+        ]
 
         self.assertLessEqual(len(content.encode("utf-8")), 1024)
         self.assertGreater(result["record_count"], 1)
@@ -1944,13 +2111,25 @@ class TestServerTools(unittest.TestCase):
         )
         self.assertEqual(
             set(envelope.model_dump()),
-            {"schema_version", "status", "data", "error", "text", "truncated", "next_cursor"},
+            {
+                "schema_version",
+                "status",
+                "data",
+                "error",
+                "text",
+                "truncated",
+                "next_cursor",
+            },
         )
         with self.assertRaises(ValidationError):
             server.ToolResponseEnvelope(schema_version=2, status="ok", data={})
 
     def test_consolidate_reports_ingest_failure(self):
-        with patch.object(server.engine, "ingest_with_summary", side_effect=RuntimeError("storage unavailable")):
+        with patch.object(
+            server.engine,
+            "ingest_with_summary",
+            side_effect=RuntimeError("storage unavailable"),
+        ):
             result = server.consolidate_captures([])
 
         self.assertIn("Error consolidating captures", result)
@@ -2003,10 +2182,14 @@ class TestServerTools(unittest.TestCase):
             )
             expired_result = server.get_buffer_stats()
         finally:
-            server.engine._semantic_index._embedding_model_load_failure = original_failure
+            server.engine._semantic_index._embedding_model_load_failure = (
+                original_failure
+            )
 
         self.assertIn("Embedding model load backoff: RuntimeError (retry in ", result)
-        self.assertIn("Embedding model load retry: available (RuntimeError)", expired_result)
+        self.assertIn(
+            "Embedding model load retry: available (RuntimeError)", expired_result
+        )
 
     def test_runtime_diagnostics_reports_content_free_metadata(self):
         server.capture_text("secret command output", label="private-label")
@@ -2014,12 +2197,17 @@ class TestServerTools(unittest.TestCase):
         with patch.object(
             server,
             "SETTINGS",
-            load_settings({"EPHEMERAL_SESSION_ID": "diagnostic-session"}, warn_on_legacy_state_transition=False),
+            load_settings(
+                {"EPHEMERAL_SESSION_ID": "diagnostic-session"},
+                warn_on_legacy_state_transition=False,
+            ),
         ):
             result = server.get_runtime_diagnostics()
 
         self.assertIn("Runtime diagnostics (content-free):", result)
-        self.assertIn(f"Package version: {diagnostics_tools._runtime_package_version()}", result)
+        self.assertIn(
+            f"Package version: {diagnostics_tools._runtime_package_version()}", result
+        )
         self.assertIn("Python:", result)
         self.assertIn("Socket mode: session-derived path", result)
         self.assertIn("Socket lifecycle:", result)
@@ -2069,19 +2257,24 @@ class TestServerTools(unittest.TestCase):
             "diagnostics": admission.MAX_ACTIVE_DIAGNOSTIC_WORK,
         }
         try:
-            with patch.object(
-                diagnostics_tools, "startup_settings", return_value=process_settings
-            ), patch.object(admission, "MAX_ACTIVE_TOOL_WORK", 5), patch.object(
-                admission, "MAX_QUEUED_TOOL_WORK", 7
-            ), patch.object(admission, "MAX_ACTIVE_SOCKET_CLIENTS", 3), patch.object(
-                admission, "MAX_QUEUED_SOCKET_CLIENTS", 4
-            ), patch.dict(admission.PROCESS_ADMISSION_ARBITER._limits, process_limits):
+            with (
+                patch.object(
+                    diagnostics_tools, "startup_settings", return_value=process_settings
+                ),
+                patch.object(admission, "MAX_ACTIVE_TOOL_WORK", 5),
+                patch.object(admission, "MAX_QUEUED_TOOL_WORK", 7),
+                patch.object(admission, "MAX_ACTIVE_SOCKET_CLIENTS", 3),
+                patch.object(admission, "MAX_QUEUED_SOCKET_CLIENTS", 4),
+                patch.dict(admission.PROCESS_ADMISSION_ARBITER._limits, process_limits),
+            ):
                 with server._activate_service_context(context):
                     result = server.get_runtime_diagnostics()
 
             def section_json(prefix):
-                line = next(line for line in result.splitlines() if line.startswith(prefix))
-                return json.loads(line[len(prefix):])
+                line = next(
+                    line for line in result.splitlines() if line.startswith(prefix)
+                )
+                return json.loads(line[len(prefix) :])
 
             context_snapshot = section_json("Context startup settings snapshot: ")
             engine_settings = section_json("Effective engine settings: ")
@@ -2095,7 +2288,9 @@ class TestServerTools(unittest.TestCase):
                 engine_settings["max_captures"]["origin"],
                 {"kind": "engine_options", "option": "max_captures"},
             )
-            self.assertEqual(engine_settings["embedding_model"]["value"], "context-model")
+            self.assertEqual(
+                engine_settings["embedding_model"]["value"], "context-model"
+            )
             self.assertEqual(
                 engine_settings["embedding_model"]["origin"]["kind"],
                 "context setting",
@@ -2104,13 +2299,17 @@ class TestServerTools(unittest.TestCase):
                 engine_settings["embedding_model"]["origin"]["source"], "environment"
             )
             self.assertEqual(admission_limits["max_active_tool_work"]["value"], 5)
-            self.assertEqual(admission_limits["max_active_tool_work"]["scope"], "process-wide")
+            self.assertEqual(
+                admission_limits["max_active_tool_work"]["scope"], "process-wide"
+            )
             self.assertEqual(
                 admission_limits["max_active_tool_work"]["origin"]["source"],
                 "environment",
             )
             self.assertEqual(admission_limits["max_queued_tool_work"]["value"], 7)
-            self.assertEqual(admission_limits["max_queued_tool_work"]["scope"], "per event loop")
+            self.assertEqual(
+                admission_limits["max_queued_tool_work"]["scope"], "per event loop"
+            )
             self.assertIn(
                 "Context admission settings do not change the process-wide admission gate limits.",
                 result,
@@ -2128,7 +2327,8 @@ class TestServerTools(unittest.TestCase):
             with server._activate_service_context(context):
                 result = server.get_runtime_diagnostics()
             line = next(
-                line for line in result.splitlines()
+                line
+                for line in result.splitlines()
                 if line.startswith("Effective engine settings: ")
             )
             engine_settings = json.loads(line.split(": ", 1)[1])
@@ -2136,8 +2336,12 @@ class TestServerTools(unittest.TestCase):
             self.assertEqual(
                 engine_settings["max_captures"]["origin"]["kind"], "context setting"
             )
-            self.assertEqual(engine_settings["max_captures"]["origin"]["source"], "default")
-            self.assertEqual(engine_settings["embedding_warmup_enabled"]["value"], False)
+            self.assertEqual(
+                engine_settings["max_captures"]["origin"]["source"], "default"
+            )
+            self.assertEqual(
+                engine_settings["embedding_warmup_enabled"]["value"], False
+            )
             self.assertEqual(
                 engine_settings["embedding_warmup_enabled"]["origin"]["kind"],
                 "engine_options",
@@ -2161,7 +2365,8 @@ class TestServerTools(unittest.TestCase):
             with server._activate_service_context(context):
                 result = server.get_runtime_diagnostics()
             line = next(
-                line for line in result.splitlines()
+                line
+                for line in result.splitlines()
                 if line.startswith("Effective engine settings: ")
             )
             engine_settings = json.loads(line.split(": ", 1)[1])
@@ -2190,7 +2395,8 @@ class TestServerTools(unittest.TestCase):
             with server._activate_service_context(context):
                 result = server.get_runtime_diagnostics()
             line = next(
-                line for line in result.splitlines()
+                line
+                for line in result.splitlines()
                 if line.startswith("Effective engine settings: ")
             )
             engine_settings = json.loads(line.split(": ", 1)[1])
@@ -2211,13 +2417,19 @@ class TestServerTools(unittest.TestCase):
             engine_options={"embedding_warmup": False, "semantic_prefetch": False},
         )
         try:
-            with patch.dict(
-                os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False
-            ), server._activate_service_context(context):
+            with (
+                patch.dict(
+                    os.environ,
+                    {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"},
+                    clear=False,
+                ),
+                server._activate_service_context(context),
+            ):
                 server.set_semantic_index_budget(6)
                 result = server.get_runtime_diagnostics()
             line = next(
-                line for line in result.splitlines()
+                line
+                for line in result.splitlines()
                 if line.startswith("Effective engine settings: ")
             )
             engine_settings = json.loads(line.split(": ", 1)[1])
@@ -2263,14 +2475,18 @@ class TestServerTools(unittest.TestCase):
 
         self.assertIn("MCPServer 2.test compatibility limitation:", result)
         self.assertIn("validation metrics unavailable for capture_text", result)
-        self.assertIn("validation metrics failed during observation for search_capture", result)
+        self.assertIn(
+            "validation metrics failed during observation for search_capture", result
+        )
         self.assertIn("runtime instruction refresh unavailable", result)
         self.assertIn("Tool dispatch remains available.", result)
 
     def test_runtime_diagnostics_reports_active_log_file_and_level(self):
         with tempfile.TemporaryDirectory() as directory:
             log_path = Path(directory) / "events.jsonl"
-            logger = server.logging.Logger("diagnostics-test", level=server.logging.INFO)
+            logger = server.logging.Logger(
+                "diagnostics-test", level=server.logging.INFO
+            )
             handler = server.logging.FileHandler(log_path, encoding="utf-8")
             logger.addHandler(handler)
             try:
@@ -2282,15 +2498,21 @@ class TestServerTools(unittest.TestCase):
         self.assertIn(f"Log file: {log_path}", result)
         self.assertIn("Log level: INFO", result)
 
-    def test_runtime_diagnostics_distinguishes_unavailable_and_unconfigured_log_file(self):
+    def test_runtime_diagnostics_distinguishes_unavailable_and_unconfigured_log_file(
+        self,
+    ):
         logger = server.logging.Logger("diagnostics-test", level=server.logging.WARNING)
         configured_path = "/tmp/unavailable-diagnostics-test.jsonl"
-        with patch.object(diagnostics_tools, "LOGGER", logger), patch.dict(
-            os.environ, {"EPHEMERAL_LOG_FILE": configured_path}, clear=False
+        with (
+            patch.object(diagnostics_tools, "LOGGER", logger),
+            patch.dict(
+                os.environ, {"EPHEMERAL_LOG_FILE": configured_path}, clear=False
+            ),
         ):
             unavailable = server.get_runtime_diagnostics()
-        with patch.object(diagnostics_tools, "LOGGER", logger), patch.dict(
-            os.environ, {"EPHEMERAL_LOG_FILE": ""}, clear=False
+        with (
+            patch.object(diagnostics_tools, "LOGGER", logger),
+            patch.dict(os.environ, {"EPHEMERAL_LOG_FILE": ""}, clear=False),
         ):
             unconfigured = server.get_runtime_diagnostics()
 
@@ -2302,18 +2524,27 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Log level: WARNING", unconfigured)
 
     def test_runtime_index_budget_adjustment_requires_opt_in_and_reports_result(self):
-        with patch.dict(os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "0"}, clear=False):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "0"}, clear=False
+        ):
             self.assertEqual(
                 server.set_semantic_index_budget(4),
                 "Error: runtime semantic-index budget adjustment is disabled; set "
                 "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it.",
             )
-        with patch.dict(os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False):
+        with patch.dict(
+            os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False
+        ):
             result = json.loads(server.set_semantic_index_budget(4))
         self.assertEqual(result["effective"], 4)
         self.assertEqual(server.engine.get_buffer_stats()["max_indexed_chunks"], 4)
-        with patch.dict(os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False):
-            self.assertIn("Error adjusting semantic-index budget", server.set_semantic_index_budget("4"))
+        with patch.dict(
+            os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False
+        ):
+            self.assertIn(
+                "Error adjusting semantic-index budget",
+                server.set_semantic_index_budget("4"),
+            )
 
     def test_runtime_index_budget_mcp_errors_use_specific_codes(self):
         with patch.object(
@@ -2345,14 +2576,17 @@ class TestServerTools(unittest.TestCase):
         )
         self.assertIsInstance(mcp_error["error"]["details"]["call_id"], str)
 
-        with patch.object(
-            configuration_tools,
-            "runtime_index_budget_adjustment_enabled",
-            return_value=True,
-        ), patch.object(
-            configuration_tools._active_engine(),
-            "set_max_indexed_chunks",
-            side_effect=ValueError("budget must be non-negative"),
+        with (
+            patch.object(
+                configuration_tools,
+                "runtime_index_budget_adjustment_enabled",
+                return_value=True,
+            ),
+            patch.object(
+                configuration_tools._active_engine(),
+                "set_max_indexed_chunks",
+                side_effect=ValueError("budget must be non-negative"),
+            ),
         ):
             direct = server.set_semantic_index_budget(-1)
             mcp_response = asyncio.run(
@@ -2377,7 +2611,10 @@ class TestServerTools(unittest.TestCase):
         with patch.object(
             server,
             "SETTINGS",
-            load_settings({"EPHEMERAL_SOCKET_PATH": "/tmp/diagnostic.sock"}, warn_on_legacy_state_transition=False),
+            load_settings(
+                {"EPHEMERAL_SOCKET_PATH": "/tmp/diagnostic.sock"},
+                warn_on_legacy_state_transition=False,
+            ),
         ):
             explicit = server.get_runtime_diagnostics()
         with patch.object(
@@ -2391,8 +2628,12 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Socket mode: shared default path", default)
 
     def test_mcp_instructions_report_socket_state_without_routing_guidance(self):
-        with patch.object(mcp_transport, "socket_isolation_required", return_value=True), \
-                patch.object(mcp_transport, "socket_isolation_configured", return_value=True):
+        with (
+            patch.object(mcp_transport, "socket_isolation_required", return_value=True),
+            patch.object(
+                mcp_transport, "socket_isolation_configured", return_value=True
+            ),
+        ):
             instructions = mcp_transport._mcp_instructions()
 
         self.assertIn("Socket isolation is configured", instructions)
@@ -2407,27 +2648,45 @@ class TestServerTools(unittest.TestCase):
             self.assertNotIn(routing_text, instructions)
 
     def test_mcp_instructions_describe_legacy_socket_mode(self):
-        with patch.object(mcp_transport, "socket_isolation_required", return_value=False), \
-                patch.object(mcp_transport, "socket_isolation_configured", return_value=False):
+        with (
+            patch.object(
+                mcp_transport, "socket_isolation_required", return_value=False
+            ),
+            patch.object(
+                mcp_transport, "socket_isolation_configured", return_value=False
+            ),
+        ):
             instructions = mcp_transport._mcp_instructions()
 
         self.assertIn("legacy single-session mode", instructions)
 
     def test_mcp_instructions_report_missing_required_isolation(self):
-        with patch.object(mcp_transport, "socket_isolation_required", return_value=True), \
-                patch.object(mcp_transport, "socket_isolation_configured", return_value=False):
+        with (
+            patch.object(mcp_transport, "socket_isolation_required", return_value=True),
+            patch.object(
+                mcp_transport, "socket_isolation_configured", return_value=False
+            ),
+        ):
             instructions = mcp_transport._mcp_instructions()
 
         self.assertIn("startup must fail", instructions)
 
     def test_mcp_instructions_report_failed_socket(self):
-        with patch.object(socket_transport, "_socket_lifecycle", return_value=("failed", "RuntimeError: unavailable")):
+        with patch.object(
+            socket_transport,
+            "_socket_lifecycle",
+            return_value=("failed", "RuntimeError: unavailable"),
+        ):
             instructions = mcp_transport._mcp_instructions()
 
-        self.assertIn("Socket lifecycle is failed (RuntimeError: unavailable)", instructions)
+        self.assertIn(
+            "Socket lifecycle is failed (RuntimeError: unavailable)", instructions
+        )
 
     def test_mcp_instructions_refresh_before_serving(self):
-        with patch.object(mcp_transport, "_mcp_instructions", return_value="ready-state guidance"):
+        with patch.object(
+            mcp_transport, "_mcp_instructions", return_value="ready-state guidance"
+        ):
             mcp_transport._refresh_mcp_instructions()
 
         self.assertEqual(mcp_transport.mcp.instructions, "ready-state guidance")
@@ -2497,7 +2756,9 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("started_at", payload)
         self.assertIn("snapshot_at", payload)
         self.assertEqual(payload["interface_coverage"]["available"], 22)
-        self.assertNotIn("get_usage_metrics", payload["interface_coverage"]["unused_tools"])
+        self.assertNotIn(
+            "get_usage_metrics", payload["interface_coverage"]["unused_tools"]
+        )
         self.assertEqual(
             payload["interface_coverage"]["by_category"]["diagnostics"]["used"],
             1,
@@ -2564,7 +2825,8 @@ class TestServerTools(unittest.TestCase):
                     )
                 )
             returned_lifecycle = [
-                call for call in log.call_args_list
+                call
+                for call in log.call_args_list
                 if call.args[2] in {"mcp_tool_started", "mcp_tool_completed"}
             ]
             returned_call_id = returned_lifecycle[-1].kwargs["call_id"]
@@ -2574,11 +2836,14 @@ class TestServerTools(unittest.TestCase):
             )
             self.assertTrue(returned_error.is_error)
 
-            with patch.object(
-                context.engine,
-                "get_summary",
-                side_effect=RuntimeError("private exception text"),
-            ), patch.object(instrumentation_tools, "log_event") as log:
+            with (
+                patch.object(
+                    context.engine,
+                    "get_summary",
+                    side_effect=RuntimeError("private exception text"),
+                ),
+                patch.object(instrumentation_tools, "log_event") as log,
+            ):
                 unexpected_error = asyncio.run(
                     app.call_tool(
                         "get_capture_summary",
@@ -2586,8 +2851,7 @@ class TestServerTools(unittest.TestCase):
                     )
                 )
             failure_event = next(
-                call for call in log.call_args_list
-                if call.args[2] == "mcp_tool_failed"
+                call for call in log.call_args_list if call.args[2] == "mcp_tool_failed"
             )
             self.assertEqual(
                 unexpected_error.structured_content["status"],
@@ -2633,7 +2897,9 @@ class TestServerTools(unittest.TestCase):
         self.assertIsInstance(payload["error"]["details"]["call_id"], str)
         self.assertNotIn("private exception text", mcp_result_text(result))
 
-    def test_execution_api_errors_use_versioned_mcp_envelope_and_native_error_flag(self):
+    def test_execution_api_errors_use_versioned_mcp_envelope_and_native_error_flag(
+        self,
+    ):
         with patch(
             "ephemeral_buffer_mcp.tools.execution_responses.get_active_execution_manager"
         ) as get_manager:
@@ -2650,7 +2916,9 @@ class TestServerTools(unittest.TestCase):
         body = mcp_result_text(result)
         payload = json.loads(body)
         self.assertTrue(result.is_error)
-        self.assertEqual(result.structured_content["schema_version"], TOOL_RESPONSE_SCHEMA_VERSION)
+        self.assertEqual(
+            result.structured_content["schema_version"], TOOL_RESPONSE_SCHEMA_VERSION
+        )
         self.assertEqual(result.structured_content["payload_schema_version"], 2)
         self.assertEqual(result.structured_content["data"], payload)
         self.assertEqual(result.structured_content["status"], "error")
@@ -2659,7 +2927,9 @@ class TestServerTools(unittest.TestCase):
         self.assertIsInstance(payload["error"]["details"]["call_id"], str)
         self.assertEqual(
             body,
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ),
         )
 
     def test_successful_legacy_json_response_remains_text(self):
@@ -2678,7 +2948,9 @@ class TestServerTools(unittest.TestCase):
 
     def test_call_tool_result_size_matches_success_and_error_wire_flags(self):
         envelopes = (
-            server.ToolResponseEnvelope(status="ok", data={"message": "done"}, text="done"),
+            server.ToolResponseEnvelope(
+                status="ok", data={"message": "done"}, text="done"
+            ),
             server.ToolResponseEnvelope(
                 status="error",
                 error=server.ToolErrorEnvelope(
@@ -2862,9 +3134,7 @@ class TestServerTools(unittest.TestCase):
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
-        description_characters = sum(
-            len(tool.description or "") for tool in mcp_tools
-        )
+        description_characters = sum(len(tool.description or "") for tool in mcp_tools)
         # Payload-versioned tools publish their full structured output schemas.
         self.assertLess(len(compact_catalog), 100000)
         self.assertLess(description_characters, 7000)
@@ -2981,20 +3251,35 @@ class TestServerTools(unittest.TestCase):
         isolated_engine = EphemeralEngine(metrics=metrics, semantic_prefetch=False)
         engine_token = server._ENGINE_OVERRIDE.set(isolated_engine)
         try:
-            with tempfile.TemporaryDirectory() as directory, patch.object(
-                server,
-                "SETTINGS",
-                settings_with_environment(EPHEMERAL_METRICS_FILE=os.path.join(directory, "ephemeral_buffer_mcp.metrics.json")),
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    server,
+                    "SETTINGS",
+                    settings_with_environment(
+                        EPHEMERAL_METRICS_FILE=os.path.join(
+                            directory, "ephemeral_buffer_mcp.metrics.json"
+                        )
+                    ),
+                ),
             ):
-                server.capture_text("private snapshot content", label="private snapshot label")
+                server.capture_text(
+                    "private snapshot content", label="private snapshot label"
+                )
                 server._write_metrics_snapshot()
-                snapshot = json.loads(Path(directory, "ephemeral_buffer_mcp.metrics.json").read_text(encoding="utf-8"))
+                snapshot = json.loads(
+                    Path(directory, "ephemeral_buffer_mcp.metrics.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
         finally:
             server._ENGINE_OVERRIDE.reset(engine_token)
             isolated_engine.shutdown()
             server.METRICS = original_metrics
 
-        self.assertEqual(snapshot["bytes"]["capture_input_bytes"], len("private snapshot content"))
+        self.assertEqual(
+            snapshot["bytes"]["capture_input_bytes"], len("private snapshot content")
+        )
         self.assertNotIn("private snapshot content", json.dumps(snapshot))
         self.assertNotIn("private snapshot label", json.dumps(snapshot))
 
@@ -3074,19 +3359,32 @@ class TestServerTools(unittest.TestCase):
 
         engine.set_metrics_snapshot_callback(write_snapshot)
         try:
-            with tempfile.TemporaryDirectory() as directory, patch.object(
-                server,
-                "SETTINGS",
-                settings_with_environment(EPHEMERAL_METRICS_FILE=os.path.join(directory, "ephemeral_buffer_mcp.metrics.json")),
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    server,
+                    "SETTINGS",
+                    settings_with_environment(
+                        EPHEMERAL_METRICS_FILE=os.path.join(
+                            directory, "ephemeral_buffer_mcp.metrics.json"
+                        )
+                    ),
+                ),
             ):
                 capture = engine.ingest("async snapshot content", label="private")
                 self.assertTrue(started.wait(timeout=2))
                 with engine._lock:
-                    prefetch_done = engine._semantic_index._prefetch_running[capture.capture_id]
+                    prefetch_done = engine._semantic_index._prefetch_running[
+                        capture.capture_id
+                    ]
                 release.set()
                 self.assertTrue(prefetch_done.wait(timeout=2))
                 self.assertTrue(snapshot_written.wait(timeout=2))
-                snapshot = json.loads(Path(directory, "ephemeral_buffer_mcp.metrics.json").read_text(encoding="utf-8"))
+                snapshot = json.loads(
+                    Path(directory, "ephemeral_buffer_mcp.metrics.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
                 self.assertEqual(snapshot["semantic_index"]["prefetch"]["completed"], 1)
         finally:
             release.set()
@@ -3098,13 +3396,22 @@ class TestServerTools(unittest.TestCase):
         original_metrics = server.METRICS
         server.METRICS = LocalMetrics(enabled=False)
         try:
-            with tempfile.TemporaryDirectory() as directory, patch.object(
-                server,
-                "SETTINGS",
-                settings_with_environment(EPHEMERAL_METRICS_FILE=os.path.join(directory, "ephemeral_buffer_mcp.metrics.json")),
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    server,
+                    "SETTINGS",
+                    settings_with_environment(
+                        EPHEMERAL_METRICS_FILE=os.path.join(
+                            directory, "ephemeral_buffer_mcp.metrics.json"
+                        )
+                    ),
+                ),
             ):
                 server._write_metrics_snapshot()
-                self.assertFalse(Path(directory, "ephemeral_buffer_mcp.metrics.json").exists())
+                self.assertFalse(
+                    Path(directory, "ephemeral_buffer_mcp.metrics.json").exists()
+                )
         finally:
             server.METRICS = original_metrics
 
@@ -3112,30 +3419,41 @@ class TestServerTools(unittest.TestCase):
         original_metrics = server.METRICS
         server.METRICS = LocalMetrics(enabled=True)
         try:
-            with patch.object(
-                server,
-                "SETTINGS",
-                settings_with_environment(EPHEMERAL_METRICS_FILE="/tmp/metrics.json"),
-            ), \
-                    patch.object(server.os, "replace", side_effect=OSError("read-only")), \
-                    self.assertLogs("ephemeral_buffer.server", level="WARNING") as logs:
+            with (
+                patch.object(
+                    server,
+                    "SETTINGS",
+                    settings_with_environment(
+                        EPHEMERAL_METRICS_FILE="/tmp/metrics.json"
+                    ),
+                ),
+                patch.object(server.os, "replace", side_effect=OSError("read-only")),
+                self.assertLogs("ephemeral_buffer.server", level="WARNING") as logs,
+            ):
                 server._write_metrics_snapshot()
         finally:
             server.METRICS = original_metrics
-        self.assertTrue(any("metrics_snapshot_write_failed" in entry for entry in logs.output))
+        self.assertTrue(
+            any("metrics_snapshot_write_failed" in entry for entry in logs.output)
+        )
 
     def test_metrics_snapshot_serialization_failure_does_not_replace_tool_result(self):
         original_metrics = server.METRICS
         server.METRICS = LocalMetrics(enabled=True)
         try:
-            with tempfile.TemporaryDirectory() as directory, patch.object(
-                server,
-                "SETTINGS",
-                settings_with_environment(
-                    EPHEMERAL_METRICS_FILE=os.path.join(directory, "metrics.json")
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    server,
+                    "SETTINGS",
+                    settings_with_environment(
+                        EPHEMERAL_METRICS_FILE=os.path.join(directory, "metrics.json")
+                    ),
                 ),
-            ), patch.object(server, "_metrics_snapshot", return_value=object()), \
-                    self.assertLogs("ephemeral_buffer.server", level="WARNING") as logs:
+                patch.object(server, "_metrics_snapshot", return_value=object()),
+                self.assertLogs("ephemeral_buffer.server", level="WARNING") as logs,
+            ):
+
                 @instrumentation_tools._instrument_tool("metrics_serialization_probe")
                 def successful_tool():
                     return "successful result"
@@ -3152,25 +3470,39 @@ class TestServerTools(unittest.TestCase):
         original_metrics = server.METRICS
         server.METRICS = LocalMetrics(enabled=True)
         try:
-            with tempfile.TemporaryDirectory() as directory, patch.object(
-                server,
-                "SETTINGS",
-                settings_with_environment(EPHEMERAL_METRICS_FILE=os.path.join(directory, "ephemeral_buffer_mcp.metrics.json")),
-            ), patch.object(server.os, "replace", side_effect=OSError("read-only")), \
-                    patch.object(Path, "unlink", side_effect=OSError("cleanup failed")), \
-                    self.assertLogs("ephemeral_buffer.server", level="WARNING"):
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    server,
+                    "SETTINGS",
+                    settings_with_environment(
+                        EPHEMERAL_METRICS_FILE=os.path.join(
+                            directory, "ephemeral_buffer_mcp.metrics.json"
+                        )
+                    ),
+                ),
+                patch.object(server.os, "replace", side_effect=OSError("read-only")),
+                patch.object(Path, "unlink", side_effect=OSError("cleanup failed")),
+                self.assertLogs("ephemeral_buffer.server", level="WARNING"),
+            ):
                 server._write_metrics_snapshot()
         finally:
             server.METRICS = original_metrics
 
     def test_runtime_package_version_falls_back_to_source_checkout(self):
-        with patch.object(server.Path, "read_text", side_effect=OSError("missing metadata")), \
-                patch.object(
-                    diagnostics_tools,
-                    "package_version",
-                    side_effect=diagnostics_tools.PackageNotFoundError(),
-                ):
-            self.assertEqual(diagnostics_tools._runtime_package_version(), "source checkout")
+        with (
+            patch.object(
+                server.Path, "read_text", side_effect=OSError("missing metadata")
+            ),
+            patch.object(
+                diagnostics_tools,
+                "package_version",
+                side_effect=diagnostics_tools.PackageNotFoundError(),
+            ),
+        ):
+            self.assertEqual(
+                diagnostics_tools._runtime_package_version(), "source checkout"
+            )
 
     def test_capture_file_reads_and_labels_content(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3206,7 +3538,9 @@ class TestServerTools(unittest.TestCase):
             "run_command_bounded",
             return_value=(output, 7, True, 700, False),
         ):
-            result = server.execute_and_capture("failing-command", max_output_bytes=1024)
+            result = server.execute_and_capture(
+                "failing-command", max_output_bytes=1024
+            )
 
         summary = json.loads(result)
         self.assertEqual(summary["status"], "failed")
@@ -3230,7 +3564,9 @@ class TestServerTools(unittest.TestCase):
             server.SUMMARY_COMMAND_MAX_BYTES,
         )
         self.assertTrue(result["command_truncated"])
-        self.assertTrue(result["command"].endswith(server.SUMMARY_COMMAND_TRUNCATION_MARKER))
+        self.assertTrue(
+            result["command"].endswith(server.SUMMARY_COMMAND_TRUNCATION_MARKER)
+        )
 
     def test_invalid_command_metrics_are_rejected_before_execution(self):
         with patch.object(capture_tools, "run_command_bounded") as run:
@@ -3276,11 +3612,18 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("new.txt", summary["diff"]["file_map"])
 
     def test_search_and_read_tools_report_missing_and_empty_results(self):
-        self.assertIn("Search Error", server.search_capture("query", capture_id="missing"))
+        self.assertIn(
+            "Search Error", server.search_capture("query", capture_id="missing")
+        )
         with patch.object(
             server.engine,
             "search",
-            return_value={"status": "ok", "capture_id": "cap", "label": "label", "matches": []},
+            return_value={
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "label",
+                "matches": [],
+            },
         ):
             self.assertIn("No matches found", server.search_capture("query"))
         self.assertIn("Error:", server.get_capture_slice(1, 1, capture_id="missing"))
@@ -3296,12 +3639,14 @@ class TestServerTools(unittest.TestCase):
                 "capture_id": "cap",
                 "label": "label",
                 "total_lines": 2,
-                "matches": [{
-                    "score": 1.0,
-                    "matched_range": "1-1",
-                    "context_range": "1-2",
-                    "snippet": "match",
-                }],
+                "matches": [
+                    {
+                        "score": 1.0,
+                        "matched_range": "1-1",
+                        "context_range": "1-2",
+                        "snippet": "match",
+                    }
+                ],
             },
         ):
             result = server.search_capture("query", mode="bm25")
@@ -3312,14 +3657,26 @@ class TestServerTools(unittest.TestCase):
             server.engine,
             "get_slice_page",
             return_value={
-                "status": "ok", "capture_id": "cap", "label": "label",
-                "requested_start_line": 1, "requested_end_line": 1,
-                "start_line": 1, "end_line": 1, "total_lines": 1,
-                "segments": [{
-                    "line": 1, "text": "line", "byte_offset": 0, "byte_length": 4,
-                    "line_complete": True, "separator_after": False,
-                    "content_piece": "line", "cursor_after": None,
-                }],
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "label",
+                "requested_start_line": 1,
+                "requested_end_line": 1,
+                "start_line": 1,
+                "end_line": 1,
+                "total_lines": 1,
+                "segments": [
+                    {
+                        "line": 1,
+                        "text": "line",
+                        "byte_offset": 0,
+                        "byte_length": 4,
+                        "line_complete": True,
+                        "separator_after": False,
+                        "content_piece": "line",
+                        "cursor_after": None,
+                    }
+                ],
             },
         ):
             self.assertIn("Lines 1 to 1", server.get_capture_slice(1, 1))
@@ -3327,10 +3684,17 @@ class TestServerTools(unittest.TestCase):
             server.engine,
             "get_summary",
             return_value={
-                "status": "ok", "capture_id": "cap", "label": "diff",
-                "content_type": "diff", "file_map": "new.txt [MODIFIED]",
-                "diff_stats": "1 file", "timestamp": 1, "total_lines": 3,
-                "byte_size": 10, "truncated": True, "original_byte_size": 20,
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "diff",
+                "content_type": "diff",
+                "file_map": "new.txt [MODIFIED]",
+                "diff_stats": "1 file",
+                "timestamp": 1,
+                "total_lines": 3,
+                "byte_size": 10,
+                "truncated": True,
+                "original_byte_size": 20,
                 "signals_summary": "None (Clean patch)",
             },
         ):
@@ -3349,13 +3713,21 @@ class TestServerTools(unittest.TestCase):
             server.engine,
             "get_summary",
             return_value={
-                "status": "ok", "capture_id": "cap", "label": "log",
-                "timestamp": 1, "total_lines": 2, "byte_size": 10,
-                "truncated": False, "signals_summary": "None detected",
-                "head_preview": "head", "tail_preview": "tail",
+                "status": "ok",
+                "capture_id": "cap",
+                "label": "log",
+                "timestamp": 1,
+                "total_lines": 2,
+                "byte_size": 10,
+                "truncated": False,
+                "signals_summary": "None detected",
+                "head_preview": "head",
+                "tail_preview": "tail",
             },
         ):
-            regular = json.loads(server.get_capture_summary("cap", include_previews=True))
+            regular = json.loads(
+                server.get_capture_summary("cap", include_previews=True)
+            )
         self.assertEqual(regular["previews"], {"head": "head", "tail": "tail"})
         self.assertEqual(set(regular), CAPTURE_SUMMARY_BASE_KEYS | {"previews"})
 
@@ -3390,7 +3762,13 @@ class TestServerTools(unittest.TestCase):
             "timed_out": ("partial output\n" * 3, 124, False, 45, True),
         }
         reductions = {}
-        for name, (output, exit_code, truncated, original_size, timed_out) in cases.items():
+        for name, (
+            output,
+            exit_code,
+            truncated,
+            original_size,
+            timed_out,
+        ) in cases.items():
             with patch.object(
                 capture_tools,
                 "run_command_bounded",
@@ -3412,7 +3790,12 @@ class TestServerTools(unittest.TestCase):
                 include_previews=True,
             )
             compact_proxy = math.ceil(
-                len(json.dumps(compact_capture_summary, separators=(",", ":")).encode("utf-8")) / 4
+                len(
+                    json.dumps(compact_capture_summary, separators=(",", ":")).encode(
+                        "utf-8"
+                    )
+                )
+                / 4
             )
             detailed_proxy = math.ceil(len(detailed.encode("utf-8")) / 4)
             # Inline previews carry useful evidence, at a small token cost.
@@ -3429,11 +3812,13 @@ class TestServerTools(unittest.TestCase):
         )
 
     def test_summary_payload_defaults_to_current_schema_version(self):
-        payload = formatting_tools.summary_payload({
-            "status": "ok",
-            "capture_id": "cap-summary-version",
-            "label": "summary version",
-        })
+        payload = formatting_tools.summary_payload(
+            {
+                "status": "ok",
+                "capture_id": "cap-summary-version",
+                "label": "summary version",
+            }
+        )
 
         self.assertEqual(payload["schema_version"], CAPTURE_SUMMARY_SCHEMA_VERSION)
         self.assertEqual(set(payload), CAPTURE_SUMMARY_BASE_KEYS)
@@ -3445,22 +3830,28 @@ class TestServerTools(unittest.TestCase):
             {"capture_id": f"cap-{index}", "reasons": ["bytes"]}
             for index in range(server.MAX_CAPTURE_EVICTION_DETAILS + 5)
         ]
-        payload = formatting_tools.summary_payload({
-            "status": "ok",
-            "capture_id": "cap-summary-evictions",
-            "label": "summary evictions",
-            "evicted_captures": details,
-            "evicted_captures_omitted": 2,
-        })
+        payload = formatting_tools.summary_payload(
+            {
+                "status": "ok",
+                "capture_id": "cap-summary-evictions",
+                "label": "summary evictions",
+                "evicted_captures": details,
+                "evicted_captures_omitted": 2,
+            }
+        )
 
-        self.assertEqual(len(payload["evicted_captures"]), server.MAX_CAPTURE_EVICTION_DETAILS)
+        self.assertEqual(
+            len(payload["evicted_captures"]), server.MAX_CAPTURE_EVICTION_DETAILS
+        )
         self.assertEqual(payload["evicted_captures_omitted"], 7)
 
     def test_summary_json_accepts_capture_view(self):
         capture = server.engine.ingest("summary json payload", label="summary-json")
 
         summary = json.loads(
-            capture_tools._summary_json(capture.capture_id, include_previews=False, capture=capture)
+            capture_tools._summary_json(
+                capture.capture_id, include_previews=False, capture=capture
+            )
         )
 
         self.assertEqual(summary["status"], "captured")
@@ -3471,32 +3862,34 @@ class TestServerTools(unittest.TestCase):
             f"  - file-{index:05d}.txt (+1, -0) | Buffer Lines: L1-L2"
             for index in range(10_000)
         )
-        payload = formatting_tools.summary_payload({
-            "status": "ok",
-            "schema_version": 1,
-            "capture_id": "cap-diff",
-            "label": "large diff",
-            "source": "capture_text",
-            "execution_status": "captured",
-            "partial": False,
-            "content_type": "diff",
-            "timestamp": "now",
-            "duration_ms": 1.0,
-            "command_exit_code": None,
-            "timed_out": False,
-            "total_lines": 20_000,
-            "byte_size": 500_000,
-            "original_byte_size": None,
-            "estimated_tokens": 125_000,
-            "original_estimated_tokens": None,
-            "truncated": False,
-            "keyword_signals": {},
-            "errors": [],
-            "warnings": [],
-            "structured_metrics": {},
-            "diff_stats": "10,000 files",
-            "file_map": file_map,
-        })
+        payload = formatting_tools.summary_payload(
+            {
+                "status": "ok",
+                "schema_version": 1,
+                "capture_id": "cap-diff",
+                "label": "large diff",
+                "source": "capture_text",
+                "execution_status": "captured",
+                "partial": False,
+                "content_type": "diff",
+                "timestamp": "now",
+                "duration_ms": 1.0,
+                "command_exit_code": None,
+                "timed_out": False,
+                "total_lines": 20_000,
+                "byte_size": 500_000,
+                "original_byte_size": None,
+                "estimated_tokens": 125_000,
+                "original_estimated_tokens": None,
+                "truncated": False,
+                "keyword_signals": {},
+                "errors": [],
+                "warnings": [],
+                "structured_metrics": {},
+                "diff_stats": "10,000 files",
+                "file_map": file_map,
+            }
+        )
         self.assertLessEqual(
             len(payload["diff"]["file_map"].encode("utf-8")),
             capture_tools.SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
@@ -3504,21 +3897,25 @@ class TestServerTools(unittest.TestCase):
         self.assertTrue(payload["diff"]["file_map_truncated"])
         self.assertGreater(payload["diff"]["omitted_file_count"], 0)
 
-        structured_bounded, structured_omitted = formatting_tools._bounded_diff_file_map(
-            "unused legacy map",
-            {
-                "files": [
-                    {
-                        "path": "added.py",
-                        "status": "added",
-                        "additions": 3,
-                        "deletions": 0,
-                        "start_line": 1,
-                        "end_line": 6,
-                    }
-                    for _ in range(capture_tools.SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES + 1)
-                ]
-            },
+        structured_bounded, structured_omitted = (
+            formatting_tools._bounded_diff_file_map(
+                "unused legacy map",
+                {
+                    "files": [
+                        {
+                            "path": "added.py",
+                            "status": "added",
+                            "additions": 3,
+                            "deletions": 0,
+                            "start_line": 1,
+                            "end_line": 6,
+                        }
+                        for _ in range(
+                            capture_tools.SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES + 1
+                        )
+                    ]
+                },
+            )
         )
         self.assertIn("added.py [ADDED]", structured_bounded)
         self.assertEqual(structured_omitted, 1)
@@ -3532,21 +3929,30 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(omitted, 2)
 
         with patch.object(formatting_tools, "SUMMARY_DIFF_FILE_MAP_MAX_BYTES", 10):
-            bounded, omitted = formatting_tools._bounded_diff_file_map("long line\nsmall")
+            bounded, omitted = formatting_tools._bounded_diff_file_map(
+                "long line\nsmall"
+            )
         self.assertLessEqual(len(bounded.encode("utf-8")), 10)
         self.assertGreater(len(bounded.encode("utf-8")), 0)
         self.assertEqual(omitted, 2)
 
     def test_socket_capture_response_rejects_invalid_handler_output(self):
         for result in ("not-json", None):
-            with self.subTest(result=result), self.assertRaisesRegex(
-                ValueError, "invalid summary JSON"
+            with (
+                self.subTest(result=result),
+                self.assertRaisesRegex(ValueError, "invalid summary JSON"),
             ):
                 capture_tools._socket_capture_response(result)
 
-        with self.assertRaisesRegex(RuntimeError, "capture summary (?:is )?unavailable"):
-            capture_tools._socket_capture_response('{"message":"capture summary unavailable"}')
-        with self.assertRaisesRegex(RuntimeError, "capture summary (?:is )?unavailable"):
+        with self.assertRaisesRegex(
+            RuntimeError, "capture summary (?:is )?unavailable"
+        ):
+            capture_tools._socket_capture_response(
+                '{"message":"capture summary unavailable"}'
+            )
+        with self.assertRaisesRegex(
+            RuntimeError, "capture summary (?:is )?unavailable"
+        ):
             capture_tools._socket_capture_response("[]")
 
     def test_search_capture_discloses_semantic_fallback(self):
@@ -3558,12 +3964,14 @@ class TestServerTools(unittest.TestCase):
             "mode": "hybrid",
             "match_count": 1,
             "semantic_fallback": "RuntimeError",
-            "matches": [{
-                "score": 1.0,
-                "matched_range": "L1-L1",
-                "context_range": "L1-L1",
-                "snippet": ">     1 | lexical result",
-            }],
+            "matches": [
+                {
+                    "score": 1.0,
+                    "matched_range": "L1-L1",
+                    "context_range": "L1-L1",
+                    "snippet": ">     1 | lexical result",
+                }
+            ],
         }
         with patch.object(server.engine, "search", return_value=response):
             result = server.search_capture("query", mode="hybrid")
@@ -3583,17 +3991,21 @@ class TestServerTools(unittest.TestCase):
             "semantic_index_state": "pending",
             "semantic_wait_seconds": 10.0,
             "message": "Semantic index still building for this capture; results are lexical (BM25) only.",
-            "matches": [{
-                "score": 1.0,
-                "matched_range": "L1-L1",
-                "context_range": "L1-L1",
-                "snippet": ">     1 | lexical result",
-            }],
+            "matches": [
+                {
+                    "score": 1.0,
+                    "matched_range": "L1-L1",
+                    "context_range": "L1-L1",
+                    "snippet": ">     1 | lexical result",
+                }
+            ],
         }
         with patch.object(server.engine, "search", return_value=response):
             result = server.search_capture("query", mode="hybrid")
         self.assertIn("Mode: hybrid; semantic pending (lexical only)", result)
-        self.assertIn("Semantic index still building; results are lexical (BM25) only.", result)
+        self.assertIn(
+            "Semantic index still building; results are lexical (BM25) only.", result
+        )
         self.assertIn("Repeat the search for hybrid ranking.", result)
 
         empty = dict(response, matches=[], match_count=0)
@@ -3604,7 +4016,10 @@ class TestServerTools(unittest.TestCase):
 
     def test_buffer_stats_reports_semantic_wait_budget(self):
         result = server.get_buffer_stats()
-        self.assertRegex(result, r"Semantic wait budget: [0-9.]+s \(0 on-demand index jobs running, 0 queued\)")
+        self.assertRegex(
+            result,
+            r"Semantic wait budget: [0-9.]+s \(0 on-demand index jobs running, 0 queued\)",
+        )
 
     def test_context_responses_bound_long_labels(self):
         long_label = "label-" + ("x" * 10_000)
@@ -3627,7 +4042,9 @@ class TestServerTools(unittest.TestCase):
 
         long_query = "q" * 100_000
         for mode in ("bm25", "hybrid", "semantic"):
-            response = server.search_capture(long_query, mode=mode, capture_id=capture_id)
+            response = server.search_capture(
+                long_query, mode=mode, capture_id=capture_id
+            )
             self.assertEqual(
                 response,
                 f"Search Error: query exceeds the {server.SEARCH_QUERY_MAX_BYTES:,}-byte limit",
@@ -3658,15 +4075,17 @@ class TestServerTools(unittest.TestCase):
         captured = json.loads(
             server.capture_text("needle appears here", label="L" * 70_000)
         )
-        response = asyncio.run(self.call_mcp_tool_inline(
-            "search_capture",
-            {
-                "query": "needle",
-                "mode": "bm25",
-                "capture_id": captured["capture_id"],
-                "context_lines": 0,
-            },
-        ))
+        response = asyncio.run(
+            self.call_mcp_tool_inline(
+                "search_capture",
+                {
+                    "query": "needle",
+                    "mode": "bm25",
+                    "capture_id": captured["capture_id"],
+                    "context_lines": 0,
+                },
+            )
+        )
 
         structured = response.structured_content
         self.assertEqual(structured["status"], "ok")
@@ -3756,11 +4175,13 @@ class TestServerTools(unittest.TestCase):
         captures = []
         for index in range(80):
             label = "\x00" * 1000 if index == 0 else f"label-{index}-" + "x" * 1000
-            captures.append(json.loads(server.capture_text(f"item {index}", label=label)))
+            captures.append(
+                json.loads(server.capture_text(f"item {index}", label=label))
+            )
 
-        response = asyncio.run(self.call_mcp_tool_inline(
-            "list_captures", {"limit": 25}
-        ))
+        response = asyncio.run(
+            self.call_mcp_tool_inline("list_captures", {"limit": 25})
+        )
         seen = []
         page_responses = []
         while True:
@@ -3787,9 +4208,11 @@ class TestServerTools(unittest.TestCase):
             if len(page_responses) == 1:
                 server.capture_text("later", label="later")
                 server.engine.get_summary(captures[0]["capture_id"])
-            response = asyncio.run(self.call_mcp_tool_inline(
-                "list_captures", {"limit": 25, "cursor": cursor}
-            ))
+            response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "list_captures", {"limit": 25, "cursor": cursor}
+                )
+            )
 
         expected = [capture["capture_id"] for capture in reversed(captures)]
         self.assertEqual(seen, expected)
@@ -3802,9 +4225,11 @@ class TestServerTools(unittest.TestCase):
         )
         invalid_cursor = retrieval_tools.list_captures_result(25, "invalid")
         self.assertEqual(invalid_cursor.error.code, "invalid_cursor")
-        mcp_invalid_cursor = asyncio.run(self.call_mcp_tool_inline(
-            "list_captures", {"limit": 25, "cursor": "invalid"}
-        ))
+        mcp_invalid_cursor = asyncio.run(
+            self.call_mcp_tool_inline(
+                "list_captures", {"limit": 25, "cursor": "invalid"}
+            )
+        )
         self.assertEqual(
             mcp_invalid_cursor.structured_content["error"]["code"],
             "invalid_cursor",
@@ -3831,17 +4256,21 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Restart listing to refresh", continuation.text)
 
     def test_capture_search_and_retrieval_mcp_results_include_typed_data(self):
-        captured = json.loads(server.capture_text("needle αβ\nsecond line", label="typed-result"))
+        captured = json.loads(
+            server.capture_text("needle αβ\nsecond line", label="typed-result")
+        )
         capture_id = captured["capture_id"]
         compact_settings = settings_with_environment(
             EPHEMERAL_COMPACT_TOOL_RESULTS="true"
         )
 
         with patch.object(server.DEFAULT_SERVICES, "settings", compact_settings):
-            capture_response = asyncio.run(self.call_mcp_tool_inline(
-                "capture_text",
-                {"content": "another capture", "label": "mcp-envelope"},
-            ))
+            capture_response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "capture_text",
+                    {"content": "another capture", "label": "mcp-envelope"},
+                )
+            )
         self.assertEqual(
             capture_response.structured_content["schema_version"],
             TOOL_RESPONSE_SCHEMA_VERSION,
@@ -3856,17 +4285,23 @@ class TestServerTools(unittest.TestCase):
             CAPTURE_SUMMARY_BASE_KEYS,
         )
         self.assertIn("capture_id=", capture_response.content[0].text)
-        self.assertIn("EPHEMERAL_COMPACT_TOOL_RESULTS=false", capture_response.content[0].text)
+        self.assertIn(
+            "EPHEMERAL_COMPACT_TOOL_RESULTS=false", capture_response.content[0].text
+        )
 
         with patch.object(server.DEFAULT_SERVICES, "settings", compact_settings):
-            summary_response = asyncio.run(self.call_mcp_tool_inline(
-                "get_capture_summary",
-                {"capture_id": capture_id},
-            ))
-            missing_summary_response = asyncio.run(self.call_mcp_tool_inline(
-                "get_capture_summary",
-                {"capture_id": "missing-summary"},
-            ))
+            summary_response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "get_capture_summary",
+                    {"capture_id": capture_id},
+                )
+            )
+            missing_summary_response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "get_capture_summary",
+                    {"capture_id": "missing-summary"},
+                )
+            )
         self.assertEqual(
             set(summary_response.structured_content["data"]),
             CAPTURE_SUMMARY_BASE_KEYS,
@@ -3878,7 +4313,12 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(
             set(missing_summary_response.structured_content),
             {
-                "schema_version", "status", "data", "error", "truncated", "next_cursor",
+                "schema_version",
+                "status",
+                "data",
+                "error",
+                "truncated",
+                "next_cursor",
                 "payload_schema_version",
             },
         )
@@ -3890,10 +4330,12 @@ class TestServerTools(unittest.TestCase):
         )
 
         with patch.object(server.DEFAULT_SERVICES, "settings", compact_settings):
-            search_response = asyncio.run(self.call_mcp_tool_inline(
-                "search_capture",
-                {"query": "needle", "mode": "bm25", "capture_id": capture_id},
-            ))
+            search_response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "search_capture",
+                    {"query": "needle", "mode": "bm25", "capture_id": capture_id},
+                )
+            )
         self.assertEqual(
             search_response.structured_content["schema_version"],
             TOOL_RESPONSE_SCHEMA_VERSION,
@@ -3914,7 +4356,9 @@ class TestServerTools(unittest.TestCase):
                 "available_match_count",
             },
         )
-        self.assertEqual(search_response.structured_content["payload_schema_version"], 2)
+        self.assertEqual(
+            search_response.structured_content["payload_schema_version"], 2
+        )
         self.assertEqual(
             set(search_response.structured_content["data"]["matches"][0]),
             {
@@ -3940,7 +4384,9 @@ class TestServerTools(unittest.TestCase):
             expected_match["matched_range"],
         )
         self.assertEqual(
-            search_response.structured_content["data"]["matches"][0]["matched_line_numbers"],
+            search_response.structured_content["data"]["matches"][0][
+                "matched_line_numbers"
+            ],
             expected_match["matched_line_numbers"],
         )
         self.assertIn("matched_ranges=", search_response.content[0].text)
@@ -3953,15 +4399,17 @@ class TestServerTools(unittest.TestCase):
         )
 
         with patch.object(server.DEFAULT_SERVICES, "settings", compact_settings):
-            slice_response = asyncio.run(self.call_mcp_tool_inline(
-                "get_capture_slice",
-                {
-                    "start_line": 1,
-                    "end_line": 2,
-                    "capture_id": capture_id,
-                    "max_bytes": 8192,
-                },
-            ))
+            slice_response = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "get_capture_slice",
+                    {
+                        "start_line": 1,
+                        "end_line": 2,
+                        "capture_id": capture_id,
+                        "max_bytes": 8192,
+                    },
+                )
+            )
         self.assertEqual(
             slice_response.structured_content["schema_version"],
             TOOL_RESPONSE_SCHEMA_VERSION,
@@ -3986,7 +4434,10 @@ class TestServerTools(unittest.TestCase):
             set(slice_response.structured_content["data"]["segments"][0]),
             {"line", "byte_offset", "byte_length", "line_complete", "separator_after"},
         )
-        self.assertEqual(slice_response.structured_content["data"]["content"], "needle αβ\nsecond line")
+        self.assertEqual(
+            slice_response.structured_content["data"]["content"],
+            "needle αβ\nsecond line",
+        )
         self.assertIn("Capture slice, lines 1-2:", slice_response.content[0].text)
         self.assertIn("needle αβ\nsecond line", slice_response.content[0].text)
         self.assertLessEqual(
@@ -4002,7 +4453,9 @@ class TestServerTools(unittest.TestCase):
             self.call_mcp_tool_inline("clear_captures", {"capture_id": "missing-clear"})
         )
         self.assertEqual(missing.structured_content["status"], "error")
-        self.assertEqual(missing.structured_content["error"]["code"], "capture_not_found")
+        self.assertEqual(
+            missing.structured_content["error"]["code"], "capture_not_found"
+        )
         self.assertEqual(missing.structured_content["error"]["message"], direct)
         self.assertTrue(missing.is_error)
         self.assertTrue(missing.content[0].text)
@@ -4043,9 +4496,9 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("status=ok", summary)
         self.assertGreater(compact_result_size, 0)
         self.assertIn("result_status=captured", summary)
-        self.assertIn("capture_id=\"cap-123\"", summary)
-        self.assertIn("label=\"", summary)
-        self.assertIn("query=\"needle\"", summary)
+        self.assertIn('capture_id="cap-123"', summary)
+        self.assertIn('label="', summary)
+        self.assertIn('query="needle"', summary)
         self.assertIn("total_lines=12", summary)
         self.assertIn("truncated=true", summary)
         self.assertIn('next_cursor="opaque-cursor"', summary)
@@ -4053,26 +4506,36 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Matched lines 2-4", summary)
         self.assertIn("large payload", summary)
 
-        captures_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"capture_count": 1, "captures": [{"capture_id": "cap-list"}]},
-        ))
+        captures_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"capture_count": 1, "captures": [{"capture_id": "cap-list"}]},
+            )
+        )
         self.assertIn('capture_ids=["cap-list"]', captures_summary)
-        self.assertIn("capture_details=structuredContent.data.captures", captures_summary)
+        self.assertIn(
+            "capture_details=structuredContent.data.captures", captures_summary
+        )
 
-        error_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="error",
-            error=server.ToolErrorEnvelope(code="capture_not_found", message="private details"),
-            text="private details",
-        ))
+        error_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="error",
+                error=server.ToolErrorEnvelope(
+                    code="capture_not_found", message="private details"
+                ),
+                text="private details",
+            )
+        )
         self.assertIn("error_code=capture_not_found", error_summary)
         self.assertIn("details=structuredContent.error.message", error_summary)
         self.assertNotIn("private details", error_summary)
 
-        clear_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"message": "Cleared capture 'cap-123'."},
-        ))
+        clear_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"message": "Cleared capture 'cap-123'."},
+            )
+        )
         self.assertIn("Cleared capture", clear_summary)
         self.assertIn("cap-123", clear_summary)
 
@@ -4094,87 +4557,111 @@ class TestServerTools(unittest.TestCase):
         )
 
     def test_compact_tool_text_includes_bounded_evidence_with_line_labels(self):
-        search_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={
-                "query": "TARGETED_SIGNAL",
-                "matches": [{
-                    "matched_range": "L29-L35",
-                    "snippet": "  31 | preceding line\n>    32 | TARGETED_SIGNAL is on this source line\n  33 | following line",
-                }],
-            },
-        ))
+        search_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={
+                    "query": "TARGETED_SIGNAL",
+                    "matches": [
+                        {
+                            "matched_range": "L29-L35",
+                            "snippet": "  31 | preceding line\n>    32 | TARGETED_SIGNAL is on this source line\n  33 | following line",
+                        }
+                    ],
+                },
+            )
+        )
         self.assertIn("Matched line 32", search_summary)
         self.assertIn("Matched text (verbatim):", search_summary)
         self.assertIn("TARGETED_SIGNAL is on this source line", search_summary)
 
-        exact_search_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={
-                "query": "TARGETED_SIGNAL",
-                "matches": [{
-                    "matched_range": "L29-L35",
-                    "matched_line_numbers": [32],
-                    "snippet": ">>    32 | TARGETED_SIGNAL is the exact lexical hit",
-                }],
-            },
-        ))
+        exact_search_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={
+                    "query": "TARGETED_SIGNAL",
+                    "matches": [
+                        {
+                            "matched_range": "L29-L35",
+                            "matched_line_numbers": [32],
+                            "snippet": ">>    32 | TARGETED_SIGNAL is the exact lexical hit",
+                        }
+                    ],
+                },
+            )
+        )
         self.assertIn("Exact lexical hit lines L32", exact_search_summary)
 
-        semantic_search_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={
-                "query": "TARGETED_SIGNAL",
-                "matches": [{
-                    "matched_range": "L29-L35",
-                    "matched_line_numbers": [],
-                    "snippet": "  32 | TARGETED_SIGNAL appears in semantic context",
-                }],
-            },
-        ))
+        semantic_search_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={
+                    "query": "TARGETED_SIGNAL",
+                    "matches": [
+                        {
+                            "matched_range": "L29-L35",
+                            "matched_line_numbers": [],
+                            "snippet": "  32 | TARGETED_SIGNAL appears in semantic context",
+                        }
+                    ],
+                },
+            )
+        )
         self.assertIn("Exact lexical hit lines unavailable", semantic_search_summary)
         self.assertNotIn("Matched line 32", semantic_search_summary)
 
-        slice_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={
-                "start_line": 32,
-                "end_line": 32,
-                "content": "expected status=ready, got status=stalled",
-            },
-        ))
+        slice_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={
+                    "start_line": 32,
+                    "end_line": 32,
+                    "content": "expected status=ready, got status=stalled",
+                },
+            )
+        )
         self.assertIn("Capture slice, line 32:", slice_summary)
         self.assertIn("expected status=ready, got status=stalled", slice_summary)
 
-        preview_summary = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"previews": {"head": None, "tail": "  32 | final assertion"}},
-        ))
+        preview_summary = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"previews": {"head": None, "tail": "  32 | final assertion"}},
+            )
+        )
         self.assertIn("Tail preview:\n  32 | final assertion", preview_summary)
         self.assertNotIn("Head preview", preview_summary)
 
-        malformed_matches = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"matches": [None, {"matched_range": None, "snippet": None}]},
-        ))
+        malformed_matches = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"matches": [None, {"matched_range": None, "snippet": None}]},
+            )
+        )
         self.assertIn("Use get_capture_slice", malformed_matches)
         self.assertNotIn("Match #", malformed_matches)
 
-        unlabelled_slice = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"start_line": "32", "end_line": 32, "content": "content"},
-        ))
+        unlabelled_slice = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"start_line": "32", "end_line": 32, "content": "content"},
+            )
+        )
         self.assertIn("Capture slice:\ncontent", unlabelled_slice)
-        empty_slice = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"content": ""},
-        ))
+        empty_slice = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"content": ""},
+            )
+        )
         self.assertIn("content=structuredContent.data.content", empty_slice)
 
-        long_slice = mcp_transport._compact_tool_text(server.ToolResponseEnvelope(
-            status="ok",
-            data={"start_line": 32, "end_line": 32, "content": "x" * 5000},
-        ))
+        long_slice = mcp_transport._compact_tool_text(
+            server.ToolResponseEnvelope(
+                status="ok",
+                data={"start_line": 32, "end_line": 32, "content": "x" * 5000},
+            )
+        )
         self.assertIn("x" * 5000, long_slice)
         self.assertNotIn("[capture slice excerpt truncated]", long_slice)
 
@@ -4195,19 +4682,29 @@ class TestServerTools(unittest.TestCase):
                     seen_cursors = set()
                     while True:
                         arguments = {
-                            "start_line": 1, "end_line": len(content.splitlines()),
-                            "capture_id": capture.capture_id, "max_bytes": budget,
+                            "start_line": 1,
+                            "end_line": len(content.splitlines()),
+                            "capture_id": capture.capture_id,
+                            "max_bytes": budget,
                         }
                         if cursor is not None:
                             arguments["cursor"] = cursor
-                        response = asyncio.run(self.call_mcp_tool_inline("get_capture_slice", arguments))
+                        response = asyncio.run(
+                            self.call_mcp_tool_inline("get_capture_slice", arguments)
+                        )
                         structured = response.structured_content
                         self.assertEqual(structured["status"], "ok")
                         page = structured["data"]["content"]
                         self.assertLessEqual(len(page.encode()), 4096)
                         self.assertIn(page, response.content[0].text)
-                        self.assertNotIn("[capture slice excerpt truncated]", response.content[0].text)
-                        self.assertLessEqual(len(response.model_dump_json(by_alias=True).encode()), budget)
+                        self.assertNotIn(
+                            "[capture slice excerpt truncated]",
+                            response.content[0].text,
+                        )
+                        self.assertLessEqual(
+                            len(response.model_dump_json(by_alias=True).encode()),
+                            budget,
+                        )
                         pages.append(page)
                         cursor = structured["next_cursor"]
                         self.assertEqual(structured["truncated"], cursor is not None)
@@ -4223,11 +4720,23 @@ class TestServerTools(unittest.TestCase):
         capture = server.engine.ingest(content, label="legacy-page")
         direct = server.get_capture_slice_result(1, 1, capture_id=capture.capture_id)
         self.assertEqual(direct.data["content"], content)
-        legacy_settings = settings_with_environment(EPHEMERAL_COMPACT_TOOL_RESULTS="false")
-        with patch.object(server.DEFAULT_SERVICES, "settings", legacy_settings), patch.object(server, "SETTINGS", legacy_settings):
-            legacy = asyncio.run(self.call_mcp_tool_inline("get_capture_slice", {
-                "start_line": 1, "end_line": 1, "capture_id": capture.capture_id,
-            }))
+        legacy_settings = settings_with_environment(
+            EPHEMERAL_COMPACT_TOOL_RESULTS="false"
+        )
+        with (
+            patch.object(server.DEFAULT_SERVICES, "settings", legacy_settings),
+            patch.object(server, "SETTINGS", legacy_settings),
+        ):
+            legacy = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "get_capture_slice",
+                    {
+                        "start_line": 1,
+                        "end_line": 1,
+                        "capture_id": capture.capture_id,
+                    },
+                )
+            )
         self.assertEqual(legacy.structured_content["data"]["content"], content)
         self.assertIn(content, legacy.content[0].text)
 
@@ -4275,13 +4784,22 @@ class TestServerTools(unittest.TestCase):
         byte_sizes = {}
         for label, tool, arguments in requests:
             with self.subTest(tool=tool):
-                with patch.object(server.DEFAULT_SERVICES, "settings", legacy_settings), patch.object(server, "SETTINGS", legacy_settings):
+                with (
+                    patch.object(server.DEFAULT_SERVICES, "settings", legacy_settings),
+                    patch.object(server, "SETTINGS", legacy_settings),
+                ):
                     legacy = asyncio.run(self.call_mcp_tool_inline(tool, arguments))
-                with patch.object(server.DEFAULT_SERVICES, "settings", compact_settings):
+                with patch.object(
+                    server.DEFAULT_SERVICES, "settings", compact_settings
+                ):
                     compact = asyncio.run(self.call_mcp_tool_inline(tool, arguments))
 
-                legacy_bytes = len(legacy.model_dump_json(by_alias=True).encode("utf-8"))
-                compact_bytes = len(compact.model_dump_json(by_alias=True).encode("utf-8"))
+                legacy_bytes = len(
+                    legacy.model_dump_json(by_alias=True).encode("utf-8")
+                )
+                compact_bytes = len(
+                    compact.model_dump_json(by_alias=True).encode("utf-8")
+                )
                 byte_sizes[label] = (legacy_bytes, compact_bytes)
                 if tool != "get_capture_slice":
                     self.assertLess(compact_bytes, legacy_bytes)
@@ -4310,7 +4828,11 @@ class TestServerTools(unittest.TestCase):
                 else:
                     self.assertIn("needle", legacy.content[0].text)
                     compact_content = compact.structured_content["data"]["content"]
-                    self.assertTrue(legacy.structured_content["data"]["content"].startswith(compact_content))
+                    self.assertTrue(
+                        legacy.structured_content["data"]["content"].startswith(
+                            compact_content
+                        )
+                    )
                     self.assertIn(compact_content, compact.content[0].text)
                     self.assertLessEqual(len(compact_content.encode()), 4096)
                     self.assertIsNotNone(compact.structured_content["next_cursor"])
@@ -4318,7 +4840,9 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(set(byte_sizes), {"capture", "search", "retrieval"})
         self.byte_sizes = byte_sizes
 
-    def test_server_slice_pages_reconstruct_long_unicode_line_with_bounded_wire_results(self):
+    def test_server_slice_pages_reconstruct_long_unicode_line_with_bounded_wire_results(
+        self,
+    ):
         content = "λ" * 5_000 + "\nsecond line"
         capture = json.loads(server.capture_text(content, label="paged-server-slice"))
         capture_id = capture["capture_id"]
@@ -4379,12 +4903,18 @@ class TestServerTools(unittest.TestCase):
         capture_id = capture["capture_id"]
         missing = server.get_capture_slice_result(1, 1, capture_id="missing")
         invalid_range = server.get_capture_slice_result(3, 3, capture_id=capture_id)
-        invalid_positive_line = server.get_capture_slice_result(0, 1, capture_id=capture_id)
-        invalid_budget = server.get_capture_slice_result(1, 1, capture_id=capture_id, max_bytes=3)
+        invalid_positive_line = server.get_capture_slice_result(
+            0, 1, capture_id=capture_id
+        )
+        invalid_budget = server.get_capture_slice_result(
+            1, 1, capture_id=capture_id, max_bytes=3
+        )
         invalid_cursor = server.get_capture_slice_result(
             1, 1, capture_id=capture_id, cursor="invalid"
         )
-        missing_search = server.search_capture_result("query", mode="bm25", capture_id="missing")
+        missing_search = server.search_capture_result(
+            "query", mode="bm25", capture_id="missing"
+        )
         with patch.object(
             retrieval_tools,
             "_call_tool_result_bytes",
@@ -4401,7 +4931,9 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(invalid_budget.error.code, "invalid_byte_budget")
         self.assertEqual(invalid_cursor.error.code, "invalid_cursor")
         self.assertEqual(missing_search.error.code, "capture_not_found")
-        self.assertIn("Other captures remain in the buffer", missing_search.error.message)
+        self.assertIn(
+            "Other captures remain in the buffer", missing_search.error.message
+        )
         self.assertIn("current list_captures result", missing_search.error.message)
         self.assertEqual(too_small.error.code, "response_budget_too_small")
 
@@ -4417,16 +4949,18 @@ class TestServerTools(unittest.TestCase):
         self.assertIsNotNone(first_page.next_cursor)
 
         with patch.object(instrumentation_tools, "log_event") as lifecycle_log:
-            mismatched_range = asyncio.run(self.call_mcp_tool_inline(
-                "get_capture_slice",
-                {
-                    "start_line": 2,
-                    "end_line": 2,
-                    "capture_id": capture_id,
-                    "max_bytes": 4096,
-                    "cursor": first_page.next_cursor,
-                },
-            ))
+            mismatched_range = asyncio.run(
+                self.call_mcp_tool_inline(
+                    "get_capture_slice",
+                    {
+                        "start_line": 2,
+                        "end_line": 2,
+                        "capture_id": capture_id,
+                        "max_bytes": 4096,
+                        "cursor": first_page.next_cursor,
+                    },
+                )
+            )
 
         self.assertEqual(mismatched_range.is_error, True)
         self.assertEqual(
@@ -4438,17 +4972,21 @@ class TestServerTools(unittest.TestCase):
             mismatched_range.structured_content["error"]["message"],
         )
         failure_event = next(
-            event for event in lifecycle_log.call_args_list
+            event
+            for event in lifecycle_log.call_args_list
             if event.args[2] == "mcp_tool_result_failed"
         )
         self.assertEqual(failure_event.kwargs["error_code"], "invalid_cursor")
-        self.assertEqual(failure_event.kwargs["request_shape"], {
-            "start_line": "integer",
-            "end_line": "integer",
-            "capture_id": "string",
-            "max_bytes": "integer",
-            "cursor": "string",
-        })
+        self.assertEqual(
+            failure_event.kwargs["request_shape"],
+            {
+                "start_line": "integer",
+                "end_line": "integer",
+                "capture_id": "string",
+                "max_bytes": "integer",
+                "cursor": "string",
+            },
+        )
         self.assertTrue(failure_event.kwargs["capture_id_supplied"])
         self.assertTrue(failure_event.kwargs["cursor_supplied"])
         self.assertNotIn(content, str(lifecycle_log.call_args_list))
@@ -4478,23 +5016,30 @@ class TestServerTools(unittest.TestCase):
             for arguments in invalid_slice_shapes:
                 with self.subTest(tool="get_capture_slice", arguments=arguments):
                     with self.assertRaises(Exception):
-                        asyncio.run(self.call_mcp_tool_inline(
-                            "get_capture_slice", arguments
-                        ))
+                        asyncio.run(
+                            self.call_mcp_tool_inline("get_capture_slice", arguments)
+                        )
             for arguments in invalid_search_shapes:
                 with self.subTest(tool="search_capture", arguments=arguments):
                     with self.assertRaises(Exception):
-                        asyncio.run(self.call_mcp_tool_inline(
-                            "search_capture", arguments
-                        ))
+                        asyncio.run(
+                            self.call_mcp_tool_inline("search_capture", arguments)
+                        )
 
         validation_events = [
-            call for call in validation_log.call_args_list
+            call
+            for call in validation_log.call_args_list
             if call.args[2] == "mcp_tool_result_failed"
         ]
-        self.assertEqual(len(validation_events), len(invalid_slice_shapes) + len(invalid_search_shapes))
+        self.assertEqual(
+            len(validation_events),
+            len(invalid_slice_shapes) + len(invalid_search_shapes),
+        )
         self.assertTrue(
-            all(event.kwargs["error_code"] == "input_validation" for event in validation_events)
+            all(
+                event.kwargs["error_code"] == "input_validation"
+                for event in validation_events
+            )
         )
         self.assertIn(
             {"start_line": "integer", "end_line": "integer", "max_bytes": "integer"},
@@ -4502,20 +5047,45 @@ class TestServerTools(unittest.TestCase):
         )
         self.assertNotIn("safe contract boundary", str(validation_log.call_args_list))
 
-        missing_slice = asyncio.run(self.call_mcp_tool_inline("get_capture_slice", {
-            "start_line": 1, "end_line": 1, "capture_id": "missing-boundary",
-        }))
-        missing_search = asyncio.run(self.call_mcp_tool_inline("search_capture", {
-            "query": "needle", "mode": "bm25", "capture_id": "missing-boundary",
-        }))
-        too_large_query = asyncio.run(self.call_mcp_tool_inline("search_capture", {
-            "query": "q" * (server.SEARCH_QUERY_MAX_BYTES + 1),
-            "mode": "bm25",
-            "capture_id": capture_id,
-        }))
-        self.assertEqual(missing_slice.structured_content["error"]["code"], "capture_not_found")
-        self.assertEqual(missing_search.structured_content["error"]["code"], "capture_not_found")
-        self.assertEqual(too_large_query.structured_content["error"]["code"], "query_too_large")
+        missing_slice = asyncio.run(
+            self.call_mcp_tool_inline(
+                "get_capture_slice",
+                {
+                    "start_line": 1,
+                    "end_line": 1,
+                    "capture_id": "missing-boundary",
+                },
+            )
+        )
+        missing_search = asyncio.run(
+            self.call_mcp_tool_inline(
+                "search_capture",
+                {
+                    "query": "needle",
+                    "mode": "bm25",
+                    "capture_id": "missing-boundary",
+                },
+            )
+        )
+        too_large_query = asyncio.run(
+            self.call_mcp_tool_inline(
+                "search_capture",
+                {
+                    "query": "q" * (server.SEARCH_QUERY_MAX_BYTES + 1),
+                    "mode": "bm25",
+                    "capture_id": capture_id,
+                },
+            )
+        )
+        self.assertEqual(
+            missing_slice.structured_content["error"]["code"], "capture_not_found"
+        )
+        self.assertEqual(
+            missing_search.structured_content["error"]["code"], "capture_not_found"
+        )
+        self.assertEqual(
+            too_large_query.structured_content["error"]["code"], "query_too_large"
+        )
 
     def test_legacy_mcp_envelopes_keep_text_and_assign_stable_errors(self):
         plain_text = mcp_transport._legacy_tool_envelope("get_buffer_stats", "not JSON")
@@ -4543,7 +5113,11 @@ class TestServerTools(unittest.TestCase):
                 '{"status":"error","message":"failed"}',
                 "operation_failed",
             ),
-            ("capture_text", '{"status":"error","error_code":"specific","message":"failed"}', "specific"),
+            (
+                "capture_text",
+                '{"status":"error","error_code":"specific","message":"failed"}',
+                "specific",
+            ),
         ]
         for tool, result, code in json_errors:
             with self.subTest(tool=tool, code=code):
@@ -4561,7 +5135,11 @@ class TestServerTools(unittest.TestCase):
         text_errors = [
             ("get_capture_summary", "Error: capture not found", "operation_failed"),
             ("get_capture_summary", "Error: storage failed", "operation_failed"),
-            ("search_capture", "Search Error: query must be a string", "operation_failed"),
+            (
+                "search_capture",
+                "Search Error: query must be a string",
+                "operation_failed",
+            ),
             ("search_capture", "Search Error: index failed", "operation_failed"),
             ("capture_file", "Error: file unavailable", "capture_failed"),
             ("get_capture_slice", "Error: retrieval failed", "operation_failed"),
@@ -4606,8 +5184,12 @@ class TestServerTools(unittest.TestCase):
         self.assertFalse(fitted_within_budget.truncated)
         self.assertIsNone(fitted_within_budget.text)
 
-        self.assertEqual(formatting_tools.bounded_json_text("value", 1, "long marker"), ("", True))
-        self.assertIsNone(formatting_tools.truncate_utf8_with_marker("value", 1, "long marker"))
+        self.assertEqual(
+            formatting_tools.bounded_json_text("value", 1, "long marker"), ("", True)
+        )
+        self.assertIsNone(
+            formatting_tools.truncate_utf8_with_marker("value", 1, "long marker")
+        )
 
     def test_mcp_adapter_rejects_non_envelope_factory_results(self):
         with patch.object(mcp_transport.mcp, "add_tool") as add_tool:
@@ -4624,7 +5206,9 @@ class TestServerTools(unittest.TestCase):
             with self.assertRaisesRegex(TypeError, "must return ToolResponseEnvelope"):
                 asyncio.run(adapter())
 
-    def test_mcp_adapter_converts_invalid_response_fitter_result_to_operation_error(self):
+    def test_mcp_adapter_converts_invalid_response_fitter_result_to_operation_error(
+        self,
+    ):
         from ephemeral_buffer_mcp.tools.payloads import PAYLOAD_CONTRACTS
 
         failure = {"status": "error", "error": {"code": "failed", "message": "failed"}}
@@ -4657,12 +5241,14 @@ class TestServerTools(unittest.TestCase):
             "label": "label",
             "total_lines": 1,
             "mode": "bm25",
-            "matches": [{
-                "score": 1.0,
-                "matched_range": "L1-L1",
-                "context_range": "L1-L1",
-                "snippet": "needle",
-            }],
+            "matches": [
+                {
+                    "score": 1.0,
+                    "matched_range": "L1-L1",
+                    "context_range": "L1-L1",
+                    "snippet": "needle",
+                }
+            ],
         }
         with (
             patch.object(server.engine, "search", return_value=result),
@@ -4678,7 +5264,9 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(response.data["matches"], [])
         self.assertIn("Matches were found but omitted", response.text)
 
-    def test_search_response_passes_construction_budget_and_reports_omitted_matches(self):
+    def test_search_response_passes_construction_budget_and_reports_omitted_matches(
+        self,
+    ):
         with patch.object(
             server.engine,
             "search",
@@ -4697,7 +5285,8 @@ class TestServerTools(unittest.TestCase):
 
         self.assertEqual(
             search.call_args.kwargs["response_budget_bytes"],
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
         self.assertEqual(response.data["match_count"], 0)
         self.assertTrue(response.truncated)
@@ -4717,23 +5306,33 @@ class TestServerTools(unittest.TestCase):
             server.engine,
             "search",
             return_value={
-                "status": "ok", "mode": "bm25", "capture_id": "cap",
-                "label": "label", "total_lines": 1, "matches": matches,
+                "status": "ok",
+                "mode": "bm25",
+                "capture_id": "cap",
+                "label": "label",
+                "total_lines": 1,
+                "matches": matches,
             },
         ):
             result = server.search_capture("query", mode="bm25")
 
-        self.assertLessEqual(len(result.encode("utf-8")), server.SEARCH_RESPONSE_MAX_BYTES)
+        self.assertLessEqual(
+            len(result.encode("utf-8")), server.SEARCH_RESPONSE_MAX_BYTES
+        )
         self.assertIn("Additional matches omitted", result)
 
-    def test_search_response_truncates_oversized_first_match_with_retrievable_ranges(self):
+    def test_search_response_truncates_oversized_first_match_with_retrievable_ranges(
+        self,
+    ):
         content = "\n".join(
             f"line {line_number} "
             + ("needle " if 8 <= line_number <= 11 else "")
             + ("é" * 5_000)
             for line_number in range(1, 17)
         )
-        capture = json.loads(server.capture_text(content, label="oversized-search-match"))
+        capture = json.loads(
+            server.capture_text(content, label="oversized-search-match")
+        )
         capture_id = capture["capture_id"]
         search_result = server.engine.search(
             "needle",
@@ -4781,7 +5380,8 @@ class TestServerTools(unittest.TestCase):
             self.assertEqual(retrieved.status, "ok")
             self.assertLessEqual(
                 server._call_tool_result_bytes(retrieved),
-                server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+                server.MCP_TOOL_RESPONSE_MAX_BYTES
+                - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
             )
             retrieved_content.append(retrieved.data["content"])
             cursor = retrieved.next_cursor
@@ -4789,7 +5389,9 @@ class TestServerTools(unittest.TestCase):
                 break
         retrieved_text = "".join(retrieved_content)
         expected_text = "\n".join(
-            content.splitlines()[match["context_start_line"] - 1:match["context_end_line"]]
+            content.splitlines()[
+                match["context_start_line"] - 1 : match["context_end_line"]
+            ]
         )
         self.assertEqual(retrieved_text, expected_text)
         self.assertIn("needle", retrieved_text)
@@ -4811,7 +5413,9 @@ class TestServerTools(unittest.TestCase):
             },
         ]
         with (
-            patch.object(search_tools, "SEARCH_STRUCTURED_MATCH_MAX_BYTES", first_snippet_size),
+            patch.object(
+                search_tools, "SEARCH_STRUCTURED_MATCH_MAX_BYTES", first_snippet_size
+            ),
             patch.object(
                 server.engine,
                 "search",
@@ -4841,7 +5445,8 @@ class TestServerTools(unittest.TestCase):
         self.assertNotIn("snippet truncated", result.text)
         self.assertLessEqual(
             server._call_tool_result_bytes(result),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            server.MCP_TOOL_RESPONSE_MAX_BYTES
+            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
 
     def test_search_response_does_not_claim_snippet_truncated_when_it_fits(self):
@@ -4863,7 +5468,9 @@ class TestServerTools(unittest.TestCase):
             },
         ]
         with (
-            patch.object(search_tools, "SEARCH_STRUCTURED_MATCH_MAX_BYTES", first_snippet_size),
+            patch.object(
+                search_tools, "SEARCH_STRUCTURED_MATCH_MAX_BYTES", first_snippet_size
+            ),
             patch.object(
                 server.engine,
                 "search",
@@ -4889,11 +5496,15 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("get_capture_slice", response)
 
     def test_clear_capture_delegates_success_and_missing_results(self):
-        with patch.object(server.engine, "clear", return_value="Cleared capture 'cap'.") as clear:
+        with patch.object(
+            server.engine, "clear", return_value="Cleared capture 'cap'."
+        ) as clear:
             self.assertEqual(server.clear_captures("cap"), "Cleared capture 'cap'.")
         clear.assert_called_once_with("cap")
 
-        with patch.object(server.engine, "clear", return_value="Capture 'missing' not found."):
+        with patch.object(
+            server.engine, "clear", return_value="Capture 'missing' not found."
+        ):
             self.assertIn("not found", server.clear_captures("missing"))
 
     def test_buffer_stats_handles_unavailable_memory_metrics(self):
@@ -4901,15 +5512,22 @@ class TestServerTools(unittest.TestCase):
             server.engine,
             "get_buffer_stats",
             return_value={
-                "capture_count": 0, "max_captures": 256, "total_bytes": 0,
-                "max_buffer_bytes": 50, "total_lines": 0, "total_chunks": 0,
-                "embedding_model": "model", "embedding_model_loaded": False,
-                "embedding_cache_dir": None, "embedding_bytes": 0,
+                "capture_count": 0,
+                "max_captures": 256,
+                "total_bytes": 0,
+                "max_buffer_bytes": 50,
+                "total_lines": 0,
+                "total_chunks": 0,
+                "embedding_model": "model",
+                "embedding_model_loaded": False,
+                "embedding_cache_dir": None,
+                "embedding_bytes": 0,
                 "semantic_max_index_input_bytes": 4 * 1024 * 1024,
                 "embedding_batch_size": 16,
                 "embedding_max_batch_tokens": 4096,
                 "embedding_cpu_mem_arena_enabled": False,
-                "accounted_bytes": 0, "process_rss_bytes": None,
+                "accounted_bytes": 0,
+                "process_rss_bytes": None,
                 "unaccounted_rss_bytes": None,
             },
         ):
@@ -4958,27 +5576,29 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         duration_ms=1.0,
         structured_metrics=None,
     ):
-        summary = formatting_tools.summary_payload({
-            "status": "ok",
-            "schema_version": 1,
-            "capture_id": capture_id,
-            "label": label,
-            "source": "socket",
-            "execution_status": "captured",
-            "partial": False,
-            "content_type": "text",
-            "total_lines": line_count,
-            "byte_size": byte_size,
-            "truncated": truncated,
-            "original_byte_size": original_byte_size,
-            "command_exit_code": command_exit_code,
-            "timed_out": timed_out,
-            "duration_ms": duration_ms,
-            "keyword_signals": {},
-            "errors": [],
-            "warnings": [],
-            "structured_metrics": structured_metrics or {},
-        })
+        summary = formatting_tools.summary_payload(
+            {
+                "status": "ok",
+                "schema_version": 1,
+                "capture_id": capture_id,
+                "label": label,
+                "source": "socket",
+                "execution_status": "captured",
+                "partial": False,
+                "content_type": "text",
+                "total_lines": line_count,
+                "byte_size": byte_size,
+                "truncated": truncated,
+                "original_byte_size": original_byte_size,
+                "command_exit_code": command_exit_code,
+                "timed_out": timed_out,
+                "duration_ms": duration_ms,
+                "keyword_signals": {},
+                "errors": [],
+                "warnings": [],
+                "structured_metrics": structured_metrics or {},
+            }
+        )
         return json.dumps(summary, ensure_ascii=False, sort_keys=True)
 
     async def test_startup_probe_is_acknowledged_without_registering_tool_call(self):
@@ -4998,9 +5618,11 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
                 raise AssertionError("startup probe must not register tool work")
 
         writer = ProbeWriter()
-        with patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", address), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", token), \
-                patch.object(socket_transport, "DEFAULT_SERVICES", Services()):
+        with (
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", address),
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", token),
+            patch.object(socket_transport, "DEFAULT_SERVICES", Services()),
+        ):
             await socket_transport.handle_socket_client(FakeReader(b""), writer)
 
         self.assertEqual(writer.writes, [encode_frame(token)])
@@ -5020,10 +5642,12 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
                 raise AssertionError("startup-gated clients must not be dispatched")
 
         writer = ClientWriter()
-        with patch.object(socket_transport, "_SOCKET_STARTUP_GATED", True), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", None), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", None), \
-                patch.object(socket_transport, "DEFAULT_SERVICES", Services()):
+        with (
+            patch.object(socket_transport, "_SOCKET_STARTUP_GATED", True),
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", None),
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", None),
+            patch.object(socket_transport, "DEFAULT_SERVICES", Services()),
+        ):
             await socket_transport.handle_socket_client(FakeReader(b""), writer)
 
         response = response_json(writer)
@@ -5032,14 +5656,16 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
     async def test_startup_gate_closes_when_error_reply_fails(self):
         writer = FakeWriter()
-        with patch.object(socket_transport, "_SOCKET_STARTUP_GATED", True), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", None), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", None), \
-                patch.object(
-                    socket_transport,
-                    "_write_socket_error",
-                    new=AsyncMock(side_effect=OSError("client disconnected")),
-                ) as write_error:
+        with (
+            patch.object(socket_transport, "_SOCKET_STARTUP_GATED", True),
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", None),
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", None),
+            patch.object(
+                socket_transport,
+                "_write_socket_error",
+                new=AsyncMock(side_effect=OSError("client disconnected")),
+            ) as write_error,
+        ):
             await socket_transport.handle_socket_client(FakeReader(b""), writer)
 
         write_error.assert_awaited_once()
@@ -5058,21 +5684,31 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
             def get_extra_info(self, name, default=None):
                 return PeerSocket() if name == "socket" else default
 
-        payload = encode_frame(json.dumps({
-            "label": "startup-race",
-            "text": "client request must be preserved",
-        }).encode())
+        payload = encode_frame(
+            json.dumps(
+                {
+                    "label": "startup-race",
+                    "text": "client request must be preserved",
+                }
+            ).encode()
+        )
         writer = ClientWriter()
-        with patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", probe_address), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", token):
+        with (
+            patch.object(
+                socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", probe_address
+            ),
+            patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", token),
+        ):
             task = socket_transport.handle_socket_client(FakeReader(payload), writer)
             await task
 
         self.assertEqual(response_json(writer)["status"], "ok")
-        self.assertTrue(any(
-            capture.label == "startup-race"
-            for capture in socket_transport.engine._captures.values()
-        ))
+        self.assertTrue(
+            any(
+                capture.label == "startup-race"
+                for capture in socket_transport.engine._captures.values()
+            )
+        )
 
     async def test_client_without_peer_address_uses_regular_shutdown_path(self):
         class ShuttingDownServices:
@@ -5080,9 +5716,15 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
                 return None
 
         writer = FakeWriter()
-        with patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", "/tmp/probe.sock"), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", b"probe-token"), \
-                patch.object(socket_transport, "DEFAULT_SERVICES", ShuttingDownServices()):
+        with (
+            patch.object(
+                socket_transport, "_SOCKET_STARTUP_PROBE_ADDRESS", "/tmp/probe.sock"
+            ),
+            patch.object(
+                socket_transport, "_SOCKET_STARTUP_PROBE_TOKEN", b"probe-token"
+            ),
+            patch.object(socket_transport, "DEFAULT_SERVICES", ShuttingDownServices()),
+        ):
             await socket_transport.handle_socket_client(FakeReader(b""), writer)
 
         self.assertEqual(response_json(writer)["code"], "server_shutting_down")
@@ -5111,8 +5753,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
                 return Ticket()
 
         writer = FakeWriter()
-        with patch.object(socket_transport, "DEFAULT_SERVICES", Context()), patch.object(
-            socket_transport, "admission_gate", return_value=Gate()
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", Context()),
+            patch.object(socket_transport, "admission_gate", return_value=Gate()),
         ):
             task = socket_transport.handle_socket_client(FakeReader(b""), writer)
             try:
@@ -5155,14 +5798,21 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
             async def acquire(self, _name):
                 raise RuntimeError("admission failed")
 
-        with patch.object(socket_transport, "DEFAULT_SERVICES", context), patch.object(
-            socket_transport, "admission_gate", return_value=FailingGate()
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", context),
+            patch.object(
+                socket_transport, "admission_gate", return_value=FailingGate()
+            ),
         ):
             failed_writer = FakeWriter()
             with self.assertRaisesRegex(RuntimeError, "admission failed"):
-                await socket_transport.handle_socket_client(FakeReader(b""), failed_writer)
+                await socket_transport.handle_socket_client(
+                    FakeReader(b""), failed_writer
+                )
         self.assertEqual(context.finished, ["socket-call"])
-        self.assertEqual(response_json(failed_writer)["code"], "socket_admission_failed")
+        self.assertEqual(
+            response_json(failed_writer)["code"], "socket_admission_failed"
+        )
         self.assertTrue(failed_writer.closed)
 
         class Ticket:
@@ -5182,8 +5832,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
         gate = ClosingGate()
         writer = FakeWriter()
-        with patch.object(socket_transport, "DEFAULT_SERVICES", context), patch.object(
-            socket_transport, "admission_gate", return_value=gate
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", context),
+            patch.object(socket_transport, "admission_gate", return_value=gate),
         ):
             await socket_transport.handle_socket_client(FakeReader(b""), writer)
         self.assertEqual(response_json(writer)["code"], "server_shutting_down")
@@ -5221,13 +5872,17 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
         context = Context()
         writer = FailingCloseWriter()
-        with patch.object(socket_transport, "DEFAULT_SERVICES", context), patch.object(
-            socket_transport, "admission_gate", return_value=FailingGate()
-        ), patch.object(
-            socket_transport,
-            "_write_socket_error",
-            new=AsyncMock(side_effect=OSError("response write failed")),
-        ) as write_error:
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", context),
+            patch.object(
+                socket_transport, "admission_gate", return_value=FailingGate()
+            ),
+            patch.object(
+                socket_transport,
+                "_write_socket_error",
+                new=AsyncMock(side_effect=OSError("response write failed")),
+            ) as write_error,
+        ):
             with self.assertRaisesRegex(RuntimeError, "admission failed"):
                 await socket_transport.handle_socket_client(FakeReader(b""), writer)
 
@@ -5257,8 +5912,11 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
         context = Context()
         writer = FakeWriter()
-        with patch.object(socket_transport, "DEFAULT_SERVICES", context), patch.object(
-            socket_transport, "admission_gate", return_value=CancelledGate()
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", context),
+            patch.object(
+                socket_transport, "admission_gate", return_value=CancelledGate()
+            ),
         ):
             with self.assertRaises(asyncio.CancelledError):
                 await socket_transport.handle_socket_client(FakeReader(b""), writer)
@@ -5268,7 +5926,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(writer.closed)
 
     async def test_json_payload_returns_success_response(self):
-        payload = encode_frame(json.dumps({"label": "socket-test", "text": "hello"}).encode())
+        payload = encode_frame(
+            json.dumps({"label": "socket-test", "text": "hello"}).encode()
+        )
         with patch.object(
             server,
             "to_thread",
@@ -5296,7 +5956,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
         response = response_json(writer)
         self.assertEqual(response["code"], "server_busy")
-        self.assertEqual(len(reader.payload), len(encode_frame(b"request that must not be read")))
+        self.assertEqual(
+            len(reader.payload), len(encode_frame(b"request that must not be read"))
+        )
         self.assertTrue(writer.closed)
 
     async def test_socket_busy_response_write_failure_still_closes_client(self):
@@ -5304,8 +5966,13 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         reserved = await gate.acquire("socket_blocker")
         writer = FakeWriter()
         try:
-            with patch.object(socket_transport, "admission_gate", return_value=gate), patch.object(
-                socket_transport, "_write_socket_error", new=AsyncMock(side_effect=OSError("closed peer"))
+            with (
+                patch.object(socket_transport, "admission_gate", return_value=gate),
+                patch.object(
+                    socket_transport,
+                    "_write_socket_error",
+                    new=AsyncMock(side_effect=OSError("closed peer")),
+                ),
             ):
                 await socket_transport.handle_socket_client(FakeReader(b""), writer)
         finally:
@@ -5317,8 +5984,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         gate = BoundedAdmissionGate(max_active=1, max_queued=0)
         writer = FakeWriter()
         reader = StalledReader(FRAME_MAGIC + b"\x01")
-        with patch.object(socket_transport, "admission_gate", return_value=gate), patch.object(
-            socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0.01
+        with (
+            patch.object(socket_transport, "admission_gate", return_value=gate),
+            patch.object(socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0.01),
         ):
             await socket_transport.handle_socket_client(reader, writer)
 
@@ -5336,8 +6004,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         gate = BoundedAdmissionGate(max_active=1, max_queued=0)
         writer = BrokenWriter()
         reader = StalledReader(FRAME_MAGIC + b"\x01")
-        with patch.object(socket_transport, "admission_gate", return_value=gate), patch.object(
-            socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0.01
+        with (
+            patch.object(socket_transport, "admission_gate", return_value=gate),
+            patch.object(socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0.01),
         ):
             await socket_transport.handle_socket_client(reader, writer)
 
@@ -5367,7 +6036,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(writer.wait_closed_called)
 
     async def test_socket_response_includes_compact_summary(self):
-        payload = encode_frame(json.dumps({"label": "socket-summary", "text": "hello"}).encode())
+        payload = encode_frame(
+            json.dumps({"label": "socket-summary", "text": "hello"}).encode()
+        )
         with patch.object(
             server,
             "to_thread",
@@ -5384,18 +6055,22 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["summary"]["status"], "captured")
         self.assertNotIn("previews", response["summary"])
 
-    async def test_socket_dispatch_uses_capture_registration_and_preserves_ingest_metadata(self):
-        payload = encode_socket_request({
-            "label": "registered-socket-capture",
-            "text": "first line\nsecond line",
-            "content_type": "text",
-            "truncated": True,
-            "original_byte_size": 40,
-            "command_exit_code": 7,
-            "timed_out": True,
-            "duration_ms": 12.5,
-            "structured_metrics": {"rows": 2},
-        })
+    async def test_socket_dispatch_uses_capture_registration_and_preserves_ingest_metadata(
+        self,
+    ):
+        payload = encode_socket_request(
+            {
+                "label": "registered-socket-capture",
+                "text": "first line\nsecond line",
+                "content_type": "text",
+                "truncated": True,
+                "original_byte_size": 40,
+                "command_exit_code": 7,
+                "timed_out": True,
+                "duration_ms": 12.5,
+                "structured_metrics": {"rows": 2},
+            }
+        )
         expected_result = self.capture_tool_result(
             "cap_registered_socket",
             "registered-socket-capture",
@@ -5427,35 +6102,42 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(summary["timed_out"])
         self.assertEqual(summary["duration_ms"], 12.5)
         self.assertEqual(summary["structured_metrics"], {"rows": 2})
-        self.assertIs(offload.await_args.args[0], get_tool_registration("capture_text").function)
+        self.assertIs(
+            offload.await_args.args[0], get_tool_registration("capture_text").function
+        )
         self.assertEqual(offload.await_args.args[1], "first line\nsecond line")
-        self.assertEqual(offload.await_args.kwargs, {
-            "label": "registered-socket-capture",
-            "content_type": "text",
-            "structured_metrics": {"rows": 2},
-            "__ingest_metadata": {
-                "source": "socket",
-                "duration_ms": 12.5,
-                "truncated": True,
-                "original_byte_size": 40,
-                "command_exit_code": 7,
-                "timed_out": True,
-                "command_cancelled": False,
-                "cleanup_confirmed": None,
+        self.assertEqual(
+            offload.await_args.kwargs,
+            {
+                "label": "registered-socket-capture",
+                "content_type": "text",
+                "structured_metrics": {"rows": 2},
+                "__ingest_metadata": {
+                    "source": "socket",
+                    "duration_ms": 12.5,
+                    "truncated": True,
+                    "original_byte_size": 40,
+                    "command_exit_code": 7,
+                    "timed_out": True,
+                    "command_cancelled": False,
+                    "cleanup_confirmed": None,
+                },
             },
-        })
+        )
 
     async def test_socket_capture_error_retains_cli_command_outcome(self):
         server.engine.max_buffer_bytes = 512
-        payload = encode_socket_request({
-            "label": "L" * 600,
-            "text": "command output",
-            "command_exit_code": 9,
-            "timed_out": False,
-            "duration_ms": 4.5,
-            "command_cancelled": True,
-            "cleanup_confirmed": False,
-        })
+        payload = encode_socket_request(
+            {
+                "label": "L" * 600,
+                "text": "command output",
+                "command_exit_code": 9,
+                "timed_out": False,
+                "duration_ms": 4.5,
+                "command_cancelled": True,
+                "cleanup_confirmed": False,
+            }
+        )
 
         writer = await self.run_handler(encode_frame(payload))
 
@@ -5475,7 +6157,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
             name="capture_text",
             socket_admission_lane="socket",
             socket_request_adapter=Mock(
-                side_effect=socket_transport.SocketRequestError("invalid mapped request")
+                side_effect=socket_transport.SocketRequestError(
+                    "invalid mapped request"
+                )
             ),
             socket_response_adapter=Mock(),
             function=Mock(),
@@ -5499,7 +6183,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
     async def test_socket_response_bounds_long_command_label(self):
         long_label = "x" * 10_000
-        payload = encode_frame(json.dumps({"label": long_label, "text": "hello"}).encode())
+        payload = encode_frame(
+            json.dumps({"label": long_label, "text": "hello"}).encode()
+        )
         with patch.object(
             server,
             "to_thread",
@@ -5527,7 +6213,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         metrics = LocalMetrics(enabled=True)
         socket_transport.METRICS = metrics
         try:
-            payload = encode_frame(json.dumps({"label": "socket-metrics", "text": "hello"}).encode())
+            payload = encode_frame(
+                json.dumps({"label": "socket-metrics", "text": "hello"}).encode()
+            )
             with patch.object(
                 server,
                 "to_thread",
@@ -5546,7 +6234,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(counters["socket_response_bytes"], len(writer.writes[0]))
 
     async def test_json_payload_is_reassembled_across_socket_reads(self):
-        payload = encode_frame(json.dumps({"label": "chunked", "text": "complete payload"}).encode())
+        payload = encode_frame(
+            json.dumps({"label": "chunked", "text": "complete payload"}).encode()
+        )
         writer = FakeWriter()
         with patch.object(
             server,
@@ -5570,14 +6260,17 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         payload = encode_frame(json.dumps({"label": "escaped", "text": text}).encode())
         self.assertGreater(
             len(payload),
-            socket_transport.engine.max_buffer_bytes + socket_transport.SOCKET_PAYLOAD_OVERHEAD,
+            socket_transport.engine.max_buffer_bytes
+            + socket_transport.SOCKET_PAYLOAD_OVERHEAD,
         )
         with patch.object(
             server,
             "to_thread",
             new=AsyncMock(
                 return_value=self.capture_tool_result(
-                    "cap_escaped", "escaped", 1,
+                    "cap_escaped",
+                    "escaped",
+                    1,
                     socket_transport.engine.max_buffer_bytes,
                 )
             ),
@@ -5589,11 +6282,15 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["label"], "escaped")
 
     async def test_oversized_payload_is_rejected_across_socket_reads(self):
-        payload = encode_frame(b"x" * (
-            socket_transport.engine.max_buffer_bytes * socket_transport.SOCKET_JSON_MAX_EXPANSION
-            + socket_transport.SOCKET_PAYLOAD_OVERHEAD
-            + 1
-        ))
+        payload = encode_frame(
+            b"x"
+            * (
+                socket_transport.engine.max_buffer_bytes
+                * socket_transport.SOCKET_JSON_MAX_EXPANSION
+                + socket_transport.SOCKET_PAYLOAD_OVERHEAD
+                + 1
+            )
+        )
         writer = FakeWriter()
 
         await socket_transport.handle_socket_client(
@@ -5604,7 +6301,8 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         response = response_json(writer)
         self.assertEqual(response["status"], "error")
         enforced_limit = (
-            socket_transport.engine.max_buffer_bytes * socket_transport.SOCKET_JSON_MAX_EXPANSION
+            socket_transport.engine.max_buffer_bytes
+            * socket_transport.SOCKET_JSON_MAX_EXPANSION
             + socket_transport.SOCKET_PAYLOAD_OVERHEAD
         )
         self.assertEqual(
@@ -5617,11 +6315,15 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         metrics = LocalMetrics(enabled=True)
         socket_transport.METRICS = metrics
         try:
-            oversized = encode_frame(b"x" * (
-                socket_transport.engine.max_buffer_bytes * socket_transport.SOCKET_JSON_MAX_EXPANSION
-                + socket_transport.SOCKET_PAYLOAD_OVERHEAD
-                + 1
-            ))
+            oversized = encode_frame(
+                b"x"
+                * (
+                    socket_transport.engine.max_buffer_bytes
+                    * socket_transport.SOCKET_JSON_MAX_EXPANSION
+                    + socket_transport.SOCKET_PAYLOAD_OVERHEAD
+                    + 1
+                )
+            )
             await self.run_handler(oversized)
             truncated_header = FRAME_MAGIC + b"\x01\x00"
             await self.run_handler(truncated_header)
@@ -5634,7 +6336,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_ingest_is_offloaded_from_event_loop(self):
-        payload = encode_frame(encode_socket_request({"label": "offload-test", "text": "hello"}))
+        payload = encode_frame(
+            encode_socket_request({"label": "offload-test", "text": "hello"})
+        )
         with patch.object(
             server,
             "to_thread",
@@ -5648,30 +6352,39 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(offload.await_count, 1)
         registered_handler = offload.await_args.args[0]
-        self.assertIs(registered_handler, get_tool_registration("capture_text").function)
+        self.assertIs(
+            registered_handler, get_tool_registration("capture_text").function
+        )
         self.assertEqual(offload.await_args.args[1], "hello")
-        self.assertEqual(offload.await_args.kwargs, {
-            "label": "offload-test",
-            "content_type": "auto",
-            "structured_metrics": {},
-            "__ingest_metadata": {
-                "source": "socket",
-                "duration_ms": None,
-                "truncated": False,
-                "original_byte_size": None,
-                "command_exit_code": None,
-                "timed_out": False,
-                "command_cancelled": False,
-                "cleanup_confirmed": None,
+        self.assertEqual(
+            offload.await_args.kwargs,
+            {
+                "label": "offload-test",
+                "content_type": "auto",
+                "structured_metrics": {},
+                "__ingest_metadata": {
+                    "source": "socket",
+                    "duration_ms": None,
+                    "truncated": False,
+                    "original_byte_size": None,
+                    "command_exit_code": None,
+                    "timed_out": False,
+                    "command_cancelled": False,
+                    "cleanup_confirmed": None,
+                },
             },
-        })
+        )
 
     async def test_oversized_payload_returns_error_response(self):
-        payload = encode_frame(b"x" * (
-            socket_transport.engine.max_buffer_bytes * socket_transport.SOCKET_JSON_MAX_EXPANSION
-            + socket_transport.SOCKET_PAYLOAD_OVERHEAD
-            + 1
-        ))
+        payload = encode_frame(
+            b"x"
+            * (
+                socket_transport.engine.max_buffer_bytes
+                * socket_transport.SOCKET_JSON_MAX_EXPANSION
+                + socket_transport.SOCKET_PAYLOAD_OVERHEAD
+                + 1
+            )
+        )
 
         writer = await self.run_handler(payload)
 
@@ -5711,11 +6424,17 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
                 )
             ),
         ) as offload:
-            writer = await self.run_handler(encode_frame(json.dumps({
-                "text": "payload",
-                "label": "known-label",
-                "future_field": "ignored",
-            }).encode()))
+            writer = await self.run_handler(
+                encode_frame(
+                    json.dumps(
+                        {
+                            "text": "payload",
+                            "label": "known-label",
+                            "future_field": "ignored",
+                        }
+                    ).encode()
+                )
+            )
 
         self.assertEqual(response_json(writer)["status"], "ok")
         self.assertEqual(offload.await_args.args[1], "payload")
@@ -5744,7 +6463,9 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
             "to_thread",
             new=AsyncMock(side_effect=ValueError("invalid capture")),
         ):
-            writer = await self.run_handler(encode_frame(json.dumps({"text": "payload"}).encode()))
+            writer = await self.run_handler(
+                encode_frame(json.dumps({"text": "payload"}).encode())
+            )
 
         response = response_json(writer)
         self.assertEqual(response["status"], "error")
@@ -5758,11 +6479,15 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         socket_transport.METRICS = metrics
         socket_transport.engine.metrics = metrics
         try:
-            payload = encode_frame(json.dumps({
-                "text": "payload",
-                "truncated": True,
-                "original_byte_size": "not-an-integer",
-            }).encode())
+            payload = encode_frame(
+                json.dumps(
+                    {
+                        "text": "payload",
+                        "truncated": True,
+                        "original_byte_size": "not-an-integer",
+                    }
+                ).encode()
+            )
             writer = await self.run_handler(payload)
         finally:
             socket_transport.METRICS = original_metrics
@@ -5776,11 +6501,15 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(metrics.snapshot()["events"]["captures"], 0)
 
     async def test_invalid_socket_metrics_return_error_without_capturing_envelope(self):
-        payload = encode_frame(json.dumps({
-            "label": "invalid-metrics",
-            "text": "payload",
-            "structured_metrics": ["not", "an", "object"],
-        }).encode())
+        payload = encode_frame(
+            json.dumps(
+                {
+                    "label": "invalid-metrics",
+                    "text": "payload",
+                    "structured_metrics": ["not", "an", "object"],
+                }
+            ).encode()
+        )
 
         writer = await self.run_handler(payload)
 
@@ -5791,10 +6520,14 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(socket_transport.engine._captures, {})
 
     async def test_oversized_socket_metrics_return_typed_payload_error(self):
-        payload = encode_frame(json.dumps({
-            "text": "payload",
-            "structured_metrics": {"value": "x" * (16 * 1024)},
-        }).encode())
+        payload = encode_frame(
+            json.dumps(
+                {
+                    "text": "payload",
+                    "structured_metrics": {"value": "x" * (16 * 1024)},
+                }
+            ).encode()
+        )
 
         writer = await self.run_handler(payload)
 
@@ -5851,7 +6584,9 @@ class TestSocketServerStartup(unittest.TestCase):
 
         probe = FallbackProbe()
         with patch.object(socket_transport.tempfile, "gettempdir", return_value="/tmp"):
-            address = socket_transport._bind_socket_probe(probe, "/tmp/socket_transport.sock")
+            address = socket_transport._bind_socket_probe(
+                probe, "/tmp/socket_transport.sock"
+            )
 
         self.assertEqual(address, probe.address)
         self.assertTrue(address.startswith("/var/tmp/"))
@@ -5875,19 +6610,17 @@ class TestSocketServerStartup(unittest.TestCase):
         self.assertEqual(len(probe.attempted_addresses), 2)
 
     def test_bound_socket_verification_rejects_non_socket_descriptor(self):
-        regular_stat = os.stat_result(
-            (stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
-        )
+        regular_stat = os.stat_result((stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
         with patch.object(socket_transport.os, "fstat", return_value=regular_stat):
             with self.assertRaisesRegex(RuntimeError, "descriptor is not a socket"):
                 asyncio.run(
-                    socket_transport._verify_bound_socket_path(FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH)
+                    socket_transport._verify_bound_socket_path(
+                        FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH
+                    )
                 )
 
     def test_bound_socket_verification_rejects_wrong_listener_address(self):
-        socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
-        )
+        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
         class WrongAddressSocket(FakeBoundSocket):
             def getsockname(self):
@@ -5902,35 +6635,41 @@ class TestSocketServerStartup(unittest.TestCase):
                 )
 
     def test_bound_socket_verification_rejects_non_socket_path(self):
-        socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
-        )
-        regular_stat = os.stat_result(
-            (stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
-        )
-        with patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                patch.object(socket_transport.os, "lstat", return_value=regular_stat):
+        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
+        regular_stat = os.stat_result((stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
+        with (
+            patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+            patch.object(socket_transport.os, "lstat", return_value=regular_stat),
+        ):
             with self.assertRaisesRegex(RuntimeError, "path is not a socket"):
                 asyncio.run(
-                    socket_transport._verify_bound_socket_path(FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH)
+                    socket_transport._verify_bound_socket_path(
+                        FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH
+                    )
                 )
 
     def test_bound_socket_verification_reports_probe_os_error(self):
-        socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
-        )
+        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
-        with patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                patch.object(socket_transport.os, "lstat", return_value=socket_stat), \
-                patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                patch.object(
-                    socket_transport,
-                    "_connect_socket_probe",
-                    new=AsyncMock(side_effect=OSError("probe failed")),
-                ):
-            with self.assertRaisesRegex(RuntimeError, "Unable to verify bound socket path"):
+        with (
+            patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+            patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+            patch.object(
+                socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
+            ),
+            patch.object(
+                socket_transport,
+                "_connect_socket_probe",
+                new=AsyncMock(side_effect=OSError("probe failed")),
+            ),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, "Unable to verify bound socket path"
+            ):
                 asyncio.run(
-                    socket_transport._verify_bound_socket_path(FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH)
+                    socket_transport._verify_bound_socket_path(
+                        FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH
+                    )
                 )
 
     def test_connect_socket_probe_uses_running_loop_and_streams(self):
@@ -5944,13 +6683,19 @@ class TestSocketServerStartup(unittest.TestCase):
                 calls.append(("connect", actual_probe, path))
 
         async def exercise():
-            with patch.object(socket_transport.asyncio, "get_running_loop", return_value=Loop()), \
-                    patch.object(
-                        socket_transport.asyncio,
-                        "open_connection",
-                        new=AsyncMock(return_value=(reader, writer)),
-                    ) as open_connection:
-                result = await socket_transport._connect_socket_probe(probe, "/tmp/test.sock")
+            with (
+                patch.object(
+                    socket_transport.asyncio, "get_running_loop", return_value=Loop()
+                ),
+                patch.object(
+                    socket_transport.asyncio,
+                    "open_connection",
+                    new=AsyncMock(return_value=(reader, writer)),
+                ) as open_connection,
+            ):
+                result = await socket_transport._connect_socket_probe(
+                    probe, "/tmp/test.sock"
+                )
             self.assertEqual(result, (reader, writer))
             open_connection.assert_awaited_once_with(sock=probe)
 
@@ -5958,11 +6703,17 @@ class TestSocketServerStartup(unittest.TestCase):
         self.assertEqual(calls, [("connect", probe, "/tmp/test.sock")])
 
     def test_socket_path_lock_closes_fd_when_lock_acquisition_fails(self):
-        with patch.object(socket_transport.os, "open", return_value=41), \
-                patch.object(socket_transport.fcntl, "flock", side_effect=OSError("lock failed")), \
-                patch.object(socket_transport.os, "close") as close:
+        with (
+            patch.object(socket_transport.os, "open", return_value=41),
+            patch.object(
+                socket_transport.fcntl, "flock", side_effect=OSError("lock failed")
+            ),
+            patch.object(socket_transport.os, "close") as close,
+        ):
             with self.assertRaisesRegex(OSError, "lock failed"):
-                with socket_transport._socket_path_lock("/tmp/ephemeral-buffer-test.sock"):
+                with socket_transport._socket_path_lock(
+                    "/tmp/ephemeral-buffer-test.sock"
+                ):
                     pass
         close.assert_called_once_with(41)
 
@@ -5997,56 +6748,81 @@ class TestSocketServerStartup(unittest.TestCase):
             def run_until_complete(self, coroutine):
                 return asyncio.run(coroutine)
 
-        socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
-        )
+        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
         async def start_server(*_args, **_kwargs):
             events.append("bind")
             return Listener()
 
-        with patch.object(socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"), \
-                patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                patch.object(socket_transport.asyncio, "set_event_loop"), \
-                patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                patch.object(socket_transport.os, "lstat", return_value=socket_stat), \
-                patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(side_effect=start_server)) as start_listener, \
-                patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                patch.object(socket_transport.os, "chmod"), \
-                patch.object(socket_transport, "_socket_path_lock", return_value=Lock()), \
-                patch.object(socket_transport, "_unlink_socket_if_identity", return_value=True), \
-                patch("sys.stderr", new_callable=io.StringIO):
+        with (
+            patch.object(
+                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+            ),
+            patch.object(
+                socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()
+            ),
+            patch.object(socket_transport.asyncio, "set_event_loop"),
+            patch.object(socket_transport.os.path, "lexists", return_value=False),
+            patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+            patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+            patch.object(
+                socket_transport.asyncio,
+                "start_unix_server",
+                new=AsyncMock(side_effect=start_server),
+            ) as start_listener,
+            patch.object(
+                socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
+            ),
+            patch.object(
+                socket_transport,
+                "_connect_socket_probe",
+                new=successful_socket_probe_connector(),
+            ),
+            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport, "_socket_path_lock", return_value=Lock()),
+            patch.object(
+                socket_transport, "_unlink_socket_if_identity", return_value=True
+            ),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
             socket_transport.run_socket_server()
 
         self.assertEqual(events[:2], ["enter", "bind"])
         self.assertEqual(events[-1], "exit")
         self.assertEqual(
             start_listener.await_args.kwargs["backlog"],
-            socket_transport.MAX_ACTIVE_SOCKET_CLIENTS + socket_transport.MAX_QUEUED_SOCKET_CLIENTS,
+            socket_transport.MAX_ACTIVE_SOCKET_CLIENTS
+            + socket_transport.MAX_QUEUED_SOCKET_CLIENTS,
         )
 
     def test_disabled_socket_import_marks_startup_event_ready(self):
         disabled_settings = settings_with_environment(
             EPHEMERAL_DISABLE_SOCKET_SERVER="1"
         )
-        with patch.dict(os.environ, {"EPHEMERAL_DISABLE_SOCKET_SERVER": "1"}), \
-                patch.object(config, "_STARTUP_SETTINGS", None), \
-                patch.object(server, "SETTINGS", disabled_settings):
+        with (
+            patch.dict(os.environ, {"EPHEMERAL_DISABLE_SOCKET_SERVER": "1"}),
+            patch.object(config, "_STARTUP_SETTINGS", None),
+            patch.object(server, "SETTINGS", disabled_settings),
+        ):
             namespace = runpy.run_module(
-                "ephemeral_buffer_mcp.socket_transport", run_name="socket_disabled_import"
+                "ephemeral_buffer_mcp.socket_transport",
+                run_name="socket_disabled_import",
             )
 
         self.assertTrue(namespace["_SOCKET_STARTUP_EVENT"].is_set())
 
     def test_import_does_not_start_socket_listener(self):
-        with patch.dict(os.environ, {
-                "EPHEMERAL_DISABLE_SOCKET_SERVER": "0",
-                "EPHEMERAL_EMBEDDING_WARMUP": "0",
-        }), \
-                patch.object(config, "_STARTUP_SETTINGS", None), \
-                patch.object(socket_transport.threading, "Thread") as thread:
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "EPHEMERAL_DISABLE_SOCKET_SERVER": "0",
+                    "EPHEMERAL_EMBEDDING_WARMUP": "0",
+                },
+            ),
+            patch.object(config, "_STARTUP_SETTINGS", None),
+            patch.object(socket_transport.threading, "Thread") as thread,
+        ):
             runpy.run_module("ephemeral_buffer_mcp.server", run_name="server_import")
 
         thread.assert_not_called()
@@ -6071,32 +6847,60 @@ class TestSocketServerStartup(unittest.TestCase):
 
     def test_socket_startup_timeout_is_reported(self):
         event = SimpleNamespace(wait=lambda timeout: False)
-        with patch.object(socket_transport, "_allow_stdio_without_socket", return_value=False), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event), \
-                patch.object(socket_transport, "SOCKET_STARTUP_TIMEOUT_SECONDS", 3):
-            with self.assertRaisesRegex(SystemExit, "did not become ready within 3 seconds"):
+        with (
+            patch.object(
+                socket_transport, "_allow_stdio_without_socket", return_value=False
+            ),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event),
+            patch.object(socket_transport, "SOCKET_STARTUP_TIMEOUT_SECONDS", 3),
+        ):
+            with self.assertRaisesRegex(
+                SystemExit, "did not become ready within 3 seconds"
+            ):
                 socket_transport._require_socket_ready()
 
     def test_socket_startup_timeout_can_continue_stdio_only(self):
         event = SimpleNamespace(wait=lambda timeout: False)
-        with patch.object(socket_transport, "_allow_stdio_without_socket", return_value=True), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event), \
-                patch.object(socket_transport, "SOCKET_STARTUP_TIMEOUT_SECONDS", 3):
+        with (
+            patch.object(
+                socket_transport, "_allow_stdio_without_socket", return_value=True
+            ),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event),
+            patch.object(socket_transport, "SOCKET_STARTUP_TIMEOUT_SECONDS", 3),
+        ):
             socket_transport._require_socket_ready()
 
     def test_socket_startup_failure_is_reported_to_entrypoint(self):
         event = SimpleNamespace(wait=lambda timeout: True)
-        with patch.object(socket_transport, "_allow_stdio_without_socket", return_value=False), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event), \
-                patch.object(socket_transport, "_socket_lifecycle", return_value=("failed", "RuntimeError: unavailable")):
-            with self.assertRaisesRegex(SystemExit, "failed to start: RuntimeError: unavailable"):
+        with (
+            patch.object(
+                socket_transport, "_allow_stdio_without_socket", return_value=False
+            ),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event),
+            patch.object(
+                socket_transport,
+                "_socket_lifecycle",
+                return_value=("failed", "RuntimeError: unavailable"),
+            ),
+        ):
+            with self.assertRaisesRegex(
+                SystemExit, "failed to start: RuntimeError: unavailable"
+            ):
                 socket_transport._require_socket_ready()
 
     def test_socket_startup_failure_can_continue_stdio_only(self):
         event = SimpleNamespace(wait=lambda timeout: True)
-        with patch.object(socket_transport, "_allow_stdio_without_socket", return_value=True), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event), \
-                patch.object(socket_transport, "_socket_lifecycle", return_value=("failed", "PermissionError: denied")):
+        with (
+            patch.object(
+                socket_transport, "_allow_stdio_without_socket", return_value=True
+            ),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event),
+            patch.object(
+                socket_transport,
+                "_socket_lifecycle",
+                return_value=("failed", "PermissionError: denied"),
+            ),
+        ):
             socket_transport._require_socket_ready()
 
     def test_strict_isolation_rejects_unconfigured_startup(self):
@@ -6104,11 +6908,19 @@ class TestSocketServerStartup(unittest.TestCase):
             def close(self):
                 pass
 
-        with patch.object(socket_transport, "socket_isolation_required", return_value=True), \
-                patch.object(socket_transport, "socket_isolation_configured", return_value=False), \
-                patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                patch.object(socket_transport.asyncio, "set_event_loop"), \
-                patch("sys.stderr", new_callable=io.StringIO) as stderr:
+        with (
+            patch.object(
+                socket_transport, "socket_isolation_required", return_value=True
+            ),
+            patch.object(
+                socket_transport, "socket_isolation_configured", return_value=False
+            ),
+            patch.object(
+                socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()
+            ),
+            patch.object(socket_transport.asyncio, "set_event_loop"),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             socket_transport.run_socket_server()
 
         self.assertIn("Socket isolation is required", stderr.getvalue())
@@ -6147,7 +6959,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 finally:
                     startup_finished.set()
 
-            startup_thread = threading.Thread(target=start_unconfigured_server, daemon=True)
+            startup_thread = threading.Thread(
+                target=start_unconfigured_server, daemon=True
+            )
             completed_while_lock_was_held = False
             diagnostic = ""
 
@@ -6166,13 +6980,25 @@ class TestSocketServerStartup(unittest.TestCase):
                     stop_lock_holder()
                     self.fail("could not acquire the active session socket lock")
 
-                with patch.object(socket_transport, "SOCKET_PATH", active_socket_path), \
-                        patch.object(socket_transport, "socket_isolation_required", return_value=True), \
-                        patch.object(socket_transport, "socket_isolation_configured", return_value=False), \
-                        patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                        patch.object(socket_transport.asyncio, "set_event_loop"), \
-                        patch.object(socket_transport, "_set_socket_state"), \
-                        patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with (
+                    patch.object(socket_transport, "SOCKET_PATH", active_socket_path),
+                    patch.object(
+                        socket_transport, "socket_isolation_required", return_value=True
+                    ),
+                    patch.object(
+                        socket_transport,
+                        "socket_isolation_configured",
+                        return_value=False,
+                    ),
+                    patch.object(
+                        socket_transport.asyncio,
+                        "new_event_loop",
+                        return_value=FailingLoop(),
+                    ),
+                    patch.object(socket_transport.asyncio, "set_event_loop"),
+                    patch.object(socket_transport, "_set_socket_state"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
                     startup_thread.start()
                     completed_while_lock_was_held = startup_finished.wait(timeout=10)
                     stop_lock_holder()
@@ -6183,7 +7009,10 @@ class TestSocketServerStartup(unittest.TestCase):
                 if startup_thread.ident is not None:
                     startup_thread.join(timeout=30)
 
-            self.assertTrue(completed_while_lock_was_held, "startup waited for the active session's socket lock")
+            self.assertTrue(
+                completed_while_lock_was_held,
+                "startup waited for the active session's socket lock",
+            )
             self.assertFalse(startup_thread.is_alive())
             self.assertIn("Socket isolation is required", diagnostic)
 
@@ -6224,11 +7053,17 @@ class TestSocketServerStartup(unittest.TestCase):
                         pass
 
                 started_at = time.monotonic()
-                with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                        patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                        patch.object(socket_transport.asyncio, "set_event_loop"), \
-                        patch.object(socket_transport, "_set_socket_state"), \
-                        patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with (
+                    patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                    patch.object(
+                        socket_transport.asyncio,
+                        "new_event_loop",
+                        return_value=FailingLoop(),
+                    ),
+                    patch.object(socket_transport.asyncio, "set_event_loop"),
+                    patch.object(socket_transport, "_set_socket_state"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
                     socket_transport.run_socket_server()
                 elapsed = time.monotonic() - started_at
                 diagnostic = stderr.getvalue()
@@ -6264,12 +7099,20 @@ class TestSocketServerStartup(unittest.TestCase):
                 stale_listener.close()
                 self.skipTest(f"Unix socket bind unavailable: {exc}")
             stale_listener.close()
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.socket, "socket", return_value=Probe()), \
-                    patch.object(socket_transport.os, "unlink", side_effect=unlink) as unlink_mock, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.socket, "socket", return_value=Probe()),
+                patch.object(
+                    socket_transport.os, "unlink", side_effect=unlink
+                ) as unlink_mock,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
         return stderr.getvalue(), unlink_mock
 
@@ -6312,11 +7155,17 @@ class TestSocketServerStartup(unittest.TestCase):
                     pass
 
             for path in paths:
-                with self.subTest(path=path), \
-                        patch.object(socket_transport, "SOCKET_PATH", str(path)), \
-                        patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                        patch.object(socket_transport.asyncio, "set_event_loop"), \
-                        patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with (
+                    self.subTest(path=path),
+                    patch.object(socket_transport, "SOCKET_PATH", str(path)),
+                    patch.object(
+                        socket_transport.asyncio,
+                        "new_event_loop",
+                        return_value=FailingLoop(),
+                    ),
+                    patch.object(socket_transport.asyncio, "set_event_loop"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
                     socket_transport.run_socket_server()
 
                 self.assertTrue(os.path.lexists(path))
@@ -6349,14 +7198,26 @@ class TestSocketServerStartup(unittest.TestCase):
                 def close(self):
                     pass
 
-            with patch.object(socket_transport, "SOCKET_PATH", str(socket_path)), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=True), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[initial_stat, replacement_stat]), \
-                    patch.object(socket_transport.socket, "socket", return_value=RefusingProbe()), \
-                    patch.object(socket_transport.os, "unlink") as unlink, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", str(socket_path)),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[initial_stat, replacement_stat],
+                ),
+                patch.object(
+                    socket_transport.socket, "socket", return_value=RefusingProbe()
+                ),
+                patch.object(socket_transport.os, "unlink") as unlink,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
             unlink.assert_not_called()
@@ -6390,13 +7251,25 @@ class TestSocketServerStartup(unittest.TestCase):
                 def close(self):
                     pass
 
-            with patch.object(socket_transport, "SOCKET_PATH", str(socket_path)), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=True), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[initial_stat, FileNotFoundError()]), \
-                    patch.object(socket_transport.socket, "socket", return_value=RefusingProbe()), \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", str(socket_path)),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[initial_stat, FileNotFoundError()],
+                ),
+                patch.object(
+                    socket_transport.socket, "socket", return_value=RefusingProbe()
+                ),
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
             self.assertIn("socket unavailable", stderr.getvalue())
@@ -6430,14 +7303,26 @@ class TestSocketServerStartup(unittest.TestCase):
                 def close(self):
                     pass
 
-            with patch.object(socket_transport, "SOCKET_PATH", str(socket_path)), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=True), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[initial_stat, replacement_stat]), \
-                    patch.object(socket_transport.socket, "socket", return_value=RefusingProbe()), \
-                    patch.object(socket_transport.os, "unlink") as unlink, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", str(socket_path)),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[initial_stat, replacement_stat],
+                ),
+                patch.object(
+                    socket_transport.socket, "socket", return_value=RefusingProbe()
+                ),
+                patch.object(socket_transport.os, "unlink") as unlink,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
             unlink.assert_not_called()
@@ -6460,18 +7345,27 @@ class TestSocketServerStartup(unittest.TestCase):
                 self.skipTest(f"Unix socket bind unavailable: {exc}")
             listener.listen()
             try:
+
                 class FailingLoop:
                     def close(self):
                         pass
 
                     def run_until_complete(self, coroutine):
                         coroutine.close()
-                        raise AssertionError("startup should stop before event loop execution")
+                        raise AssertionError(
+                            "startup should stop before event loop execution"
+                        )
 
-                with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                        patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                        patch.object(socket_transport.asyncio, "set_event_loop"), \
-                        patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with (
+                    patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                    patch.object(
+                        socket_transport.asyncio,
+                        "new_event_loop",
+                        return_value=FailingLoop(),
+                    ),
+                    patch.object(socket_transport.asyncio, "set_event_loop"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
                     socket_transport.run_socket_server()
                 self.assertIn("Socket already in use", stderr.getvalue())
             finally:
@@ -6498,10 +7392,16 @@ class TestSocketServerStartup(unittest.TestCase):
                     coroutine.close()
                     raise RuntimeError("socket unavailable")
 
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch("sys.stderr", new_callable=io.StringIO):
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
                 socket_transport.run_socket_server()
 
             self.assertFalse(os.path.exists(socket_path))
@@ -6516,15 +7416,27 @@ class TestSocketServerStartup(unittest.TestCase):
                 raise RuntimeError("socket unavailable")
 
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(socket_transport, "SOCKET_PATH", os.path.join(directory, "ephemeral.sock")), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(
+                    socket_transport,
+                    "SOCKET_PATH",
+                    os.path.join(directory, "ephemeral.sock"),
+                ),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
         self.assertIn("Socket server error: socket unavailable", stderr.getvalue())
         self.assertEqual(socket_transport._socket_lifecycle()[0], "failed")
-        self.assertIn("RuntimeError: socket unavailable", socket_transport._socket_lifecycle()[1])
+        self.assertIn(
+            "RuntimeError: socket unavailable", socket_transport._socket_lifecycle()[1]
+        )
 
     def test_successful_startup_runs_listener_until_shutdown(self):
         test_case = self
@@ -6553,25 +7465,57 @@ class TestSocketServerStartup(unittest.TestCase):
             socket_path = os.path.join(directory, "ephemeral.sock")
             source_stat = os.stat(__file__)
             socket_stat = os.stat_result(
-                (stat.S_IFSOCK | 0o600, source_stat.st_ino, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+                (
+                    stat.S_IFSOCK | 0o600,
+                    source_stat.st_ino,
+                    source_stat.st_dev,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                )
             )
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=Listener())) as start, \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=socket_stat) as fstat, \
-                    patch.object(socket_transport.os, "lstat", return_value=socket_stat), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                    patch.object(socket_transport.os, "chmod") as chmod, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=Listener()),
+                ) as start,
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(
+                    socket_transport.os, "fstat", return_value=socket_stat
+                ) as fstat,
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
         start.assert_awaited_once_with(
             socket_transport.handle_socket_client,
             path=socket_path,
-            backlog=socket_transport.MAX_ACTIVE_SOCKET_CLIENTS + socket_transport.MAX_QUEUED_SOCKET_CLIENTS,
+            backlog=socket_transport.MAX_ACTIVE_SOCKET_CLIENTS
+            + socket_transport.MAX_QUEUED_SOCKET_CLIENTS,
         )
         fstat.assert_any_call(41)
         chmod.assert_called_once_with(socket_path, 0o600)
@@ -6604,20 +7548,32 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=listener)), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "chmod") as chmod, \
-                    patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=listener),
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
         self.assertTrue(listener.closed)
         chmod.assert_not_called()
         cleanup.assert_not_called()
-        self.assertIn("Unix socket listener has no bound socket descriptor", stderr.getvalue())
+        self.assertIn(
+            "Unix socket listener has no bound socket descriptor", stderr.getvalue()
+        )
 
     def test_path_replacement_during_listener_verification_fails_before_tracking(self):
         class Listener:
@@ -6634,7 +7590,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 return False
 
             async def serve_forever(self):
-                raise AssertionError("listener must not serve after an identity mismatch")
+                raise AssertionError(
+                    "listener must not serve after an identity mismatch"
+                )
 
         class RunningLoop:
             def close(self):
@@ -6652,18 +7610,40 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=listener)), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=bound_stat), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[bound_stat, replacement_stat]), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                    patch.object(socket_transport.os, "chmod") as chmod, \
-                    patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=listener),
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=bound_stat),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[bound_stat, replacement_stat],
+                ),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
         self.assertTrue(listener.closed)
@@ -6682,7 +7662,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 return False
 
             async def serve_forever(self):
-                raise AssertionError("listener must not serve without a probe acknowledgement")
+                raise AssertionError(
+                    "listener must not serve without a probe acknowledgement"
+                )
 
         class RunningLoop:
             def close(self):
@@ -6697,27 +7679,43 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=listener)), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                    patch.object(socket_transport.os, "lstat", return_value=socket_stat), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(
-                        socket_transport,
-                        "_connect_socket_probe",
-                        new=successful_socket_probe_connector(b"wrong-token"),
-                    ), \
-                    patch.object(socket_transport.os, "chmod") as chmod, \
-                    patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup, \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=listener),
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(b"wrong-token"),
+                ),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
         chmod.assert_not_called()
         cleanup.assert_not_called()
-        self.assertIn("Socket path did not acknowledge the bound listener", stderr.getvalue())
+        self.assertIn(
+            "Socket path did not acknowledge the bound listener", stderr.getvalue()
+        )
 
     def test_shutdown_removes_socket_owned_by_listener(self):
         class Listener:
@@ -6740,24 +7738,59 @@ class TestSocketServerStartup(unittest.TestCase):
                 return asyncio.run(coroutine)
 
         socket_stat = os.stat(__file__)
-        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, socket_stat.st_ino, socket_stat.st_dev, 1, 0, 0, 0, 0, 0, 0))
+        socket_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                socket_stat.st_ino,
+                socket_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                    patch.object(socket_transport.os, "lstat", return_value=socket_stat), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=Listener())), \
-                    patch.object(socket_transport.os, "chmod"), \
-                    patch.object(socket_transport, "_unlink_socket_if_identity", return_value=True) as cleanup, \
-                    patch("sys.stderr", new_callable=io.StringIO):
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=Listener()),
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity", return_value=True
+                ) as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
                 socket_transport.run_socket_server()
 
-        cleanup.assert_called_once_with(socket_path, (socket_stat.st_dev, socket_stat.st_ino))
+        cleanup.assert_called_once_with(
+            socket_path, (socket_stat.st_dev, socket_stat.st_ino)
+        )
 
     def test_shutdown_tolerates_socket_already_removed(self):
         class Listener:
@@ -6781,26 +7814,65 @@ class TestSocketServerStartup(unittest.TestCase):
 
         source_stat = os.stat(__file__)
         socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, source_stat.st_ino, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         )
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[socket_stat, socket_stat, socket_stat]), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=Listener())), \
-                    patch.object(socket_transport.os, "chmod"), \
-                    patch.object(socket_transport, "_unlink_socket_if_identity", side_effect=FileNotFoundError()), \
-                    patch.object(socket_transport.os, "unlink") as unlink, \
-                    patch("sys.stderr", new_callable=io.StringIO):
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[socket_stat, socket_stat, socket_stat],
+                ),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=Listener()),
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(
+                    socket_transport,
+                    "_unlink_socket_if_identity",
+                    side_effect=FileNotFoundError(),
+                ),
+                patch.object(socket_transport.os, "unlink") as unlink,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
                 socket_transport.run_socket_server()
 
-        self.assertFalse(any(call.args == (socket_path,) for call in unlink.call_args_list))
+        self.assertFalse(
+            any(call.args == (socket_path,) for call in unlink.call_args_list)
+        )
 
     def test_shutdown_tolerates_socket_removed_before_final_revalidation(self):
         class Listener:
@@ -6824,22 +7896,55 @@ class TestSocketServerStartup(unittest.TestCase):
 
         source_stat = os.stat(__file__)
         socket_stat = os.stat_result(
-            (stat.S_IFSOCK | 0o600, source_stat.st_ino, source_stat.st_dev, 1, 0, 0, 0, 0, 0, 0)
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         )
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=socket_stat), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[socket_stat, socket_stat, FileNotFoundError()]), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=Listener())), \
-                    patch.object(socket_transport.os, "chmod"), \
-                    patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup, \
-                    patch("sys.stderr", new_callable=io.StringIO):
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[socket_stat, socket_stat, FileNotFoundError()],
+                ),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=Listener()),
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
                 socket_transport.run_socket_server()
 
         cleanup.assert_not_called()
@@ -6865,25 +7970,75 @@ class TestSocketServerStartup(unittest.TestCase):
                 return asyncio.run(coroutine)
 
         bound_stat = os.stat(__file__)
-        bound_stat = os.stat_result((stat.S_IFSOCK | 0o600, bound_stat.st_ino, bound_stat.st_dev, 1, 0, 0, 0, 0, 0, 0))
-        replacement_stat = os.stat_result((stat.S_IFSOCK | 0o600, bound_stat.st_ino + 1, bound_stat.st_dev, 1, 0, 0, 0, 0, 0, 0))
+        bound_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                bound_stat.st_ino,
+                bound_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        replacement_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                bound_stat.st_ino + 1,
+                bound_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.os.path, "lexists", return_value=False), \
-                    patch.object(socket_transport.os, "fstat", return_value=bound_stat), \
-                    patch.object(socket_transport.os, "lstat", side_effect=[bound_stat, bound_stat, replacement_stat]), \
-                    patch.object(socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()), \
-                    patch.object(socket_transport, "_connect_socket_probe", new=successful_socket_probe_connector()), \
-                    patch.object(socket_transport.asyncio, "start_unix_server", new=AsyncMock(return_value=Listener())), \
-                    patch.object(socket_transport.os, "chmod"), \
-                    patch.object(socket_transport.os, "unlink") as unlink, \
-                    patch("sys.stderr", new_callable=io.StringIO):
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=bound_stat),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[bound_stat, bound_stat, replacement_stat],
+                ),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=AsyncMock(return_value=Listener()),
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "unlink") as unlink,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
                 socket_transport.run_socket_server()
 
-        self.assertFalse(any(call.args == (socket_path,) for call in unlink.call_args_list))
+        self.assertFalse(
+            any(call.args == (socket_path,) for call in unlink.call_args_list)
+        )
 
     def test_socket_probe_failure_is_reported(self):
         class FailingLoop:
@@ -6900,11 +8055,19 @@ class TestSocketServerStartup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "not-a-socket")
             Path(socket_path).write_text("occupied", encoding="utf-8")
-            with patch.object(socket_transport, "SOCKET_PATH", socket_path), \
-                    patch.object(socket_transport.asyncio, "new_event_loop", return_value=FailingLoop()), \
-                    patch.object(socket_transport.asyncio, "set_event_loop"), \
-                    patch.object(socket_transport.socket, "socket", return_value=FailingProbe()), \
-                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=FailingLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.socket, "socket", return_value=FailingProbe()
+                ),
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 socket_transport.run_socket_server()
 
         self.assertIn("not a Unix socket", stderr.getvalue())
@@ -6943,17 +8106,27 @@ class TestSocketServerStartup(unittest.TestCase):
             created_contexts.append(context)
             return mcp_app
 
-        runtime_settings = settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0")
-        with patch.dict(os.environ, {"EPHEMERAL_DISABLE_SOCKET_SERVER": "0"}), \
-                patch.object(config, "_STARTUP_SETTINGS", None), \
-                patch.object(server, "SETTINGS", runtime_settings), \
-                patch.object(socket_transport, "SETTINGS", runtime_settings), \
-                patch.object(server.DEFAULT_SERVICES, "start"), \
-                patch.object(server.DEFAULT_SERVICES, "close"), \
-                patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", ReadyEvent()), \
-                patch.object(socket_transport.threading, "Thread", return_value=fake_thread), \
-                patch.object(mcp_transport, "create_mcp_server", side_effect=create_mcp_app), \
-                patch.object(mcp_transport, "_refresh_mcp_instructions") as refresh_instructions:
+        runtime_settings = settings_with_environment(
+            EPHEMERAL_DISABLE_SOCKET_SERVER="0"
+        )
+        with (
+            patch.dict(os.environ, {"EPHEMERAL_DISABLE_SOCKET_SERVER": "0"}),
+            patch.object(config, "_STARTUP_SETTINGS", None),
+            patch.object(server, "SETTINGS", runtime_settings),
+            patch.object(socket_transport, "SETTINGS", runtime_settings),
+            patch.object(server.DEFAULT_SERVICES, "start"),
+            patch.object(server.DEFAULT_SERVICES, "close"),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", ReadyEvent()),
+            patch.object(
+                socket_transport.threading, "Thread", return_value=fake_thread
+            ),
+            patch.object(
+                mcp_transport, "create_mcp_server", side_effect=create_mcp_app
+            ),
+            patch.object(
+                mcp_transport, "_refresh_mcp_instructions"
+            ) as refresh_instructions,
+        ):
             with self.assertRaises(SystemExit) as raised:
                 runpy.run_module("ephemeral_buffer_mcp.server", run_name="__main__")
 
@@ -6966,15 +8139,20 @@ class TestSocketServerStartup(unittest.TestCase):
         mcp_app.run.assert_called_once_with()
 
     def test_module_entrypoint_rejects_missing_required_isolation(self):
-        with patch.dict(
-            os.environ,
-            {"EPHEMERAL_REQUIRE_ISOLATION": "1"},
-            clear=True,
-        ), patch.object(config, "_STARTUP_SETTINGS", None), \
-                patch.object(server, "SETTINGS", settings_with_environment(
-                    EPHEMERAL_REQUIRE_ISOLATION="1"
-                )), \
-                self.assertRaisesRegex(SystemExit, "Socket isolation is required"):
+        with (
+            patch.dict(
+                os.environ,
+                {"EPHEMERAL_REQUIRE_ISOLATION": "1"},
+                clear=True,
+            ),
+            patch.object(config, "_STARTUP_SETTINGS", None),
+            patch.object(
+                server,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_REQUIRE_ISOLATION="1"),
+            ),
+            self.assertRaisesRegex(SystemExit, "Socket isolation is required"),
+        ):
             runpy.run_module("ephemeral_buffer_mcp.server", run_name="__main__")
 
 

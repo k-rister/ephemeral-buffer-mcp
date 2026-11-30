@@ -12,8 +12,15 @@ import subprocess
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
-from ephemeral_buffer_mcp.server import SOCKET_JSON_MAX_EXPANSION, SOCKET_PAYLOAD_OVERHEAD
-from ephemeral_buffer_mcp.socket_protocol import FRAME_HEADER_SIZE, decode_header, encode_frame
+from ephemeral_buffer_mcp.server import (
+    SOCKET_JSON_MAX_EXPANSION,
+    SOCKET_PAYLOAD_OVERHEAD,
+)
+from ephemeral_buffer_mcp.socket_protocol import (
+    FRAME_HEADER_SIZE,
+    decode_header,
+    encode_frame,
+)
 from tests.paths import REPOSITORY_ROOT
 
 PROJECT_ROOT = REPOSITORY_ROOT
@@ -41,15 +48,20 @@ class TestEndToEndPipe(unittest.TestCase):
             )
             execution_state_dir = temp_root / "executions"
             test_env = os.environ.copy()
-            test_env.update({
-                "PYTHONPATH": os.pathsep.join(
-                    filter(None, [str(PROJECT_ROOT / "src"), test_env.get("PYTHONPATH", "")])
-                ),
-                "EPHEMERAL_SOCKET_PATH": str(isolated_socket_path),
-                "EPHEMERAL_EXECUTION_STATE_DIR": str(execution_state_dir),
-                "EPHEMERAL_DISABLE_SOCKET_SERVER": "0",
-                "EPHEMERAL_MAX_BUFFER_BYTES": "1024",
-            })
+            test_env.update(
+                {
+                    "PYTHONPATH": os.pathsep.join(
+                        filter(
+                            None,
+                            [str(PROJECT_ROOT / "src"), test_env.get("PYTHONPATH", "")],
+                        )
+                    ),
+                    "EPHEMERAL_SOCKET_PATH": str(isolated_socket_path),
+                    "EPHEMERAL_EXECUTION_STATE_DIR": str(execution_state_dir),
+                    "EPHEMERAL_DISABLE_SOCKET_SERVER": "0",
+                    "EPHEMERAL_MAX_BUFFER_BYTES": "1024",
+                }
+            )
 
             proc = subprocess.Popen(
                 [sys.executable, "-m", "ephemeral_buffer_mcp.server"],
@@ -64,7 +76,10 @@ class TestEndToEndPipe(unittest.TestCase):
                     self._wait_for_socket_error(proc, expected_socket_error)
                 else:
                     deadline = time.monotonic() + 30
-                    while not isolated_socket_path.exists() and time.monotonic() < deadline:
+                    while (
+                        not isolated_socket_path.exists()
+                        and time.monotonic() < deadline
+                    ):
                         time.sleep(0.1)
 
                     self.assertTrue(
@@ -86,7 +101,9 @@ class TestEndToEndPipe(unittest.TestCase):
         captured = bytearray()
         while True:
             remaining = deadline - time.monotonic()
-            self.assertGreater(remaining, 0, f"server did not report {expected_error!r}")
+            self.assertGreater(
+                remaining, 0, f"server did not report {expected_error!r}"
+            )
             readable, _writable, _exceptional = select.select(
                 [proc.stderr.fileno()], [], [], remaining
             )
@@ -110,7 +127,13 @@ class TestEndToEndPipe(unittest.TestCase):
             )
 
             pipe_proc = subprocess.run(
-                [sys.executable, "-m", "ephemeral_buffer_mcp.cli", "--label", "order-tests"],
+                [
+                    sys.executable,
+                    "-m",
+                    "ephemeral_buffer_mcp.cli",
+                    "--label",
+                    "order-tests",
+                ],
                 input=simulated_log,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -144,13 +167,16 @@ class TestEndToEndPipe(unittest.TestCase):
             try:
                 oversized_socket.connect(isolated_socket_path)
                 try:
-                    oversized_socket.sendall(encode_frame(
-                        b"x" * (
-                            1024 * SOCKET_JSON_MAX_EXPANSION
-                            + SOCKET_PAYLOAD_OVERHEAD
-                            + 1
+                    oversized_socket.sendall(
+                        encode_frame(
+                            b"x"
+                            * (
+                                1024 * SOCKET_JSON_MAX_EXPANSION
+                                + SOCKET_PAYLOAD_OVERHEAD
+                                + 1
+                            )
                         )
-                    ))
+                    )
                 except BrokenPipeError:
                     # The server may close as soon as it observes the bounded read.
                     pass
@@ -163,9 +189,13 @@ class TestEndToEndPipe(unittest.TestCase):
             self.assertIn("exceed", response)
 
     def test_pipe_to_socket_preserves_inherited_live_socket(self):
-        with tempfile.TemporaryDirectory(prefix="ephemeral-buffer-inherited-") as temp_dir:
+        with tempfile.TemporaryDirectory(
+            prefix="ephemeral-buffer-inherited-"
+        ) as temp_dir:
             inherited_socket_path = Path(temp_dir) / "inherited.sock"
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as inherited_listener:
+            with socket.socket(
+                socket.AF_UNIX, socket.SOCK_STREAM
+            ) as inherited_listener:
                 inherited_listener.bind(str(inherited_socket_path))
                 inherited_listener.listen()
                 with self._isolated_server(
@@ -193,7 +223,9 @@ class TestEndToEndPipe(unittest.TestCase):
 
     def test_pipe_to_socket_preserves_inherited_regular_file(self):
         original_contents = b"leave this inherited file alone\n"
-        with tempfile.TemporaryDirectory(prefix="ephemeral-buffer-inherited-") as temp_dir:
+        with tempfile.TemporaryDirectory(
+            prefix="ephemeral-buffer-inherited-"
+        ) as temp_dir:
             inherited_file_path = Path(temp_dir) / "inherited.sock"
             inherited_file_path.write_bytes(original_contents)
             with self._isolated_server(

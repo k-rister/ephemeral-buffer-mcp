@@ -40,8 +40,13 @@ class _CaptureStore:
     def get_retained_capture(self, capture_id: str) -> Optional[SemanticCaptureLease]:
         return self.captures.get(capture_id)
 
-    def publish_embeddings(self, capture: SemanticCaptureLease, embeddings: Any) -> bool:
-        if self.captures.get(capture.capture_id) is not capture or capture.embeddings is not None:
+    def publish_embeddings(
+        self, capture: SemanticCaptureLease, embeddings: Any
+    ) -> bool:
+        if (
+            self.captures.get(capture.capture_id) is not capture
+            or capture.embeddings is not None
+        ):
             return False
         capture.embeddings = embeddings
         capture.semantic_index_state = "ready"
@@ -217,7 +222,9 @@ class TestSemanticIndexCoordinator(unittest.TestCase):
                 coordinator.capture_removed_locked(queued.capture_id, "evicted")
                 self.assertNotIn(queued.capture_id, coordinator._prefetch_queue)
                 self.assertEqual(queued.semantic_index_state, "not-requested")
-                self.assertIn("semantic_prefetch:1", coordinator.shutdown(0)["unfinished_work"])
+                self.assertIn(
+                    "semantic_prefetch:1", coordinator.shutdown(0)["unfinished_work"]
+                )
 
                 release_embedding.set()
                 report = coordinator.shutdown(2)
@@ -247,15 +254,19 @@ class TestSemanticIndexCoordinator(unittest.TestCase):
     def test_model_load_backoff_and_retry_are_coordinator_state(self):
         coordinator, _store = self._coordinator()
         loaded_model = object()
-        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                patch.object(semantic_index, "_load_semantic_dependencies"), \
-                patch.object(
-                    semantic_index,
-                    "TextEmbedding",
-                    side_effect=[RuntimeError("model load failed"), loaded_model],
-                ) as embedding, \
-                patch.object(semantic_index.time, "monotonic", side_effect=[100.0, 110.0, 161.0]), \
-                patch("sys.stderr", new_callable=io.StringIO):
+        with (
+            patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False),
+            patch.object(semantic_index, "_load_semantic_dependencies"),
+            patch.object(
+                semantic_index,
+                "TextEmbedding",
+                side_effect=[RuntimeError("model load failed"), loaded_model],
+            ) as embedding,
+            patch.object(
+                semantic_index.time, "monotonic", side_effect=[100.0, 110.0, 161.0]
+            ),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
             with self.assertRaisesRegex(RuntimeError, "model load failed"):
                 coordinator._get_embedding_model()
             with self.assertRaisesRegex(RuntimeError, "retry backoff"):

@@ -23,15 +23,13 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install --no-deps -e .
 ```
 
-Run the pinned linter and shell syntax checks with:
+Run the pinned linter, formatter check, and shell syntax checks with:
 
 ```bash
 .venv/bin/ruff check --no-cache .
+.venv/bin/ruff format --check .
 find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
 ```
-
-Repository-wide `ruff format --check .` is intentionally not a required check
-yet; it will be enabled after the formatting migration tracked in issue #581.
 
 Runtime code lives in `src/ephemeral_buffer_mcp/`. The supported Python
 embedding API is the package-level `create_mcp_server` and

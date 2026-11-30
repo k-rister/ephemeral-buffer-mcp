@@ -71,9 +71,9 @@ MCP_TOOL_LIST_CACHE_TTL_MS = 300_000
 MCP_TOOL_LIST_CACHE_HINTS = {
     "tools/list": CacheHint(ttl_ms=MCP_TOOL_LIST_CACHE_TTL_MS, scope="public"),
 }
-_MCP_SESSION_SCOPE_FALLBACK: OrderedDict[int, tuple[Any, tuple[str, dict[str, str]]]] = (
-    OrderedDict()
-)
+_MCP_SESSION_SCOPE_FALLBACK: OrderedDict[
+    int, tuple[Any, tuple[str, dict[str, str]]]
+] = OrderedDict()
 
 
 @contextmanager
@@ -278,12 +278,10 @@ def _fit_tool_envelope(
     shortened = envelope.model_copy(update={"data": {}, "truncated": True})
     low = 0
     high = max_bytes
-    best = shortened.model_copy(update={"text": marker[:max(0, max_bytes // 4)]})
+    best = shortened.model_copy(update={"text": marker[: max(0, max_bytes // 4)]})
     while low <= high:
         middle = (low + high) // 2
-        candidate_text = truncate_utf8_with_marker(
-            envelope.text or "", middle, marker
-        )
+        candidate_text = truncate_utf8_with_marker(envelope.text or "", middle, marker)
         if candidate_text is None:
             candidate_text = ""
         candidate = shortened.model_copy(update={"text": candidate_text})
@@ -359,7 +357,9 @@ def _correlate_json_error(text: Any, call_id: str) -> Any:
     details = dict(details) if isinstance(details, dict) else {}
     details["call_id"] = call_id
     payload["error"]["details"] = details
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
 
 
 def create_mcp_server(context: "ServiceContext | None" = None):
@@ -455,14 +455,13 @@ def _register_mcp_tool_for_app(
             legacy_error_code = registration.legacy_error_code
     mcp_admission_lane = mcp_admission_lane or "mcp"
     if result_policy is None:
-        raise ValueError(
-            f"tool {name!r} must declare an explicit result_policy"
-        )
+        raise ValueError(f"tool {name!r} must declare an explicit result_policy")
     if result_policy not in {"structured_envelope", "legacy_text"}:
         raise ValueError(f"unknown tool result policy: {result_policy}")
     if text_policy is None:
         text_policy = "compact"
     background_execution = bool(background_execution)
+
     # Reuse the registration behavior installed by the decorator factory.
     @_reset_supplied_arguments_after_adapter
     @wraps(function)
@@ -567,7 +566,9 @@ def _register_mcp_tool_for_app(
                     except Exception:
                         return await unexpected_tool_failure(ticket, call_id)
                     if not isinstance(response, ToolResponseEnvelope):
-                        raise TypeError("structured_result_factory must return ToolResponseEnvelope")
+                        raise TypeError(
+                            "structured_result_factory must return ToolResponseEnvelope"
+                        )
                 else:
                     dispatch_function = function
                     dispatch_kwargs = kwargs
@@ -667,6 +668,7 @@ def _register_mcp_tool_for_app(
             adapter.__annotations__["return"] = return_annotation
         else:
             adapter.__annotations__.pop("return", None)
+
     @contextmanager
     def validation_scope():
         with _activate_service_context(service_context):
@@ -710,6 +712,7 @@ def _register_mcp_tool_for_app(
         validation_observer=observe_validation_failure,
     )
 
+
 def _mcp_instructions(context: "ServiceContext | None" = None) -> str:
     """Return the session-specific socket state for client initialization."""
     if context is None:
@@ -719,7 +722,9 @@ def _mcp_instructions(context: "ServiceContext | None" = None) -> str:
         isolation_required = context.settings.socket_require_isolation.value
         isolation_configured = context.settings.identity.isolation_configured
     if isolation_required and not isolation_configured:
-        isolation = "Socket isolation is required but not configured; startup must fail."
+        isolation = (
+            "Socket isolation is required but not configured; startup must fail."
+        )
     elif isolation_configured:
         isolation = "Socket isolation is configured for this session."
     else:
@@ -733,7 +738,9 @@ def _mcp_instructions(context: "ServiceContext | None" = None) -> str:
     return f"{isolation} {socket_status}"
 
 
-def _refresh_mcp_instructions(app=None, context: "ServiceContext | None" = None) -> None:
+def _refresh_mcp_instructions(
+    app=None, context: "ServiceContext | None" = None
+) -> None:
     """Refresh client guidance immediately before MCP request serving."""
     target = app or mcp
     _refresh_mcpserver_instructions(target, _mcp_instructions(context))

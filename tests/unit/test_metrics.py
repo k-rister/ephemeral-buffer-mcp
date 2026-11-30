@@ -6,7 +6,12 @@ import unittest
 from unittest.mock import patch
 
 from ephemeral_buffer_mcp.engine import EphemeralEngine
-from ephemeral_buffer_mcp.metrics import MAX_SCOPE_STATES, MAX_SNAPSHOT_TOKENS, LocalMetrics, metrics_enabled
+from ephemeral_buffer_mcp.metrics import (
+    MAX_SCOPE_STATES,
+    MAX_SNAPSHOT_TOKENS,
+    LocalMetrics,
+    metrics_enabled,
+)
 
 
 TEST_TOOL_NAMES = ("capture_file", "start_execution", "get_runtime_diagnostics")
@@ -60,9 +65,7 @@ class TestMetrics(unittest.TestCase):
                 metrics.record_capture_removal(("count", "bytes", "chunks"))
                 metrics.record_capture_removal(("clear",))
                 metrics.record_capture_removal(("budget",))
-                in_flight = metrics.snapshot(
-                    since_snapshot=baseline["snapshot_token"]
-                )
+                in_flight = metrics.snapshot(since_snapshot=baseline["snapshot_token"])
                 self.assertEqual(
                     in_flight["capture_removals_by_reason"],
                     {"count": 0, "bytes": 0, "chunks": 0, "clear": 0, "budget": 0},
@@ -97,9 +100,7 @@ class TestMetrics(unittest.TestCase):
             baseline = metrics.snapshot(include_snapshot_token=True)
             with metrics.measure("capture_text"):
                 metrics.record_capture_rejection(("bytes",))
-                in_flight = metrics.snapshot(
-                    since_snapshot=baseline["snapshot_token"]
-                )
+                in_flight = metrics.snapshot(since_snapshot=baseline["snapshot_token"])
                 self.assertEqual(
                     in_flight["capture_rejections_by_reason"],
                     {"bytes": 0, "chunks": 0},
@@ -297,9 +298,14 @@ class TestMetrics(unittest.TestCase):
                 tool_categories=TEST_TOOL_CATEGORIES,
             )
             self.assertEqual(snapshot["interface_coverage"]["used"], 1)
-            self.assertNotIn("get_runtime_diagnostics", snapshot["interface_coverage"]["unused_tools"])
+            self.assertNotIn(
+                "get_runtime_diagnostics",
+                snapshot["interface_coverage"]["unused_tools"],
+            )
             self.assertEqual(snapshot["tools"]["get_runtime_diagnostics"]["calls"], 1)
-            self.assertEqual(snapshot["tools"]["get_runtime_diagnostics"]["successes"], 0)
+            self.assertEqual(
+                snapshot["tools"]["get_runtime_diagnostics"]["successes"], 0
+            )
 
         self.assertEqual(
             metrics.snapshot()["tools"]["get_runtime_diagnostics"]["successes"],
@@ -389,7 +395,9 @@ class TestMetrics(unittest.TestCase):
 
     def test_engine_records_content_free_usage_events(self):
         metrics = LocalMetrics(enabled=True)
-        engine = EphemeralEngine(max_captures=1, embedding_model_name="test", metrics=metrics)
+        engine = EphemeralEngine(
+            max_captures=1, embedding_model_name="test", metrics=metrics
+        )
         engine._semantic_index.embedding_model = type(
             "TestEmbedding",
             (),
@@ -411,8 +419,14 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(snapshot["events"]["search_to_retrieval"], 1)
         self.assertEqual(snapshot["events"]["evictions"], 1)
         self.assertNotIn("private", repr(snapshot))
-        self.assertEqual(snapshot["bytes"]["capture_input_bytes"], len("one useful line".encode()) + len("second line".encode()))
-        self.assertEqual(snapshot["bytes"]["capture_original_bytes"], len("one useful line".encode()) + len("second line".encode()))
+        self.assertEqual(
+            snapshot["bytes"]["capture_input_bytes"],
+            len("one useful line".encode()) + len("second line".encode()),
+        )
+        self.assertEqual(
+            snapshot["bytes"]["capture_original_bytes"],
+            len("one useful line".encode()) + len("second line".encode()),
+        )
 
     def test_byte_counters_are_content_free_and_zero_filled(self):
         metrics = LocalMetrics(enabled=True)
@@ -421,16 +435,19 @@ class TestMetrics(unittest.TestCase):
         metrics.record_bytes("capture_input_bytes", 12)
         metrics.record_bytes("socket_response_bytes", 34)
 
-        self.assertEqual(metrics.snapshot()["bytes"], {
-            "capture_input_bytes": 12,
-            "capture_retained_bytes": 0,
-            "capture_original_bytes": 0,
-            "tool_response_bytes": 0,
-            "search_response_bytes": 0,
-            "retrieval_response_bytes": 0,
-            "socket_request_bytes": 0,
-            "socket_response_bytes": 34,
-        })
+        self.assertEqual(
+            metrics.snapshot()["bytes"],
+            {
+                "capture_input_bytes": 12,
+                "capture_retained_bytes": 0,
+                "capture_original_bytes": 0,
+                "tool_response_bytes": 0,
+                "search_response_bytes": 0,
+                "retrieval_response_bytes": 0,
+                "socket_request_bytes": 0,
+                "socket_response_bytes": 34,
+            },
+        )
         self.assertNotIn("private", repr(metrics.snapshot()))
 
     def test_workflow_effectiveness_reports_rates_and_reductions(self):
@@ -473,7 +490,9 @@ class TestMetrics(unittest.TestCase):
             0.2,
         )
         self.assertEqual(effectiveness["search_response_reduction"]["percentage"], 90.0)
-        self.assertEqual(effectiveness["retrieval_response_reduction"]["percentage"], 95.0)
+        self.assertEqual(
+            effectiveness["retrieval_response_reduction"]["percentage"], 95.0
+        )
 
     def test_workflow_effectiveness_marks_zero_denominators_unavailable(self):
         metrics = LocalMetrics(enabled=True)
@@ -789,7 +808,9 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(client_a["window"]["kind"], "cumulative")
         self.assertEqual(client_a["interface_coverage"]["used"], 1)
         self.assertEqual(client_b["window"]["status"], "unavailable")
-        self.assertNotEqual(client_a["attribution"]["id"], client_b["attribution"]["id"])
+        self.assertNotEqual(
+            client_a["attribution"]["id"], client_b["attribution"]["id"]
+        )
         self.assertEqual(
             metrics.snapshot(scope_key="process")["tools"]["capture_text"]["calls"],
             1,

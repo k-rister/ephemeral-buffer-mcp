@@ -127,7 +127,9 @@ class SessionDescriptor:
             "state_dir": self.state_dir,
             "state_source": self.state_source,
             "durability": self.durability,
-            "legacy_state_dir": self.legacy_state_dir if self.legacy_state_transition else None,
+            "legacy_state_dir": self.legacy_state_dir
+            if self.legacy_state_transition
+            else None,
             "isolation_configured": self.isolation_configured,
         }
 
@@ -188,9 +190,8 @@ def cleanup_execution_state_dir(path: str) -> None:
     """Remove only a private temporary execution-state directory."""
     path = os.path.abspath(path)
     temp_dir = os.path.abspath(tempfile.gettempdir())
-    if (
-        os.path.dirname(path) != temp_dir
-        or not os.path.basename(path).startswith(EXECUTION_STATE_SESSION_PREFIX)
+    if os.path.dirname(path) != temp_dir or not os.path.basename(path).startswith(
+        EXECUTION_STATE_SESSION_PREFIX
     ):
         return
     try:
@@ -215,7 +216,10 @@ def cleanup_default_execution_state_dir() -> None:
 
 def socket_isolation_configured() -> bool:
     """Return whether this process has an explicit session/socket identity."""
-    return bool(os.environ.get("EPHEMERAL_SOCKET_PATH") or os.environ.get("EPHEMERAL_SESSION_ID"))
+    return bool(
+        os.environ.get("EPHEMERAL_SOCKET_PATH")
+        or os.environ.get("EPHEMERAL_SESSION_ID")
+    )
 
 
 def socket_isolation_required() -> bool:
@@ -237,22 +241,42 @@ def socket_timeout_seconds() -> float:
 
 def max_active_tool_work() -> int:
     """Return the maximum MCP tool calls admitted to worker threads."""
-    return _read_int_setting("EPHEMERAL_MAX_ACTIVE_TOOL_WORK", DEFAULT_MAX_ACTIVE_TOOL_WORK, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_MAX_ACTIVE_TOOL_WORK",
+        DEFAULT_MAX_ACTIVE_TOOL_WORK,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def max_queued_tool_work() -> int:
     """Return the bounded number of MCP tool calls waiting for worker capacity."""
-    return _read_int_setting("EPHEMERAL_MAX_QUEUED_TOOL_WORK", DEFAULT_MAX_QUEUED_TOOL_WORK, os.environ, minimum=0).value
+    return _read_int_setting(
+        "EPHEMERAL_MAX_QUEUED_TOOL_WORK",
+        DEFAULT_MAX_QUEUED_TOOL_WORK,
+        os.environ,
+        minimum=0,
+    ).value
 
 
 def max_active_socket_clients() -> int:
     """Return the maximum socket clients admitted to request processing."""
-    return _read_int_setting("EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS", DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS",
+        DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def max_queued_socket_clients() -> int:
     """Return the bounded number of socket clients waiting for request capacity."""
-    return _read_int_setting("EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS", DEFAULT_MAX_QUEUED_SOCKET_CLIENTS, os.environ, minimum=0).value
+    return _read_int_setting(
+        "EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS",
+        DEFAULT_MAX_QUEUED_SOCKET_CLIENTS,
+        os.environ,
+        minimum=0,
+    ).value
 
 
 def socket_path() -> str:
@@ -336,27 +360,33 @@ def resolve_session_descriptor(
         state_source = "environment:EPHEMERAL_EXECUTION_STATE_DIR"
     elif explicit_socket:
         digest = _identity_digest(explicit_socket)
-        effective_state = os.path.abspath(os.path.join(
-            tempfile.gettempdir(), f"{EXECUTION_STATE_SOCKET_PREFIX}{digest}"
-        ))
+        effective_state = os.path.abspath(
+            os.path.join(
+                tempfile.gettempdir(), f"{EXECUTION_STATE_SOCKET_PREFIX}{digest}"
+            )
+        )
         state_source = "socket:EPHEMERAL_SOCKET_PATH"
         if session_id:
             legacy_digest = _identity_digest(session_id)
             legacy_state_dir = os.path.join(
-                tempfile.gettempdir(), f"{EXECUTION_STATE_SESSION_PREFIX}{legacy_digest}"
+                tempfile.gettempdir(),
+                f"{EXECUTION_STATE_SESSION_PREFIX}{legacy_digest}",
             )
         else:
             legacy_state_dir = values.get("EPHEMERAL_LEGACY_STATE_DIR")
             if legacy_state_dir is None and raw_explicit_socket != explicit_socket:
                 legacy_digest = _identity_digest(raw_explicit_socket)
                 legacy_state_dir = os.path.join(
-                    tempfile.gettempdir(), f"{EXECUTION_STATE_SOCKET_PREFIX}{legacy_digest}"
+                    tempfile.gettempdir(),
+                    f"{EXECUTION_STATE_SOCKET_PREFIX}{legacy_digest}",
                 )
     elif session_id:
         digest = _identity_digest(session_id)
-        effective_state = os.path.abspath(os.path.join(
-            tempfile.gettempdir(), f"{EXECUTION_STATE_SESSION_PREFIX}{digest}"
-        ))
+        effective_state = os.path.abspath(
+            os.path.join(
+                tempfile.gettempdir(), f"{EXECUTION_STATE_SESSION_PREFIX}{digest}"
+            )
+        )
         state_source = "session:EPHEMERAL_SESSION_ID"
     else:
         effective_state = default_state_dir or DEFAULT_EXECUTION_STATE_DIR
@@ -365,11 +395,15 @@ def resolve_session_descriptor(
     if state_source == "process:private temporary directory":
         durability = "process-private; removed on normal shutdown where secure cleanup is available"
     else:
-        durability = "on-disk; retained across normal shutdowns until explicitly retired"
+        durability = (
+            "on-disk; retained across normal shutdowns until explicitly retired"
+        )
 
     descriptor = SessionDescriptor(
         session_id=session_id,
-        session_source="environment:EPHEMERAL_SESSION_ID" if session_id else "not configured",
+        session_source="environment:EPHEMERAL_SESSION_ID"
+        if session_id
+        else "not configured",
         socket_path=effective_socket,
         socket_source=socket_source,
         state_dir=effective_state,
@@ -383,17 +417,29 @@ def resolve_session_descriptor(
 
 def execution_state_quota_bytes() -> int:
     """Return the aggregate on-disk envelope for durable execution state."""
-    return _read_int_setting("EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES", DEFAULT_EXECUTION_STATE_QUOTA_BYTES, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES",
+        DEFAULT_EXECUTION_STATE_QUOTA_BYTES,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def execution_checkpoint_reserve_bytes() -> int:
     """Return disk headroom kept available for atomic execution checkpoints."""
-    return _read_int_setting("EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES", DEFAULT_EXECUTION_CHECKPOINT_RESERVE_BYTES, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES",
+        DEFAULT_EXECUTION_CHECKPOINT_RESERVE_BYTES,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def embedding_model_name() -> str:
     """Return the configured supported BGE-small model name or alias."""
-    return _read_string_setting("EPHEMERAL_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL, os.environ).value
+    return _read_string_setting(
+        "EPHEMERAL_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL, os.environ
+    ).value
 
 
 def _embedding_cache_setting(values: Mapping[str, str]) -> ConfigSetting[str | None]:
@@ -416,27 +462,46 @@ def embedding_threads() -> int | None:
 
     ``None`` leaves ONNX Runtime's own default in place.
     """
-    return _read_optional_positive_int_setting("EPHEMERAL_EMBEDDING_THREADS", os.environ).value
+    return _read_optional_positive_int_setting(
+        "EPHEMERAL_EMBEDDING_THREADS", os.environ
+    ).value
 
 
 def embedding_batch_size() -> int:
     """Return the maximum number of semantic chunks sent to one embed call."""
-    return _read_int_setting("EPHEMERAL_EMBEDDING_BATCH_SIZE", DEFAULT_EMBEDDING_BATCH_SIZE, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_EMBEDDING_BATCH_SIZE",
+        DEFAULT_EMBEDDING_BATCH_SIZE,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def embedding_max_batch_tokens() -> int:
     """Return the maximum padded token slots allowed in one embedding batch."""
-    return _read_int_setting("EPHEMERAL_EMBEDDING_MAX_BATCH_TOKENS", DEFAULT_EMBEDDING_MAX_BATCH_TOKENS, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_EMBEDDING_MAX_BATCH_TOKENS",
+        DEFAULT_EMBEDDING_MAX_BATCH_TOKENS,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def embedding_cpu_mem_arena_enabled() -> bool:
     """Return whether ONNX Runtime's CPU memory arena is enabled for embeddings."""
-    return _read_bool_setting("EPHEMERAL_EMBEDDING_CPU_MEM_ARENA", False, os.environ).value
+    return _read_bool_setting(
+        "EPHEMERAL_EMBEDDING_CPU_MEM_ARENA", False, os.environ
+    ).value
 
 
 def semantic_max_index_input_bytes() -> int:
     """Return the UTF-8 input-byte budget for one capture's semantic index."""
-    return _read_int_setting("EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES", DEFAULT_SEMANTIC_MAX_INDEX_INPUT_BYTES, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES",
+        DEFAULT_SEMANTIC_MAX_INDEX_INPUT_BYTES,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def embedding_warmup_enabled() -> bool:
@@ -451,7 +516,12 @@ def semantic_prefetch_enabled() -> bool:
 
 def semantic_prefetch_workers() -> int:
     """Return the bounded number of semantic prefetch workers."""
-    return _read_int_setting("EPHEMERAL_SEMANTIC_PREFETCH_WORKERS", DEFAULT_SEMANTIC_PREFETCH_WORKERS, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_SEMANTIC_PREFETCH_WORKERS",
+        DEFAULT_SEMANTIC_PREFETCH_WORKERS,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def semantic_wait_seconds() -> float:
@@ -471,28 +541,50 @@ def semantic_wait_seconds() -> float:
 
 def semantic_chunk_lines() -> int:
     """Return the maximum number of lines packed into one semantic chunk."""
-    return _read_int_setting("EPHEMERAL_SEMANTIC_CHUNK_LINES", DEFAULT_SEMANTIC_CHUNK_LINES, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_SEMANTIC_CHUNK_LINES",
+        DEFAULT_SEMANTIC_CHUNK_LINES,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def semantic_chunk_bytes() -> int:
     """Return the UTF-8 byte budget that closes a semantic chunk early."""
-    return _read_int_setting("EPHEMERAL_SEMANTIC_CHUNK_BYTES", DEFAULT_SEMANTIC_CHUNK_BYTES, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_SEMANTIC_CHUNK_BYTES",
+        DEFAULT_SEMANTIC_CHUNK_BYTES,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def semantic_chunk_overlap() -> int:
     """Return how many trailing lines consecutive semantic chunks share."""
-    return _read_int_setting("EPHEMERAL_SEMANTIC_CHUNK_OVERLAP", DEFAULT_SEMANTIC_CHUNK_OVERLAP, os.environ, minimum=0).value
+    return _read_int_setting(
+        "EPHEMERAL_SEMANTIC_CHUNK_OVERLAP",
+        DEFAULT_SEMANTIC_CHUNK_OVERLAP,
+        os.environ,
+        minimum=0,
+    ).value
 
 
 def max_indexed_chunks() -> int:
     """Return the maximum total number of indexed chunks retained in memory."""
-    return _read_int_setting("EPHEMERAL_MAX_INDEXED_CHUNKS", DEFAULT_MAX_INDEXED_CHUNKS, os.environ, minimum=1).value
+    return _read_int_setting(
+        "EPHEMERAL_MAX_INDEXED_CHUNKS",
+        DEFAULT_MAX_INDEXED_CHUNKS,
+        os.environ,
+        minimum=1,
+    ).value
 
 
 def runtime_index_budget_adjustment_enabled() -> bool:
     """Re-read the environment permission for each budget adjustment request."""
     return _read_bool_setting(
-        "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET", False, os.environ,
+        "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET",
+        False,
+        os.environ,
         sampling_policy=(
             "each semantic-index budget adjustment request; environment value is re-read; "
             "diagnostics report the startup snapshot"
@@ -554,7 +646,11 @@ def _read_optional_positive_int_setting(
     raw = environ.get(name)
     if raw is None:
         return ConfigSetting(
-            name, None, "default", "unset", invalid_value_behavior="warn and use unset default"
+            name,
+            None,
+            "default",
+            "unset",
+            invalid_value_behavior="warn and use unset default",
         )
     if not raw.strip():
         return ConfigSetting(
@@ -607,7 +703,9 @@ def _read_bool_setting(
 ) -> ConfigSetting[bool]:
     raw = environ.get(name)
     if raw is None:
-        return ConfigSetting(name, default, "default", "unset", sampling_policy=sampling_policy)
+        return ConfigSetting(
+            name, default, "default", "unset", sampling_policy=sampling_policy
+        )
     normalized = raw.strip().lower()
     if not normalized:
         return ConfigSetting(
@@ -619,9 +717,13 @@ def _read_bool_setting(
             sampling_policy=sampling_policy,
         )
     if normalized in _TRUE_VALUES:
-        return ConfigSetting(name, True, "environment", "accepted", sampling_policy=sampling_policy)
+        return ConfigSetting(
+            name, True, "environment", "accepted", sampling_policy=sampling_policy
+        )
     if normalized in _FALSE_VALUES:
-        return ConfigSetting(name, False, "environment", "accepted", sampling_policy=sampling_policy)
+        return ConfigSetting(
+            name, False, "environment", "accepted", sampling_policy=sampling_policy
+        )
     _report_invalid(name, raw, default)
     return ConfigSetting(
         name,
@@ -647,8 +749,12 @@ def _read_string_setting(
     raw = environ.get(name)
     if raw is None or (empty_is_default and not raw.strip()):
         status = "unset" if raw is None else "empty-default"
-        return ConfigSetting(name, default, "default", status, invalid_value_behavior="not applicable")
-    return ConfigSetting(name, raw, "environment", "accepted", invalid_value_behavior="not applicable")
+        return ConfigSetting(
+            name, default, "default", status, invalid_value_behavior="not applicable"
+        )
+    return ConfigSetting(
+        name, raw, "environment", "accepted", invalid_value_behavior="not applicable"
+    )
 
 
 def load_settings(
@@ -678,66 +784,118 @@ def load_settings(
     settings = SettingsSnapshot(
         identity=identity,
         max_captures=integer("EPHEMERAL_MAX_CAPTURES", DEFAULT_MAX_CAPTURES),
-        max_buffer_bytes=integer("EPHEMERAL_MAX_BUFFER_BYTES", DEFAULT_MAX_BUFFER_BYTES),
+        max_buffer_bytes=integer(
+            "EPHEMERAL_MAX_BUFFER_BYTES", DEFAULT_MAX_BUFFER_BYTES
+        ),
         socket_timeout_seconds=_read_float_setting(
-            "EPHEMERAL_SOCKET_TIMEOUT_SECONDS", DEFAULT_SOCKET_TIMEOUT_SECONDS,
-            values, minimum=0.0, inclusive=False, allow_infinity=False,
+            "EPHEMERAL_SOCKET_TIMEOUT_SECONDS",
+            DEFAULT_SOCKET_TIMEOUT_SECONDS,
+            values,
+            minimum=0.0,
+            inclusive=False,
+            allow_infinity=False,
         ),
         shutdown_grace_seconds=_read_float_setting(
-            "EPHEMERAL_SHUTDOWN_GRACE_SECONDS", DEFAULT_SHUTDOWN_GRACE_SECONDS,
-            values, minimum=0.0, inclusive=True, allow_infinity=False,
+            "EPHEMERAL_SHUTDOWN_GRACE_SECONDS",
+            DEFAULT_SHUTDOWN_GRACE_SECONDS,
+            values,
+            minimum=0.0,
+            inclusive=True,
+            allow_infinity=False,
         ),
         socket_startup_timeout_seconds=integer(
-            "EPHEMERAL_SOCKET_STARTUP_TIMEOUT_SECONDS", DEFAULT_SOCKET_STARTUP_TIMEOUT_SECONDS,
+            "EPHEMERAL_SOCKET_STARTUP_TIMEOUT_SECONDS",
+            DEFAULT_SOCKET_STARTUP_TIMEOUT_SECONDS,
         ),
         socket_require_isolation=boolean("EPHEMERAL_REQUIRE_ISOLATION", False),
-        allow_stdio_without_socket=boolean("EPHEMERAL_ALLOW_STDIO_WITHOUT_SOCKET", False),
+        allow_stdio_without_socket=boolean(
+            "EPHEMERAL_ALLOW_STDIO_WITHOUT_SOCKET", False
+        ),
         disable_socket_server=boolean("EPHEMERAL_DISABLE_SOCKET_SERVER", False),
         metrics_enabled=boolean("EPHEMERAL_METRICS", False),
         compact_tool_results_enabled=boolean("EPHEMERAL_COMPACT_TOOL_RESULTS", True),
         metrics_file=_read_string_setting(
-            "EPHEMERAL_METRICS_FILE", None, values, empty_is_default=True,
+            "EPHEMERAL_METRICS_FILE",
+            None,
+            values,
+            empty_is_default=True,
         ),
-        max_active_tool_work=integer("EPHEMERAL_MAX_ACTIVE_TOOL_WORK", DEFAULT_MAX_ACTIVE_TOOL_WORK),
-        max_queued_tool_work=integer("EPHEMERAL_MAX_QUEUED_TOOL_WORK", DEFAULT_MAX_QUEUED_TOOL_WORK, minimum=0),
-        max_active_socket_clients=integer("EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS", DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS),
-        max_queued_socket_clients=integer("EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS", DEFAULT_MAX_QUEUED_SOCKET_CLIENTS, minimum=0),
+        max_active_tool_work=integer(
+            "EPHEMERAL_MAX_ACTIVE_TOOL_WORK", DEFAULT_MAX_ACTIVE_TOOL_WORK
+        ),
+        max_queued_tool_work=integer(
+            "EPHEMERAL_MAX_QUEUED_TOOL_WORK", DEFAULT_MAX_QUEUED_TOOL_WORK, minimum=0
+        ),
+        max_active_socket_clients=integer(
+            "EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS", DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS
+        ),
+        max_queued_socket_clients=integer(
+            "EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS",
+            DEFAULT_MAX_QUEUED_SOCKET_CLIENTS,
+            minimum=0,
+        ),
         execution_state_quota_bytes=integer(
-            "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES", DEFAULT_EXECUTION_STATE_QUOTA_BYTES,
+            "EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES",
+            DEFAULT_EXECUTION_STATE_QUOTA_BYTES,
         ),
         execution_checkpoint_reserve_bytes=integer(
-            "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES", DEFAULT_EXECUTION_CHECKPOINT_RESERVE_BYTES,
+            "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES",
+            DEFAULT_EXECUTION_CHECKPOINT_RESERVE_BYTES,
         ),
         embedding_model_name=_read_string_setting(
-            "EPHEMERAL_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL, values,
+            "EPHEMERAL_EMBEDDING_MODEL",
+            DEFAULT_EMBEDDING_MODEL,
+            values,
         ),
         embedding_cache_dir=_embedding_cache_setting(values),
-        embedding_threads=_read_optional_positive_int_setting("EPHEMERAL_EMBEDDING_THREADS", values),
-        embedding_batch_size=integer("EPHEMERAL_EMBEDDING_BATCH_SIZE", DEFAULT_EMBEDDING_BATCH_SIZE),
-        embedding_max_batch_tokens=integer(
-            "EPHEMERAL_EMBEDDING_MAX_BATCH_TOKENS", DEFAULT_EMBEDDING_MAX_BATCH_TOKENS,
+        embedding_threads=_read_optional_positive_int_setting(
+            "EPHEMERAL_EMBEDDING_THREADS", values
         ),
-        embedding_cpu_mem_arena_enabled=boolean("EPHEMERAL_EMBEDDING_CPU_MEM_ARENA", False),
+        embedding_batch_size=integer(
+            "EPHEMERAL_EMBEDDING_BATCH_SIZE", DEFAULT_EMBEDDING_BATCH_SIZE
+        ),
+        embedding_max_batch_tokens=integer(
+            "EPHEMERAL_EMBEDDING_MAX_BATCH_TOKENS",
+            DEFAULT_EMBEDDING_MAX_BATCH_TOKENS,
+        ),
+        embedding_cpu_mem_arena_enabled=boolean(
+            "EPHEMERAL_EMBEDDING_CPU_MEM_ARENA", False
+        ),
         embedding_warmup_enabled=boolean("EPHEMERAL_EMBEDDING_WARMUP", True),
         semantic_max_index_input_bytes=integer(
-            "EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES", DEFAULT_SEMANTIC_MAX_INDEX_INPUT_BYTES,
+            "EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES",
+            DEFAULT_SEMANTIC_MAX_INDEX_INPUT_BYTES,
         ),
         semantic_prefetch_enabled=boolean("EPHEMERAL_SEMANTIC_PREFETCH", True),
         semantic_prefetch_workers=integer(
-            "EPHEMERAL_SEMANTIC_PREFETCH_WORKERS", DEFAULT_SEMANTIC_PREFETCH_WORKERS,
+            "EPHEMERAL_SEMANTIC_PREFETCH_WORKERS",
+            DEFAULT_SEMANTIC_PREFETCH_WORKERS,
         ),
         semantic_wait_seconds=_read_float_setting(
-            "EPHEMERAL_SEMANTIC_WAIT_SECONDS", DEFAULT_SEMANTIC_WAIT_SECONDS,
-            values, minimum=0.0, allow_infinity=True,
+            "EPHEMERAL_SEMANTIC_WAIT_SECONDS",
+            DEFAULT_SEMANTIC_WAIT_SECONDS,
+            values,
+            minimum=0.0,
+            allow_infinity=True,
         ),
-        semantic_chunk_lines=integer("EPHEMERAL_SEMANTIC_CHUNK_LINES", DEFAULT_SEMANTIC_CHUNK_LINES),
-        semantic_chunk_bytes=integer("EPHEMERAL_SEMANTIC_CHUNK_BYTES", DEFAULT_SEMANTIC_CHUNK_BYTES),
+        semantic_chunk_lines=integer(
+            "EPHEMERAL_SEMANTIC_CHUNK_LINES", DEFAULT_SEMANTIC_CHUNK_LINES
+        ),
+        semantic_chunk_bytes=integer(
+            "EPHEMERAL_SEMANTIC_CHUNK_BYTES", DEFAULT_SEMANTIC_CHUNK_BYTES
+        ),
         semantic_chunk_overlap=integer(
-            "EPHEMERAL_SEMANTIC_CHUNK_OVERLAP", DEFAULT_SEMANTIC_CHUNK_OVERLAP, minimum=0,
+            "EPHEMERAL_SEMANTIC_CHUNK_OVERLAP",
+            DEFAULT_SEMANTIC_CHUNK_OVERLAP,
+            minimum=0,
         ),
-        max_indexed_chunks=integer("EPHEMERAL_MAX_INDEXED_CHUNKS", DEFAULT_MAX_INDEXED_CHUNKS),
+        max_indexed_chunks=integer(
+            "EPHEMERAL_MAX_INDEXED_CHUNKS", DEFAULT_MAX_INDEXED_CHUNKS
+        ),
         runtime_index_budget_adjustment_enabled=_read_bool_setting(
-            "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET", False, values,
+            "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET",
+            False,
+            values,
             sampling_policy=(
                 "each semantic-index budget adjustment request; environment value is re-read; "
                 "diagnostics report the startup snapshot"

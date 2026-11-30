@@ -124,7 +124,14 @@ CANONICAL_DIRECTIONS: dict[str, str | None] = {
 }
 # Labels with conventional values.  ``cache_state`` distinguishes cold and warm
 # measurements; the others identify what a run measured.
-CANONICAL_LABELS = ("cache_state", "mode", "task_id", "repetition", "line_count", "profile")
+CANONICAL_LABELS = (
+    "cache_state",
+    "mode",
+    "task_id",
+    "repetition",
+    "line_count",
+    "profile",
+)
 # Experiment metadata keys with a conventional meaning, so listings and
 # filters line up across producers.  ``started_at`` (UTC ISO 8601) orders the
 # documents of a group; without it ``environment.recorded_at`` is used.
@@ -145,10 +152,19 @@ MAX_METADATA_LENGTH = 256
 # Value stored for metadata whose key names a credential or that a producer
 # was asked to redact; the key stays visible so readers know it was set.
 REDACTED = "[redacted]"
-_SENSITIVE_PARTS = frozenset({
-    "secret", "secrets", "password", "passwd", "credential", "credentials",
-    "apikey", "authorization", "bearer",
-})
+_SENSITIVE_PARTS = frozenset(
+    {
+        "secret",
+        "secrets",
+        "password",
+        "passwd",
+        "credential",
+        "credentials",
+        "apikey",
+        "authorization",
+        "bearer",
+    }
+)
 _SENSITIVE_KEYS = frozenset({"token", "key"})
 _SENSITIVE_SUFFIXES = ("_token", "_key")
 
@@ -180,13 +196,22 @@ def is_sensitive_metadata_key(key: str) -> bool:
 
 
 def _check_metadata_key(key: Any, where: str) -> None:
-    _expect(isinstance(key, str) and bool(_NAME.match(key)), f"{where} key {key!r} must match {_NAME.pattern}")
+    _expect(
+        isinstance(key, str) and bool(_NAME.match(key)),
+        f"{where} key {key!r} must match {_NAME.pattern}",
+    )
 
 
 def _check_metadata_value(key: str, value: Any, where: str) -> None:
-    _expect(isinstance(value, LABEL_TYPES), f"{where}.{key} must be a string, number, boolean, or null")
+    _expect(
+        isinstance(value, LABEL_TYPES),
+        f"{where}.{key} must be a string, number, boolean, or null",
+    )
     if isinstance(value, str):
-        _expect(len(value) <= MAX_METADATA_LENGTH, f"{where}.{key} must be at most {MAX_METADATA_LENGTH} characters")
+        _expect(
+            len(value) <= MAX_METADATA_LENGTH,
+            f"{where}.{key} must be at most {MAX_METADATA_LENGTH} characters",
+        )
     elif isinstance(value, float):
         _expect(math.isfinite(value), f"{where}.{key} must be a finite number")
     _expect(
@@ -220,7 +245,9 @@ def parse_key_value(text: str, where: str = "metadata") -> tuple[str, Any]:
     except json.JSONDecodeError:
         value = raw
     if not isinstance(value, LABEL_TYPES):
-        raise WorkloadResultError(f"{where} {text!r} must be a string, number, boolean, or null")
+        raise WorkloadResultError(
+            f"{where} {text!r} must be a string, number, boolean, or null"
+        )
     if isinstance(value, float) and not math.isfinite(value):
         raise WorkloadResultError(f"{where} {text!r} must be a finite number")
     return key, value
@@ -266,7 +293,10 @@ def experiment(
     name but store ``REDACTED`` so a document never carries the value.
     """
     if group is not None:
-        _expect(isinstance(group, str) and bool(group), "experiment group must be a non-empty string or None")
+        _expect(
+            isinstance(group, str) and bool(group),
+            "experiment group must be a non-empty string or None",
+        )
     hidden = set(redact)
     described: dict[str, Any] = {}
     for key, value in (metadata or {}).items():
@@ -283,7 +313,9 @@ def experiment_block(result: dict[str, Any]) -> dict[str, Any]:
     return result.get("experiment") or {"group": None, "metadata": {}}
 
 
-def merge_experiment(existing: dict[str, Any] | None, override: dict[str, Any] | None) -> dict[str, Any] | None:
+def merge_experiment(
+    existing: dict[str, Any] | None, override: dict[str, Any] | None
+) -> dict[str, Any] | None:
     """Combine a producer's experiment block with one given on the command line.
 
     The command line wins key by key: its group replaces the producer's only
@@ -293,7 +325,10 @@ def merge_experiment(existing: dict[str, Any] | None, override: dict[str, Any] |
     if existing is None or override is None:
         return override if existing is None else existing
     group = override["group"] if override["group"] is not None else existing["group"]
-    return {"group": group, "metadata": {**existing["metadata"], **override["metadata"]}}
+    return {
+        "group": group,
+        "metadata": {**existing["metadata"], **override["metadata"]},
+    }
 
 
 def value_matches(value: Any, wanted: Any) -> bool:
@@ -322,7 +357,9 @@ def experiment_matches(
     if wanted and block["group"] not in wanted:
         return False
     metadata = block["metadata"]
-    return all(key in metadata and value_matches(metadata[key], value) for key, value in where)
+    return all(
+        key in metadata and value_matches(metadata[key], value) for key, value in where
+    )
 
 
 def experiment_timestamp(result: dict[str, Any]) -> str:
@@ -337,7 +374,11 @@ def experiment_timestamp(result: dict[str, Any]) -> str:
     if isinstance(started, str) and (parsed := parse_timestamp(started)) is not None:
         return parsed.astimezone(_datetime.timezone.utc).isoformat()
     parsed = parse_timestamp(recorded) or parse_timestamp(recorded + "+00:00")
-    return parsed.astimezone(_datetime.timezone.utc).isoformat() if parsed is not None else recorded
+    return (
+        parsed.astimezone(_datetime.timezone.utc).isoformat()
+        if parsed is not None
+        else recorded
+    )
 
 
 def result_summary(result: dict[str, Any]) -> dict[str, Any]:
@@ -349,7 +390,9 @@ def result_summary(result: dict[str, Any]) -> dict[str, Any]:
     block = experiment_block(result)
     env = result["environment"]
     return {
-        "workload": {key: result["workload"][key] for key in ("name", "kind", "producer")},
+        "workload": {
+            key: result["workload"][key] for key in ("name", "kind", "producer")
+        },
         "group": block["group"],
         "metadata": dict(block["metadata"]),
         "status": result["status"],
@@ -359,7 +402,12 @@ def result_summary(result: dict[str, Any]) -> dict[str, Any]:
         "source_revision": env.get("source_revision"),
         "tool_version": (env.get("tool") or {}).get("version"),
         "runs": [
-            {"id": item["id"], "labels": dict(item["labels"]), "status": item["status"], "errors": list(item["errors"])}
+            {
+                "id": item["id"],
+                "labels": dict(item["labels"]),
+                "status": item["status"],
+                "errors": list(item["errors"]),
+            }
             for item in result["runs"]
         ],
     }
@@ -368,12 +416,19 @@ def result_summary(result: dict[str, Any]) -> dict[str, Any]:
 def redact_summary(summary: dict[str, Any], keys: Iterable[str]) -> dict[str, Any]:
     """Return a copy of a summary with the named metadata values replaced by ``REDACTED``."""
     hidden = set(keys)
-    metadata = {key: REDACTED if key in hidden else value for key, value in summary["metadata"].items()}
+    metadata = {
+        key: REDACTED if key in hidden else value
+        for key, value in summary["metadata"].items()
+    }
     return {**summary, "metadata": metadata}
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def nearest_rank(values: list[float], percentile: float = 0.95) -> float:
@@ -387,7 +442,9 @@ def nearest_rank(values: list[float], percentile: float = 0.95) -> float:
     return ordered[rank - 1]
 
 
-def measurement(unit: str, *, samples: int | None = None, note: str | None = None, **stats: Any) -> dict[str, Any]:
+def measurement(
+    unit: str, *, samples: int | None = None, note: str | None = None, **stats: Any
+) -> dict[str, Any]:
     """Return one measurement with a unit and at least one statistic.
 
     Statistics are keyword arguments named after ``STATISTICS``; ``None`` marks
@@ -395,15 +452,21 @@ def measurement(unit: str, *, samples: int | None = None, note: str | None = Non
     the statistics and ``note`` explains a proxy or caveat.
     """
     if unit not in UNITS:
-        raise WorkloadResultError(f"unknown unit {unit!r}; expected one of {', '.join(UNITS)}")
+        raise WorkloadResultError(
+            f"unknown unit {unit!r}; expected one of {', '.join(UNITS)}"
+        )
     if not stats:
         raise WorkloadResultError("a measurement needs at least one statistic")
     result: dict[str, Any] = {"unit": unit}
     for name, value in stats.items():
         if name not in STATISTICS:
-            raise WorkloadResultError(f"unknown statistic {name!r}; expected one of {', '.join(STATISTICS)}")
+            raise WorkloadResultError(
+                f"unknown statistic {name!r}; expected one of {', '.join(STATISTICS)}"
+            )
         if value is not None and not _is_number(value):
-            raise WorkloadResultError(f"statistic {name!r} must be a finite number or null")
+            raise WorkloadResultError(
+                f"statistic {name!r} must be a finite number or null"
+            )
         result[name] = value
     if samples is not None:
         if not isinstance(samples, int) or isinstance(samples, bool) or samples < 0:
@@ -433,7 +496,9 @@ def statistic(measurement: dict[str, Any], name: str) -> float | None:
     return value
 
 
-def summarize(values: Iterable[float | None], unit: str, note: str | None = None) -> dict[str, Any]:
+def summarize(
+    values: Iterable[float | None], unit: str, note: str | None = None
+) -> dict[str, Any]:
     """Return a full statistical summary of raw observations.
 
     ``None`` observations are dropped; when nothing remains the measurement is
@@ -529,7 +594,9 @@ def environment(**extra: Any) -> dict[str, Any]:
         "platform": platform.platform(),
         "machine": platform.machine(),
         "cpu_count": os.cpu_count(),
-        "recorded_at": _datetime.datetime.now(_datetime.timezone.utc).replace(microsecond=0).isoformat(),
+        "recorded_at": _datetime.datetime.now(_datetime.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat(),
         "tool": {"name": PROJECT_NAME, "version": _project_version()},
         "source_revision": _source_revision(),
     }
@@ -593,7 +660,9 @@ def build_result(
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
         "workload": workload_block,
-        "environment": environment_desc if environment_desc is not None else _describe_environment(),
+        "environment": environment_desc
+        if environment_desc is not None
+        else _describe_environment(),
         "status": status if status is not None else derive_status(run_list, error_list),
         "errors": error_list,
         "measurements": dict(measurements or {}),
@@ -613,58 +682,114 @@ def _expect(condition: bool, message: str) -> None:
 
 def _validate_measurement(value: Any, where: str, unit: str | None = None) -> None:
     _expect(isinstance(value, dict), f"{where} must be an object")
-    _expect(value.get("unit") in UNITS, f"{where}.unit must be one of {', '.join(UNITS)}")
+    _expect(
+        value.get("unit") in UNITS, f"{where}.unit must be one of {', '.join(UNITS)}"
+    )
     if unit is not None:
         _expect(value["unit"] == unit, f"{where}.unit must be {unit!r}")
     present = [key for key in value if key in STATISTICS]
     _expect(bool(present), f"{where} needs at least one statistic")
     for key, item in value.items():
         if key in STATISTICS:
-            _expect(item is None or _is_number(item), f"{where}.{key} must be a finite number or null")
+            _expect(
+                item is None or _is_number(item),
+                f"{where}.{key} must be a finite number or null",
+            )
         elif key == "samples":
-            _expect(isinstance(item, int) and not isinstance(item, bool) and item >= 0, f"{where}.samples must be a non-negative integer")
+            _expect(
+                isinstance(item, int) and not isinstance(item, bool) and item >= 0,
+                f"{where}.samples must be a non-negative integer",
+            )
         elif key == "note":
-            _expect(isinstance(item, str) and bool(item), f"{where}.note must be a non-empty string")
+            _expect(
+                isinstance(item, str) and bool(item),
+                f"{where}.note must be a non-empty string",
+            )
         elif key != "unit":
-            raise WorkloadResultError(f"{where}.{key} is not a recognised measurement field")
+            raise WorkloadResultError(
+                f"{where}.{key} is not a recognised measurement field"
+            )
 
 
 def _validate_measurements(block: Any, where: str) -> None:
     _expect(isinstance(block, dict), f"{where} must be an object")
     # Measurement names are extensible; each measurement record is closed.
     for name, value in block.items():
-        _expect(isinstance(name, str) and bool(_NAME.match(name)), f"{where} key {name!r} must match {_NAME.pattern}")
-        _validate_measurement(value, f"{where}.{name}", CANONICAL_MEASUREMENTS.get(name))
+        _expect(
+            isinstance(name, str) and bool(_NAME.match(name)),
+            f"{where} key {name!r} must match {_NAME.pattern}",
+        )
+        _validate_measurement(
+            value, f"{where}.{name}", CANONICAL_MEASUREMENTS.get(name)
+        )
 
 
 def _validate_run(item: Any, where: str) -> None:
     _expect(isinstance(item, dict), f"{where} must be an object")
-    _expect(set(item) == {"id", "labels", "status", "measurements", "phases", "errors"}, f"{where} must have exactly id, labels, status, measurements, phases, errors")
-    _expect(isinstance(item["id"], str) and bool(item["id"]), f"{where}.id must be a non-empty string")
+    _expect(
+        set(item) == {"id", "labels", "status", "measurements", "phases", "errors"},
+        f"{where} must have exactly id, labels, status, measurements, phases, errors",
+    )
+    _expect(
+        isinstance(item["id"], str) and bool(item["id"]),
+        f"{where}.id must be a non-empty string",
+    )
     _expect(isinstance(item["labels"], dict), f"{where}.labels must be an object")
     # Label keys are extensible, while the run record itself has a fixed shape.
     for key, value in item["labels"].items():
-        _expect(isinstance(key, str) and bool(_NAME.match(key)), f"{where}.labels key {key!r} must match {_NAME.pattern}")
-        _expect(isinstance(value, LABEL_TYPES), f"{where}.labels.{key} must be a string, number, boolean, or null")
-    _expect(item["status"] in STATUSES, f"{where}.status must be one of {', '.join(STATUSES)}")
+        _expect(
+            isinstance(key, str) and bool(_NAME.match(key)),
+            f"{where}.labels key {key!r} must match {_NAME.pattern}",
+        )
+        _expect(
+            isinstance(value, LABEL_TYPES),
+            f"{where}.labels.{key} must be a string, number, boolean, or null",
+        )
+    _expect(
+        item["status"] in STATUSES,
+        f"{where}.status must be one of {', '.join(STATUSES)}",
+    )
     _validate_measurements(item["measurements"], f"{where}.measurements")
     _expect(isinstance(item["phases"], list), f"{where}.phases must be a list")
     seen: set[str] = set()
     for index, entry in enumerate(item["phases"]):
         label = f"{where}.phases[{index}]"
-        _expect(isinstance(entry, dict) and isinstance(entry.get("name"), str) and bool(_NAME.match(entry["name"])), f"{label}.name must match {_NAME.pattern}")
-        _expect(entry["name"] not in seen, f"{label}.name {entry['name']!r} is duplicated")
+        _expect(
+            isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and bool(_NAME.match(entry["name"])),
+            f"{label}.name must match {_NAME.pattern}",
+        )
+        _expect(
+            entry["name"] not in seen, f"{label}.name {entry['name']!r} is duplicated"
+        )
         seen.add(entry["name"])
-        _validate_measurement({key: value for key, value in entry.items() if key != "name"}, label, "seconds")
-    _expect(isinstance(item["errors"], list) and all(isinstance(error, str) for error in item["errors"]), f"{where}.errors must be a list of strings")
+        _validate_measurement(
+            {key: value for key, value in entry.items() if key != "name"},
+            label,
+            "seconds",
+        )
+    _expect(
+        isinstance(item["errors"], list)
+        and all(isinstance(error, str) for error in item["errors"]),
+        f"{where}.errors must be a list of strings",
+    )
 
 
 def _validate_experiment(block: Any) -> None:
     _expect(isinstance(block, dict), "experiment must be an object")
-    _expect(set(block) == {"group", "metadata"}, "experiment must have exactly group and metadata")
+    _expect(
+        set(block) == {"group", "metadata"},
+        "experiment must have exactly group and metadata",
+    )
     group = block["group"]
-    _expect(group is None or (isinstance(group, str) and bool(group)), "experiment.group must be a non-empty string or null")
-    _expect(isinstance(block["metadata"], dict), "experiment.metadata must be an object")
+    _expect(
+        group is None or (isinstance(group, str) and bool(group)),
+        "experiment.group must be a non-empty string or null",
+    )
+    _expect(
+        isinstance(block["metadata"], dict), "experiment.metadata must be an object"
+    )
     # Metadata is an open scalar map inside a closed experiment record.
     for key, value in block["metadata"].items():
         _check_metadata_key(key, "experiment.metadata")
@@ -675,8 +800,20 @@ def validate_result(result: Any) -> dict[str, Any]:
     """Raise ``WorkloadResultError`` unless ``result`` satisfies the format."""
     _expect(isinstance(result, dict), "result must be an object")
     _expect(result.get("format") == FORMAT, f"format must be {FORMAT!r}")
-    _expect(result.get("format_version") == FORMAT_VERSION, f"format_version must be {FORMAT_VERSION}")
-    required = {"format", "format_version", "workload", "environment", "status", "errors", "measurements", "runs"}
+    _expect(
+        result.get("format_version") == FORMAT_VERSION,
+        f"format_version must be {FORMAT_VERSION}",
+    )
+    required = {
+        "format",
+        "format_version",
+        "workload",
+        "environment",
+        "status",
+        "errors",
+        "measurements",
+        "runs",
+    }
     missing = required - set(result)
     _expect(not missing, f"result is missing {', '.join(sorted(missing))}")
     unknown = set(result) - required - {"details", "experiment"}
@@ -685,18 +822,44 @@ def validate_result(result: Any) -> dict[str, Any]:
     workload = result["workload"]
     _expect(isinstance(workload, dict), "workload must be an object")
     for key in ("name", "producer"):
-        _expect(isinstance(workload.get(key), str) and bool(workload[key]), f"workload.{key} must be a non-empty string")
-    _expect(workload.get("kind") in KINDS, f"workload.kind must be one of {', '.join(KINDS)}")
+        _expect(
+            isinstance(workload.get(key), str) and bool(workload[key]),
+            f"workload.{key} must be a non-empty string",
+        )
+    _expect(
+        workload.get("kind") in KINDS,
+        f"workload.kind must be one of {', '.join(KINDS)}",
+    )
     # parameters is an intentional open data map; the surrounding workload
     # record remains closed so structural additions require a format version.
-    _expect(isinstance(workload.get("parameters"), dict), "workload.parameters must be an object")
+    _expect(
+        isinstance(workload.get("parameters"), dict),
+        "workload.parameters must be an object",
+    )
     for key in ("producer_schema_version", "fixture_version"):
         if key in workload:
-            _expect(isinstance(workload[key], int) and not isinstance(workload[key], bool) and workload[key] >= 0, f"workload.{key} must be a non-negative integer")
+            _expect(
+                isinstance(workload[key], int)
+                and not isinstance(workload[key], bool)
+                and workload[key] >= 0,
+                f"workload.{key} must be a non-negative integer",
+            )
     for key in ("description", "privacy"):
         if key in workload:
-            _expect(isinstance(workload[key], str) and bool(workload[key]), f"workload.{key} must be a non-empty string")
-    allowed = {"name", "kind", "producer", "parameters", "producer_schema_version", "fixture_version", "description", "privacy"}
+            _expect(
+                isinstance(workload[key], str) and bool(workload[key]),
+                f"workload.{key} must be a non-empty string",
+            )
+    allowed = {
+        "name",
+        "kind",
+        "producer",
+        "parameters",
+        "producer_schema_version",
+        "fixture_version",
+        "description",
+        "privacy",
+    }
     extra = set(workload) - allowed
     _expect(not extra, f"workload has unexpected fields {', '.join(sorted(extra))}")
 
@@ -705,17 +868,24 @@ def validate_result(result: Any) -> dict[str, Any]:
     # Environment objects are extension points. Validate known fields while
     # accepting additional fields from newer producers with the same format.
     for key in ("python_version", "platform", "recorded_at"):
-        _expect(isinstance(env.get(key), str) and bool(env[key]), f"environment.{key} must be a non-empty string")
+        _expect(
+            isinstance(env.get(key), str) and bool(env[key]),
+            f"environment.{key} must be a non-empty string",
+        )
     _expect(
         parse_timestamp(env["recorded_at"]) is not None,
         "environment.recorded_at must be an ISO 8601 timestamp with a UTC offset, such as 2026-09-18T10:00:00+00:00",
     )
     if "machine" in env:
-        _expect(env["machine"] is None or isinstance(env["machine"], str), "environment.machine must be a string or null")
+        _expect(
+            env["machine"] is None or isinstance(env["machine"], str),
+            "environment.machine must be a string or null",
+        )
     if "cpu_count" in env:
         cpu_count = env["cpu_count"]
         _expect(
-            cpu_count is None or (isinstance(cpu_count, int) and not isinstance(cpu_count, bool)),
+            cpu_count is None
+            or (isinstance(cpu_count, int) and not isinstance(cpu_count, bool)),
             "environment.cpu_count must be an integer or null",
         )
     if "tool" in env:
@@ -723,17 +893,28 @@ def validate_result(result: Any) -> dict[str, Any]:
         _expect(isinstance(tool, dict), "environment.tool must be an object")
         # The tool subobject is open for the same additive compatibility rule.
         if "name" in tool:
-            _expect(isinstance(tool["name"], str), "environment.tool.name must be a string")
+            _expect(
+                isinstance(tool["name"], str), "environment.tool.name must be a string"
+            )
         if "version" in tool:
-            _expect(tool["version"] is None or isinstance(tool["version"], str), "environment.tool.version must be a string or null")
+            _expect(
+                tool["version"] is None or isinstance(tool["version"], str),
+                "environment.tool.version must be a string or null",
+            )
     if "source_revision" in env:
         _expect(
             env["source_revision"] is None or isinstance(env["source_revision"], str),
             "environment.source_revision must be a string or null",
         )
 
-    _expect(result["status"] in STATUSES, f"status must be one of {', '.join(STATUSES)}")
-    _expect(isinstance(result["errors"], list) and all(isinstance(error, str) for error in result["errors"]), "errors must be a list of strings")
+    _expect(
+        result["status"] in STATUSES, f"status must be one of {', '.join(STATUSES)}"
+    )
+    _expect(
+        isinstance(result["errors"], list)
+        and all(isinstance(error, str) for error in result["errors"]),
+        "errors must be a list of strings",
+    )
     _validate_measurements(result["measurements"], "measurements")
     _expect(isinstance(result["runs"], list), "runs must be a list")
     ids: set[str] = set()
@@ -801,11 +982,13 @@ def add_result_argument(parser: argparse.ArgumentParser) -> None:
 
 def argument_type(parse: Any) -> Any:
     """Wrap a parser for argparse ``type=`` so ``WorkloadResultError`` becomes a usage error."""
+
     def convert(text: str) -> Any:
         try:
             return parse(text)
         except WorkloadResultError as exc:
             raise argparse.ArgumentTypeError(str(exc)) from exc
+
     convert.__name__ = getattr(parse, "__name__", "value")
     return convert
 
@@ -844,8 +1027,14 @@ def write_result(
     if result_path is None:
         return
     if experiment is not None:
-        result = {**result, "experiment": merge_experiment(result.get("experiment"), experiment)}
-    text = json.dumps(validate_result(result), indent=2, sort_keys=True, allow_nan=False) + "\n"
+        result = {
+            **result,
+            "experiment": merge_experiment(result.get("experiment"), experiment),
+        }
+    text = (
+        json.dumps(validate_result(result), indent=2, sort_keys=True, allow_nan=False)
+        + "\n"
+    )
     if result_to_stdout(result_path):
         sys.stdout.write(text)
         sys.stdout.flush()
@@ -862,7 +1051,9 @@ def format_metadata_value(value: Any) -> str:
 
 def format_metadata(metadata: dict[str, Any]) -> str:
     """Return metadata as ``key=value`` words."""
-    return " ".join(f"{key}={format_metadata_value(value)}" for key, value in metadata.items())
+    return " ".join(
+        f"{key}={format_metadata_value(value)}" for key, value in metadata.items()
+    )
 
 
 def format_summary(result: dict[str, Any]) -> str:
@@ -883,13 +1074,19 @@ def format_summary(result: dict[str, Any]) -> str:
 def format_table(rows: list[list[str]], headers: list[str]) -> list[str]:
     """Return aligned text rows under a header line."""
     widths = [max(len(text) for text in column) for column in zip(headers, *rows)]
-    lines = ["  ".join(text.ljust(width) for text, width in zip(headers, widths)).rstrip()]
+    lines = [
+        "  ".join(text.ljust(width) for text, width in zip(headers, widths)).rstrip()
+    ]
     for row in rows:
-        lines.append("  ".join(text.ljust(width) for text, width in zip(row, widths)).rstrip())
+        lines.append(
+            "  ".join(text.ljust(width) for text, width in zip(row, widths)).rstrip()
+        )
     return lines
 
 
-def iter_result_files(paths: Iterable[str | os.PathLike[str]]) -> Iterable[tuple[Path, dict[str, Any] | None, str | None]]:
+def iter_result_files(
+    paths: Iterable[str | os.PathLike[str]],
+) -> Iterable[tuple[Path, dict[str, Any] | None, str | None]]:
     """Yield ``(path, result, error)`` for every result document under ``paths``.
 
     A file is loaded as written.  A directory is searched recursively for
@@ -901,7 +1098,9 @@ def iter_result_files(paths: Iterable[str | os.PathLike[str]]) -> Iterable[tuple
     for item in paths:
         path = Path(item)
         if path.is_dir():
-            candidates = sorted(candidate for candidate in path.rglob("*.json") if candidate.is_file())
+            candidates = sorted(
+                candidate for candidate in path.rglob("*.json") if candidate.is_file()
+            )
             explicit = False
         else:
             candidates = [path]
@@ -911,9 +1110,15 @@ def iter_result_files(paths: Iterable[str | os.PathLike[str]]) -> Iterable[tuple
                 value = json.loads(candidate.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
                 if explicit:
-                    yield candidate, None, f"cannot read workload result {candidate}: {exc}"
+                    yield (
+                        candidate,
+                        None,
+                        f"cannot read workload result {candidate}: {exc}",
+                    )
                 continue
-            if not explicit and not (isinstance(value, dict) and value.get("format") == FORMAT):
+            if not explicit and not (
+                isinstance(value, dict) and value.get("format") == FORMAT
+            ):
                 continue
             try:
                 yield candidate, validate_result(value), None
@@ -926,8 +1131,12 @@ def main(argv: list[str] | None = None) -> int:
 
     Return 1 if any input is invalid, otherwise 0.
     """
-    parser = argparse.ArgumentParser(description="Validate coding-agent workload result files.")
-    parser.add_argument("paths", nargs="+", type=Path, help="Workload result JSON files to validate")
+    parser = argparse.ArgumentParser(
+        description="Validate coding-agent workload result files."
+    )
+    parser.add_argument(
+        "paths", nargs="+", type=Path, help="Workload result JSON files to validate"
+    )
     args = parser.parse_args(argv)
     failures = 0
     for path in args.paths:

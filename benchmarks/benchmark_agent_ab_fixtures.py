@@ -175,8 +175,18 @@ def main() -> None:
     args = parser.parse_args()
     create_fixture(args.fixture_output)
     args.manifest_output.parent.mkdir(parents=True, exist_ok=True)
-    args.manifest_output.write_text(json.dumps(build_manifest(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({"fixture": str(args.fixture_output), "manifest": str(args.manifest_output), "tasks": len(TASKS)}))
+    args.manifest_output.write_text(
+        json.dumps(build_manifest(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {
+                "fixture": str(args.fixture_output),
+                "manifest": str(args.manifest_output),
+                "tasks": len(TASKS),
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

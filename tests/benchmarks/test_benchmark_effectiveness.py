@@ -66,7 +66,12 @@ class TestEffectivenessBenchmark(unittest.TestCase):
     def test_baseline_resolves_every_fixture(self):
         results = [run_baseline(scenario) for scenario in scenarios()]
         self.assertTrue(all(result["success"] for result in results))
-        self.assertTrue(all(result["bytes_examined"] == result["bytes_retrieved"] for result in results))
+        self.assertTrue(
+            all(
+                result["bytes_examined"] == result["bytes_retrieved"]
+                for result in results
+            )
+        )
 
     def test_mcp_workflow_resolves_every_fixture_with_useful_searches(self):
         engine = EphemeralEngine(max_captures=len(scenarios()))
@@ -95,9 +100,18 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         second = run_ab_evaluation(repetitions=3, seed=17)
         self.assertEqual(first["schedules"], second["schedules"])
         self.assertEqual(len(first["records"]), 3 * len(scenarios()) * 2)
-        self.assertTrue(all(comparison["baseline"]["runs"] == 3 for comparison in first["comparisons"]))
-        self.assertTrue(all(comparison["mcp"]["runs"] == 3 for comparison in first["comparisons"]))
-        self.assertEqual(first["controls"]["telemetry"], "none; all measurements are local")
+        self.assertTrue(
+            all(
+                comparison["baseline"]["runs"] == 3
+                for comparison in first["comparisons"]
+            )
+        )
+        self.assertTrue(
+            all(comparison["mcp"]["runs"] == 3 for comparison in first["comparisons"])
+        )
+        self.assertEqual(
+            first["controls"]["telemetry"], "none; all measurements are local"
+        )
 
     def test_ab_evaluation_reports_variation_and_recommendations(self):
         record = run_ab_evaluation(repetitions=2)
@@ -119,7 +133,9 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         self.assertEqual(first["summaries"]["sequential"]["success_rate"], 1.0)
         self.assertEqual(first["summaries"]["consolidated"]["success_rate"], 1.0)
         self.assertGreater(first["comparison"]["overview_bytes_reduction"], 0)
-        self.assertTrue(all(record["retrievals"] == len(scenarios()) for record in first["records"]))
+        self.assertTrue(
+            all(record["retrievals"] == len(scenarios()) for record in first["records"])
+        )
 
     def test_consolidation_benchmark_rejects_non_positive_repetitions(self):
         with self.assertRaises(ValueError):
@@ -149,12 +165,25 @@ class TestEffectivenessBenchmark(unittest.TestCase):
             sum(item["prompt_token_proxy_reduction"] for item in record["records"])
             / len(record["records"]),
         )
-        self.assertTrue(all(item["full_output_available_for_retrieval"] for item in record["records"]))
+        self.assertTrue(
+            all(
+                item["full_output_available_for_retrieval"]
+                for item in record["records"]
+            )
+        )
         self.assertTrue(all(item["retrieval_verified"] for item in record["records"]))
-        self.assertTrue(all(item["payload_shapes_aligned"] for item in record["records"]))
+        self.assertTrue(
+            all(item["payload_shapes_aligned"] for item in record["records"])
+        )
         self.assertEqual(
             {item["task_id"] for item in record["records"]},
-            {"successful-test", "failed-test", "noisy-build", "truncated-command", "timed-out-command"},
+            {
+                "successful-test",
+                "failed-test",
+                "noisy-build",
+                "truncated-command",
+                "timed-out-command",
+            },
         )
 
     def test_mcp_result_size_includes_text_and_structured_channels(self):
@@ -195,13 +224,17 @@ class TestEffectivenessBenchmark(unittest.TestCase):
             ):
                 run_summary_benchmark()
             self.assertIsNotNone(original_engine.get_capture(capture.capture_id))
-            with patch.object(
-                benchmark_effectiveness,
-                "create_service_context", side_effect=create_isolated_context
-            ), patch.object(
-                benchmark_effectiveness,
-                "_call_mcp_tool",
-                side_effect=RuntimeError("benchmark failure"),
+            with (
+                patch.object(
+                    benchmark_effectiveness,
+                    "create_service_context",
+                    side_effect=create_isolated_context,
+                ),
+                patch.object(
+                    benchmark_effectiveness,
+                    "_call_mcp_tool",
+                    side_effect=RuntimeError("benchmark failure"),
+                ),
             ):
                 with self.assertRaisesRegex(RuntimeError, "benchmark failure"):
                     run_summary_benchmark()
@@ -228,6 +261,7 @@ class TestEffectivenessBenchmark(unittest.TestCase):
             ("execute_and_capture", "command execution failed"),
             ("get_capture_summary", "capture summary unavailable"),
         ):
+
             async def fail_current_tool(
                 app,
                 requested_tool,
@@ -243,14 +277,16 @@ class TestEffectivenessBenchmark(unittest.TestCase):
                     failure_message,
                 )
 
-            with self.subTest(tool=tool_name), patch.object(
-                benchmark_effectiveness,
-                "_call_mcp_tool",
-                side_effect=fail_current_tool,
+            with (
+                self.subTest(tool=tool_name),
+                patch.object(
+                    benchmark_effectiveness,
+                    "_call_mcp_tool",
+                    side_effect=fail_current_tool,
+                ),
             ):
                 with self.assertRaisesRegex(RuntimeError, message):
                     run_summary_benchmark()
-
 
     def test_smoke_workload_result_reports_scenarios_and_aggregate(self):
         result = workload_result(run_benchmark())
@@ -258,9 +294,13 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         self.assertEqual(result["workload"]["kind"], "evaluation")
         self.assertEqual(len(result["runs"]), 2 * len(scenarios()))
         self.assertEqual(result["runs"][0]["id"], "large-build-baseline")
-        self.assertEqual(result["runs"][0]["measurements"]["estimated_tokens"]["value"], None)
+        self.assertEqual(
+            result["runs"][0]["measurements"]["estimated_tokens"]["value"], None
+        )
         self.assertEqual(result["measurements"]["mcp_success_rate"]["value"], 1.0)
-        self.assertGreater(result["measurements"]["bytes_examined_reduction"]["value"], 0)
+        self.assertGreater(
+            result["measurements"]["bytes_examined_reduction"]["value"], 0
+        )
         baseline_only = workload_result(run_benchmark("baseline"))
         self.assertEqual(baseline_only["measurements"], {})
         self.assertEqual(len(baseline_only["runs"]), len(scenarios()))
@@ -274,15 +314,29 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         self.assertEqual(mcp["measurements"]["wall_time_seconds"]["samples"], 2)
         self.assertIn("bytes_examined_reduction", mcp["measurements"])
         self.assertIn("local_overhead_ratio", mcp["measurements"])
-        baseline = next(item for item in result["runs"] if item["labels"]["mode"] == "baseline")
+        baseline = next(
+            item for item in result["runs"] if item["labels"]["mode"] == "baseline"
+        )
         self.assertNotIn("bytes_examined_reduction", baseline["measurements"])
         self.assertEqual(benchmark_effectiveness._rate_status(0.5), "partial")
         self.assertEqual(benchmark_effectiveness._rate_status(0.0), "failure")
 
     def test_rss_sample_count_excludes_unavailable_observations(self):
         records = [
-            {"time_seconds": 1.0, "success": True, "bytes_examined": 10, "reruns": 0, "rss_delta_bytes": 100},
-            {"time_seconds": 2.0, "success": True, "bytes_examined": 20, "reruns": 0, "rss_delta_bytes": None},
+            {
+                "time_seconds": 1.0,
+                "success": True,
+                "bytes_examined": 10,
+                "reruns": 0,
+                "rss_delta_bytes": 100,
+            },
+            {
+                "time_seconds": 2.0,
+                "success": True,
+                "bytes_examined": 20,
+                "reruns": 0,
+                "rss_delta_bytes": None,
+            },
         ]
         summary = benchmark_effectiveness._mode_summary(records)
         self.assertEqual(summary["runs"], 2)
@@ -312,9 +366,16 @@ class TestEffectivenessBenchmark(unittest.TestCase):
     def test_consolidation_workload_result_reports_reductions(self):
         result = workload_result(run_consolidation_benchmark(repetitions=2, seed=5))
         self.assertEqual(result["workload"]["name"], "mcp-effectiveness-consolidation")
-        self.assertEqual([item["id"] for item in result["runs"]], ["sequential", "consolidated"])
-        self.assertEqual(set(result["measurements"]), {"overview_bytes_reduction", "retrieval_bytes_reduction", "time_ratio"})
-        self.assertEqual(result["runs"][0]["measurements"]["success_rate"]["value"], 1.0)
+        self.assertEqual(
+            [item["id"] for item in result["runs"]], ["sequential", "consolidated"]
+        )
+        self.assertEqual(
+            set(result["measurements"]),
+            {"overview_bytes_reduction", "retrieval_bytes_reduction", "time_ratio"},
+        )
+        self.assertEqual(
+            result["runs"][0]["measurements"]["success_rate"]["value"], 1.0
+        )
 
     def test_summary_workload_result_reports_token_proxies_and_verification(self):
         record = run_summary_benchmark()
@@ -323,9 +384,17 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         self.assertEqual(result["status"], "success")
         run = result["runs"][0]
         self.assertEqual(run["labels"]["task_id"], record["records"][0]["task_id"])
-        self.assertEqual(run["measurements"]["retained_summary_tokens"]["value"], record["records"][0]["compact_token_proxy"])
-        self.assertEqual(run["measurements"]["estimated_tokens"]["note"], benchmark_effectiveness.TOKEN_PROXY_NOTE)
-        self.assertEqual(result["measurements"]["task_count"]["value"], len(record["records"]))
+        self.assertEqual(
+            run["measurements"]["retained_summary_tokens"]["value"],
+            record["records"][0]["compact_token_proxy"],
+        )
+        self.assertEqual(
+            run["measurements"]["estimated_tokens"]["note"],
+            benchmark_effectiveness.TOKEN_PROXY_NOTE,
+        )
+        self.assertEqual(
+            result["measurements"]["task_count"]["value"], len(record["records"])
+        )
         record["records"][0]["retrieval_verified"] = False
         failed = workload_result(record)
         self.assertEqual(failed["status"], "partial")
@@ -334,9 +403,11 @@ class TestEffectivenessBenchmark(unittest.TestCase):
 
     def test_result_flag_emits_json_on_stdout(self):
         argv = ["benchmark_effectiveness.py", "--mode", "baseline", "--result", "-"]
-        with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as stdout, patch(
-            "sys.stderr", new_callable=io.StringIO
-        ) as stderr:
+        with (
+            patch("sys.argv", argv),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             benchmark_effectiveness.main()
         result = wr.validate_result(json.loads(stdout.getvalue()))
         self.assertEqual(result["workload"]["parameters"]["mode"], "baseline")

@@ -61,7 +61,11 @@ from ephemeral_buffer_mcp.schema_versions import CAPTURE_SUMMARY_SCHEMA_VERSION
 
 def _semantic_index_threads():
     """Return the live on-demand semantic index pool threads, by their public names."""
-    return {thread for thread in threading.enumerate() if thread.name.startswith("semantic-index")}
+    return {
+        thread
+        for thread in threading.enumerate()
+        if thread.name.startswith("semantic-index")
+    }
 
 
 class TestEngineClassification(unittest.TestCase):
@@ -108,46 +112,56 @@ class TestEngineClassification(unittest.TestCase):
                 self.closed = True
 
         connection = BrokenConnection()
-        with patch("ephemeral_buffer_mcp.engine.sqlite3.connect", return_value=connection):
+        with patch(
+            "ephemeral_buffer_mcp.engine.sqlite3.connect", return_value=connection
+        ):
             self.assertFalse(sqlite_fts5_available())
         self.assertTrue(connection.closed)
 
     def test_empty_and_non_diff_input_has_no_diff_metadata(self):
         self.assertIsNone(parse_unified_diff([]))
-        self.assertIsNone(parse_unified_diff(["ordinary text", "with no patch markers"]))
-        self.assertIsNone(parse_unified_diff(["@@ -1 +1 @@", "context without a file header"]))
+        self.assertIsNone(
+            parse_unified_diff(["ordinary text", "with no patch markers"])
+        )
+        self.assertIsNone(
+            parse_unified_diff(["@@ -1 +1 @@", "context without a file header"])
+        )
 
     def test_parse_unified_diff_handles_fallback_and_file_statuses(self):
-        fallback = parse_unified_diff([
-            "--- a/fallback.py",
-            "+++ b/fallback.py",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-        ])
+        fallback = parse_unified_diff(
+            [
+                "--- a/fallback.py",
+                "+++ b/fallback.py",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
         self.assertEqual(fallback["total_files"], 1)
         self.assertEqual(fallback["files"][0]["path"], "fallback.py")
         self.assertEqual(fallback["total_additions"], 1)
         self.assertEqual(fallback["total_deletions"], 1)
 
-        statuses = parse_unified_diff([
-            "diff --git a/added.py b/added.py",
-            "new file mode 100644",
-            "--- /dev/null",
-            "+++ b/added.py",
-            "@@ -0,0 +1 @@",
-            "+added",
-            "diff --git a/deleted.py b/deleted.py",
-            "deleted file mode 100644",
-            "--- a/deleted.py",
-            "+++ /dev/null",
-            "@@ -1 +0,0 @@",
-            "-deleted",
-            "diff --git a/old.py b/new.py",
-            "similarity index 90%",
-            "rename from old.py",
-            "rename to new.py",
-        ])
+        statuses = parse_unified_diff(
+            [
+                "diff --git a/added.py b/added.py",
+                "new file mode 100644",
+                "--- /dev/null",
+                "+++ b/added.py",
+                "@@ -0,0 +1 @@",
+                "+added",
+                "diff --git a/deleted.py b/deleted.py",
+                "deleted file mode 100644",
+                "--- a/deleted.py",
+                "+++ /dev/null",
+                "@@ -1 +0,0 @@",
+                "-deleted",
+                "diff --git a/old.py b/new.py",
+                "similarity index 90%",
+                "rename from old.py",
+                "rename to new.py",
+            ]
+        )
         self.assertEqual(
             [item["status"] for item in statuses["files"]],
             ["added", "deleted", "renamed"],
@@ -166,14 +180,16 @@ class TestEngineClassification(unittest.TestCase):
             ),
         ):
             with self.subTest(old_path=old_path, new_path=new_path):
-                parsed = parse_unified_diff([
-                    f"diff --git {old_path} {new_path}",
-                    f"--- {old_path}",
-                    f"+++ {new_path}",
-                    "@@ -1 +1 @@",
-                    "-old",
-                    "+new",
-                ])
+                parsed = parse_unified_diff(
+                    [
+                        f"diff --git {old_path} {new_path}",
+                        f"--- {old_path}",
+                        f"+++ {new_path}",
+                        "@@ -1 +1 @@",
+                        "-old",
+                        "+new",
+                    ]
+                )
 
                 self.assertEqual(parsed["total_files"], 1)
                 self.assertEqual(parsed["files"][0]["path"], expected_path)
@@ -182,13 +198,15 @@ class TestEngineClassification(unittest.TestCase):
                 self.assertEqual(parsed["files"][0]["status"], "modified")
 
     def test_parse_plain_unified_diff_strips_matching_git_style_prefixes(self):
-        parsed = parse_unified_diff([
-            "--- a/foo.txt",
-            "+++ a/foo.txt",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "--- a/foo.txt",
+                "+++ a/foo.txt",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
 
         self.assertEqual(parsed["total_files"], 1)
         self.assertEqual(parsed["files"][0]["path"], "foo.txt")
@@ -196,13 +214,15 @@ class TestEngineClassification(unittest.TestCase):
         self.assertEqual(parsed["files"][0]["new_path"], "foo.txt")
         self.assertEqual(parsed["files"][0]["status"], "modified")
 
-        renamed = parse_unified_diff([
-            "--- source/foo.txt",
-            "+++ target/foo.txt",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-        ])
+        renamed = parse_unified_diff(
+            [
+                "--- source/foo.txt",
+                "+++ target/foo.txt",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
         self.assertEqual(renamed["files"][0]["old_path"], "source/foo.txt")
         self.assertEqual(renamed["files"][0]["new_path"], "target/foo.txt")
         self.assertEqual(renamed["files"][0]["status"], "renamed")
@@ -218,16 +238,18 @@ class TestEngineClassification(unittest.TestCase):
         self.assertIsNone(_parse_unified_file_path("--- ", "--- "))
 
     def test_parse_plain_added_and_deleted_unified_diff_paths(self):
-        parsed = parse_unified_diff([
-            "--- /dev/null",
-            "+++ b/added file.txt",
-            "@@ -0,0 +1 @@",
-            "+new content",
-            "--- a/deleted file.txt",
-            "+++ /dev/null",
-            "@@ -1 +0,0 @@",
-            "-old content",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "--- /dev/null",
+                "+++ b/added file.txt",
+                "@@ -0,0 +1 @@",
+                "+new content",
+                "--- a/deleted file.txt",
+                "+++ /dev/null",
+                "@@ -1 +0,0 @@",
+                "-old content",
+            ]
+        )
 
         self.assertEqual(
             [(item["path"], item["status"]) for item in parsed["files"]],
@@ -235,23 +257,24 @@ class TestEngineClassification(unittest.TestCase):
         )
 
     def test_parse_git_diff_falls_back_to_paired_headers_and_handles_empty_hunks(self):
-        parsed = parse_unified_diff([
-            "diff --git malformed-header",
-            "--- a/file.txt",
-            "+++ b/file.txt",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-            "diff --git a/empty.txt b/empty.txt",
-            "--- a/empty.txt",
-            "+++ b/empty.txt",
-            "@@ -0,0 +0,0 @@",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "diff --git malformed-header",
+                "--- a/file.txt",
+                "+++ b/file.txt",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+                "diff --git a/empty.txt b/empty.txt",
+                "--- a/empty.txt",
+                "+++ b/empty.txt",
+                "@@ -0,0 +0,0 @@",
+            ]
+        )
 
         self.assertEqual(parsed["total_files"], 2)
         self.assertEqual(
-            [(item["path"], item["status"], item["hunks"])
-             for item in parsed["files"]],
+            [(item["path"], item["status"], item["hunks"]) for item in parsed["files"]],
             [
                 ("file.txt", "modified", 1),
                 ("empty.txt", "modified", 1),
@@ -259,14 +282,16 @@ class TestEngineClassification(unittest.TestCase):
         )
 
     def test_paired_headers_reclassify_ambiguous_spaced_git_rename(self):
-        parsed = parse_unified_diff([
-            "diff --git a/name b/file b/name b/file",
-            "--- a/name b/file b/name",
-            "+++ b/file",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "diff --git a/name b/file b/name b/file",
+                "--- a/name b/file b/name",
+                "+++ b/file",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
 
         self.assertEqual(parsed["total_files"], 1)
         self.assertEqual(parsed["files"][0]["old_path"], "name b/file b/name")
@@ -290,16 +315,35 @@ class TestEngineClassification(unittest.TestCase):
             )
             diff_commands = (
                 [
-                    "git", "-c", "core.quotePath=false", "diff", "--cached",
-                    "--no-ext-diff", "--",
+                    "git",
+                    "-c",
+                    "core.quotePath=false",
+                    "diff",
+                    "--cached",
+                    "--no-ext-diff",
+                    "--",
                 ],
                 [
-                    "git", "-c", "core.quotePath=false", "-c",
-                    "diff.mnemonicPrefix=true", "diff", "--cached", "--no-ext-diff", "--",
+                    "git",
+                    "-c",
+                    "core.quotePath=false",
+                    "-c",
+                    "diff.mnemonicPrefix=true",
+                    "diff",
+                    "--cached",
+                    "--no-ext-diff",
+                    "--",
                 ],
                 [
-                    "git", "-c", "core.quotePath=false", "diff", "--cached",
-                    "--no-ext-diff", "--src-prefix=source/", "--dst-prefix=target/", "--",
+                    "git",
+                    "-c",
+                    "core.quotePath=false",
+                    "diff",
+                    "--cached",
+                    "--no-ext-diff",
+                    "--src-prefix=source/",
+                    "--dst-prefix=target/",
+                    "--",
                 ],
             )
             diffs = [
@@ -321,7 +365,12 @@ class TestEngineClassification(unittest.TestCase):
                 self.assertEqual(parsed["total_deletions"], 0)
                 self.assertEqual(
                     [
-                        (item["path"], item["status"], item["additions"], item["deletions"])
+                        (
+                            item["path"],
+                            item["status"],
+                            item["additions"],
+                            item["deletions"],
+                        )
                         for item in parsed["files"]
                     ],
                     [
@@ -331,36 +380,42 @@ class TestEngineClassification(unittest.TestCase):
                 )
 
     def test_parse_plain_multi_file_unified_diff_with_timestamps(self):
-        parsed = parse_unified_diff([
-            "--- first file.txt\t2026-10-01 12:00:00",
-            "+++ first file.txt\t2026-10-01 12:00:01",
-            "@@ -1 +1 @@",
-            "-first old",
-            "+first new",
-            "--- second file.txt\t2026-10-01 12:00:00",
-            "+++ second file.txt\t2026-10-01 12:00:01",
-            "@@ -1 +1 @@",
-            "-second old",
-            "+second new",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "--- first file.txt\t2026-10-01 12:00:00",
+                "+++ first file.txt\t2026-10-01 12:00:01",
+                "@@ -1 +1 @@",
+                "-first old",
+                "+first new",
+                "--- second file.txt\t2026-10-01 12:00:00",
+                "+++ second file.txt\t2026-10-01 12:00:01",
+                "@@ -1 +1 @@",
+                "-second old",
+                "+second new",
+            ]
+        )
 
         self.assertEqual(parsed["total_files"], 2)
         self.assertEqual(parsed["total_additions"], 2)
         self.assertEqual(parsed["total_deletions"], 2)
         self.assertEqual(
-            [(item["path"], item["additions"], item["deletions"])
-             for item in parsed["files"]],
+            [
+                (item["path"], item["additions"], item["deletions"])
+                for item in parsed["files"]
+            ],
             [("first file.txt", 1, 1), ("second file.txt", 1, 1)],
         )
 
     def test_parse_unified_diff_keeps_header_like_hunk_content_in_current_file(self):
-        parsed = parse_unified_diff([
-            "--- source file.txt",
-            "+++ source file.txt",
-            "@@ -1 +1 @@",
-            "--- old content that resembles a file header",
-            "+++ new content that resembles a file header",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "--- source file.txt",
+                "+++ source file.txt",
+                "@@ -1 +1 @@",
+                "--- old content that resembles a file header",
+                "+++ new content that resembles a file header",
+            ]
+        )
 
         self.assertEqual(parsed["total_files"], 1)
         self.assertEqual(parsed["files"][0]["path"], "source file.txt")
@@ -368,20 +423,22 @@ class TestEngineClassification(unittest.TestCase):
         self.assertEqual(parsed["files"][0]["deletions"], 1)
 
     def test_parse_unified_diff_counts_header_like_hunk_content(self):
-        parsed = parse_unified_diff([
-            "diff --git a/loop.c b/loop.c",
-            "--- a/loop.c",
-            "+++ b/loop.c",
-            "@@ -1 +1 @@",
-            "---i;",
-            "+++i;",
-            "diff --git a/other.c b/other.c",
-            "--- a/other.c",
-            "+++ b/other.c",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-        ])
+        parsed = parse_unified_diff(
+            [
+                "diff --git a/loop.c b/loop.c",
+                "--- a/loop.c",
+                "+++ b/loop.c",
+                "@@ -1 +1 @@",
+                "---i;",
+                "+++i;",
+                "diff --git a/other.c b/other.c",
+                "--- a/other.c",
+                "+++ b/other.c",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
 
         self.assertEqual(parsed["total_additions"], 2)
         self.assertEqual(parsed["total_deletions"], 2)
@@ -389,14 +446,16 @@ class TestEngineClassification(unittest.TestCase):
         self.assertEqual(parsed["files"][0]["deletions"], 1)
 
     def test_parse_unified_diff_decodes_git_quoted_paths(self):
-        parsed = parse_unified_diff([
-            'diff --git "a/src/caf\\303\\251 notes.txt" "b/src/caf\\303\\251 notes.txt"',
-            '--- "a/src/caf\\303\\251 notes.txt"',
-            '+++ "b/src/caf\\303\\251 notes.txt"',
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-        ])
+        parsed = parse_unified_diff(
+            [
+                'diff --git "a/src/caf\\303\\251 notes.txt" "b/src/caf\\303\\251 notes.txt"',
+                '--- "a/src/caf\\303\\251 notes.txt"',
+                '+++ "b/src/caf\\303\\251 notes.txt"',
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
 
         self.assertEqual(parsed["files"][0]["path"], "src/café notes.txt")
         self.assertEqual(parsed["files"][0]["old_path"], "src/café notes.txt")
@@ -408,10 +467,18 @@ class TestEngineClassification(unittest.TestCase):
         self.assertIsNone(_parse_git_diff_paths("diff --git a/only-one-path"))
 
     def test_content_type_hints_and_label_detection(self):
-        self.assertEqual(detect_content_type(["error"], content_type_hint="log"), ("log", None))
-        self.assertEqual(detect_content_type(["source"], content_type_hint="text"), ("text", None))
-        self.assertEqual(detect_content_type(["not a patch"], label="git diff command")[0], "diff")
-        self.assertEqual(detect_content_type(["build complete"], label="nightly build")[0], "log")
+        self.assertEqual(
+            detect_content_type(["error"], content_type_hint="log"), ("log", None)
+        )
+        self.assertEqual(
+            detect_content_type(["source"], content_type_hint="text"), ("text", None)
+        )
+        self.assertEqual(
+            detect_content_type(["not a patch"], label="git diff command")[0], "diff"
+        )
+        self.assertEqual(
+            detect_content_type(["build complete"], label="nightly build")[0], "log"
+        )
         self.assertEqual(detect_content_type(["plain source"])[0], "text")
 
     def test_signal_detection_covers_success_timeout_and_non_log_paths(self):
@@ -441,9 +508,7 @@ class TestEngineClassification(unittest.TestCase):
             ({}, "None (non-log content)"),
         )
 
-        signals, summary = detect_signals(
-            ["0 errors", "ERROR: command crashed"], "log"
-        )
+        signals, summary = detect_signals(["0 errors", "ERROR: command crashed"], "log")
         self.assertEqual(signals, {"error": 1})
         self.assertEqual(summary, "error: 1")
 
@@ -473,7 +538,9 @@ class TestEngineClassification(unittest.TestCase):
     def test_storage_cleanup_logs_and_swallows_close_failure(self):
         engine = EphemeralEngine(max_captures=1)
         self.addCleanup(engine.shutdown)
-        capture = engine._ingest_state("cleanup failure payload", label="cleanup-failure")
+        capture = engine._ingest_state(
+            "cleanup failure payload", label="cleanup-failure"
+        )
 
         class BrokenStorage:
             def close(self):
@@ -483,7 +550,9 @@ class TestEngineClassification(unittest.TestCase):
         with self.assertLogs("ephemeral_buffer.engine", level="ERROR") as events:
             engine._close_capture_storage(capture)
 
-        self.assertTrue(any("capture_storage_cleanup_failed" in event for event in events.output))
+        self.assertTrue(
+            any("capture_storage_cleanup_failed" in event for event in events.output)
+        )
 
 
 class TestEphemeralEngine(unittest.TestCase):
@@ -519,7 +588,9 @@ class TestEphemeralEngine(unittest.TestCase):
         with (
             patch.object(semantic_index, "np", object()),
             patch.object(semantic_index, "TextEmbedding", None),
-            patch("builtins.__import__", side_effect=ImportError("ONNX backend missing")),
+            patch(
+                "builtins.__import__", side_effect=ImportError("ONNX backend missing")
+            ),
         ):
             with self.assertRaisesRegex(
                 engine_module.SemanticBackendUnavailable, "full distribution"
@@ -548,7 +619,9 @@ class TestEphemeralEngine(unittest.TestCase):
 
             engine._semantic_index.semantic_backend_available = True
             capture = engine.ingest("semantic dependency probe content")
-            with patch.object(engine._semantic_index, "await_semantic_index", side_effect=unavailable):
+            with patch.object(
+                engine._semantic_index, "await_semantic_index", side_effect=unavailable
+            ):
                 result = engine.search(
                     "dependency probe", mode="semantic", capture_id=capture.capture_id
                 )
@@ -559,7 +632,10 @@ class TestEphemeralEngine(unittest.TestCase):
             engine.shutdown()
 
     def test_lexical_search_works_without_semantic_dependencies(self):
-        with patch("ephemeral_buffer_mcp.semantic_index._semantic_dependencies_available", return_value=False):
+        with patch(
+            "ephemeral_buffer_mcp.semantic_index._semantic_dependencies_available",
+            return_value=False,
+        ):
             engine = self._new_engine(
                 max_captures=1,
                 embedding_warmup=True,
@@ -572,7 +648,9 @@ class TestEphemeralEngine(unittest.TestCase):
             self.assertTrue(bm25["matches"])
 
             for mode in ("hybrid", "semantic"):
-                result = engine.search("needle", mode=mode, capture_id=capture.capture_id)
+                result = engine.search(
+                    "needle", mode=mode, capture_id=capture.capture_id
+                )
                 self.assertEqual(result["status"], "error")
                 self.assertEqual(result["error_code"], "semantic_backend_unavailable")
                 self.assertIn("ephemeral-buffer-mcp", result["message"])
@@ -636,7 +714,9 @@ java.lang.NullPointerException: Cannot invoke "UserSession.getRoles()" because "
         self.engine._ingest_state(sample_log.strip(), label="cluster-telemetry")
 
         # Query uses semantic phrasing without using the literal words "TCP connection" or "unexpectedly terminated"
-        res_sem = self.engine.search("where did the network disconnect?", mode="semantic")
+        res_sem = self.engine.search(
+            "where did the network disconnect?", mode="semantic"
+        )
         self.assertEqual(res_sem["status"], "ok")
         self.assertGreater(len(res_sem["matches"]), 0)
         best_match = res_sem["matches"][0]
@@ -658,12 +738,16 @@ STEP 3: Summary
 """
         self.engine._ingest_state(sample_log.strip(), label="ci-test-run")
 
-        res_hybrid = self.engine.search("why did payment test fail card declined?", mode="hybrid")
+        res_hybrid = self.engine.search(
+            "why did payment test fail card declined?", mode="hybrid"
+        )
         self.assertEqual(res_hybrid["status"], "ok")
         self.assertGreater(len(res_hybrid["matches"]), 0)
         best = res_hybrid["matches"][0]
         self.assertIn("Payment Required", best["snippet"])
-        print("\n[Hybrid Test Passed] Hybrid RRF successfully retrieved failing test context:")
+        print(
+            "\n[Hybrid Test Passed] Hybrid RRF successfully retrieved failing test context:"
+        )
         print(best["snippet"])
 
     def test_search_query_semantics_and_mode_validation(self):
@@ -685,26 +769,46 @@ STEP 3: Summary
         engine = self._new_engine(max_captures=1)
         capture = engine._ingest_state("noise line\n" * 8, label="hybrid-ranking")
 
-        with patch.object(engine, "search_bm25", return_value=[(1, 0.1)]), \
-                patch.object(engine, "search_semantic", return_value=[(0, 0.9)]):
-            result = engine.search("exact error", mode="hybrid", capture_id=capture.capture_id, top_k=1)
+        with (
+            patch.object(engine, "search_bm25", return_value=[(1, 0.1)]),
+            patch.object(engine, "search_semantic", return_value=[(0, 0.9)]),
+        ):
+            result = engine.search(
+                "exact error", mode="hybrid", capture_id=capture.capture_id, top_k=1
+            )
 
         self.assertEqual(result["matches"][0]["chunk_id"], 1)
 
     def test_search_context_is_exact_and_bounded(self):
         engine = self._new_engine(max_captures=1)
-        capture = engine._ingest_state("first\nMATCH alpha\nthird\nfourth\nfifth", label="context-boundaries")
+        capture = engine._ingest_state(
+            "first\nMATCH alpha\nthird\nfourth\nfifth", label="context-boundaries"
+        )
 
-        result = engine.search("MATCH", mode="bm25", capture_id=capture.capture_id, top_k=1, context_lines=0)
+        result = engine.search(
+            "MATCH",
+            mode="bm25",
+            capture_id=capture.capture_id,
+            top_k=1,
+            context_lines=0,
+        )
         match = result["matches"][0]
         self.assertEqual(match["context_start_line"], 1)
         self.assertEqual(match["context_end_line"], 4)
         self.assertEqual(match["context"], "first\nMATCH alpha\nthird\nfourth")
 
-        edge = engine.search("fifth", mode="bm25", capture_id=capture.capture_id, top_k=1, context_lines=1)
+        edge = engine.search(
+            "fifth",
+            mode="bm25",
+            capture_id=capture.capture_id,
+            top_k=1,
+            context_lines=1,
+        )
         self.assertEqual(edge["matches"][0]["context_start_line"], 2)
         self.assertEqual(edge["matches"][0]["context_end_line"], 5)
-        self.assertEqual(edge["matches"][0]["context"], "MATCH alpha\nthird\nfourth\nfifth")
+        self.assertEqual(
+            edge["matches"][0]["context"], "MATCH alpha\nthird\nfourth\nfifth"
+        )
 
         self.assertEqual(engine.search("MATCH", context_lines=-1)["status"], "error")
         self.assertEqual(engine.search("MATCH", top_k=0)["status"], "error")
@@ -713,7 +817,9 @@ STEP 3: Summary
             "top_k_limit_exceeded",
         )
         self.assertEqual(
-            engine.search("MATCH", context_lines=MAX_SEARCH_CONTEXT_LINES + 1)["error_code"],
+            engine.search("MATCH", context_lines=MAX_SEARCH_CONTEXT_LINES + 1)[
+                "error_code"
+            ],
             "context_limit_exceeded",
         )
 
@@ -725,7 +831,11 @@ STEP 3: Summary
         )
 
         result = engine.search(
-            "needle", mode="bm25", capture_id=capture.capture_id, top_k=1, context_lines=0
+            "needle",
+            mode="bm25",
+            capture_id=capture.capture_id,
+            top_k=1,
+            context_lines=0,
         )
 
         match = result["matches"][0]
@@ -748,18 +858,26 @@ STEP 3: Summary
         )
 
         match = result["matches"][0]
-        self.assertLessEqual(len(match["context"].encode("utf-8")), SEARCH_MATCH_CONTEXT_MAX_BYTES)
-        self.assertLessEqual(len(match["snippet"].encode("utf-8")), SEARCH_MATCH_SNIPPET_MAX_BYTES)
+        self.assertLessEqual(
+            len(match["context"].encode("utf-8")), SEARCH_MATCH_CONTEXT_MAX_BYTES
+        )
+        self.assertLessEqual(
+            len(match["snippet"].encode("utf-8")), SEARCH_MATCH_SNIPPET_MAX_BYTES
+        )
         self.assertTrue(match["context_truncated"])
         self.assertTrue(match["snippet_truncated"])
         self.assertEqual(
-            engine.search("needle", context_lines=MAX_SEARCH_CONTEXT_LINES + 1)["error_code"],
+            engine.search("needle", context_lines=MAX_SEARCH_CONTEXT_LINES + 1)[
+                "error_code"
+            ],
             "context_limit_exceeded",
         )
 
     def test_search_deduplicates_overlapping_contexts_before_top_k(self):
         engine = self._new_engine(max_captures=1)
-        capture = engine._ingest_state("\n".join(f"line {i}" for i in range(1, 11)), label="overlap-ranking")
+        capture = engine._ingest_state(
+            "\n".join(f"line {i}" for i in range(1, 11)), label="overlap-ranking"
+        )
 
         with patch.object(
             engine,
@@ -778,26 +896,54 @@ STEP 3: Summary
 
     def test_search_dedup_keeps_matches_that_reveal_new_lines(self):
         engine = self._new_engine(max_captures=1, semantic_chunk_lines=8)
-        capture = engine._ingest_state("\n".join(f"line {i}" for i in range(1, 17)), label="dedup-visibility")
+        capture = engine._ingest_state(
+            "\n".join(f"line {i}" for i in range(1, 17)), label="dedup-visibility"
+        )
         # Semantic windows L1-8 and L9-16: contexts overlap, but the second reveals lines 12-16.
         with patch.object(engine, "search_semantic", return_value=[(0, 0.9), (1, 0.8)]):
-            result = engine.search("line", mode="semantic", capture_id=capture.capture_id, top_k=5, context_lines=3)
-        self.assertEqual([m["matched_range"] for m in result["matches"]], ["L1-L8", "L9-L16"])
+            result = engine.search(
+                "line",
+                mode="semantic",
+                capture_id=capture.capture_id,
+                top_k=5,
+                context_lines=3,
+            )
+        self.assertEqual(
+            [m["matched_range"] for m in result["matches"]], ["L1-L8", "L9-L16"]
+        )
 
         # Lexical windows L9-12, L13-16, L7-10: L7-10 overlaps the first match's lines, and
         # L13-16 is dropped only when the first match's context already shows all of it.
-        with patch.object(engine, "search_bm25", return_value=[(4, 1.0), (6, 0.9), (3, 0.8)]):
-            wide = engine.search("line", mode="bm25", capture_id=capture.capture_id, top_k=5, context_lines=4)
-            narrow = engine.search("line", mode="bm25", capture_id=capture.capture_id, top_k=5, context_lines=1)
+        with patch.object(
+            engine, "search_bm25", return_value=[(4, 1.0), (6, 0.9), (3, 0.8)]
+        ):
+            wide = engine.search(
+                "line",
+                mode="bm25",
+                capture_id=capture.capture_id,
+                top_k=5,
+                context_lines=4,
+            )
+            narrow = engine.search(
+                "line",
+                mode="bm25",
+                capture_id=capture.capture_id,
+                top_k=5,
+                context_lines=1,
+            )
         self.assertEqual([m["matched_range"] for m in wide["matches"]], ["L9-L12"])
-        self.assertEqual([m["matched_range"] for m in narrow["matches"]], ["L9-L12", "L13-L16"])
+        self.assertEqual(
+            [m["matched_range"] for m in narrow["matches"]], ["L9-L12", "L13-L16"]
+        )
 
     def test_search_snippet_bounds_long_utf8_lines(self):
         engine = self._new_engine(max_captures=1)
         long_line = "MATCH " + "é" * (SEARCH_SNIPPET_MAX_BYTES * 2)
         capture = engine._ingest_state(long_line, label="long-search-line")
 
-        result = engine.search("MATCH", mode="bm25", capture_id=capture.capture_id, top_k=1)
+        result = engine.search(
+            "MATCH", mode="bm25", capture_id=capture.capture_id, top_k=1
+        )
         snippet = result["matches"][0]["snippet"]
 
         self.assertLessEqual(len(snippet.encode("utf-8")), SEARCH_SNIPPET_MAX_BYTES)
@@ -805,7 +951,9 @@ STEP 3: Summary
 
     def test_search_reader_defers_storage_close_during_eviction(self):
         engine = self._new_engine(max_captures=1, semantic_prefetch=False)
-        capture = engine._ingest_state("target value\nsecond line", label="reader-lifetime")
+        capture = engine._ingest_state(
+            "target value\nsecond line", label="reader-lifetime"
+        )
         capture.embeddings = np.zeros((1, 384), dtype=np.float32)
         view = engine.get_capture()
         self.assertIsInstance(view, CaptureView)
@@ -827,7 +975,8 @@ STEP 3: Summary
             result_holder = {}
             search_thread = threading.Thread(
                 target=lambda: result_holder.setdefault(
-                    "result", engine.search("target", mode="bm25", capture_id=capture.capture_id)
+                    "result",
+                    engine.search("target", mode="bm25", capture_id=capture.capture_id),
                 )
             )
             search_thread.start()
@@ -854,7 +1003,10 @@ STEP 3: Summary
 
         self.assertFalse(search_thread.is_alive())
         self.assertEqual(result_holder["result"]["status"], "ok")
-        self.assertEqual(result_holder["result"]["matches"][0]["context"], "target value\nsecond line")
+        self.assertEqual(
+            result_holder["result"]["matches"][0]["context"],
+            "target value\nsecond line",
+        )
         self.assertIsNone(capture.fts_conn)
         released = engine.get_buffer_stats()
         self.assertEqual(released["deferred_storage_capture_count"], 0)
@@ -923,7 +1075,9 @@ STEP 3: Summary
     def test_search_response_budget_bounds_materialized_matches(self):
         engine = self._new_engine(max_captures=1)
         capture = engine._ingest_state("needle\n" * 32, label="search-response-budget")
-        with patch.object(engine, "search_bm25", return_value=[(0, 1.0), (5, 0.9), (10, 0.8)]):
+        with patch.object(
+            engine, "search_bm25", return_value=[(0, 1.0), (5, 0.9), (10, 0.8)]
+        ):
             result = engine.search(
                 "needle",
                 mode="bm25",
@@ -947,10 +1101,13 @@ STEP 3: Summary
                     capture_id=capture.capture_id,
                     response_budget_bytes=invalid,
                 )
-                self.assertEqual(invalid_result["error_code"], "invalid_response_budget")
+                self.assertEqual(
+                    invalid_result["error_code"], "invalid_response_budget"
+                )
 
-        with patch.object(engine, "search_bm25", return_value=[(0, 1.0)]), patch(
-            "ephemeral_buffer_mcp.engine.SEARCH_MATCH_CONTEXT_MAX_BYTES", 10
+        with (
+            patch.object(engine, "search_bm25", return_value=[(0, 1.0)]),
+            patch("ephemeral_buffer_mcp.engine.SEARCH_MATCH_CONTEXT_MAX_BYTES", 10),
         ):
             too_small = engine.search(
                 "needle",
@@ -1002,7 +1159,9 @@ STEP 3: Summary
         search_thread = threading.Thread(
             target=lambda: result_holder.setdefault(
                 "result",
-                engine.search("payload", mode="semantic", capture_id=capture.capture_id),
+                engine.search(
+                    "payload", mode="semantic", capture_id=capture.capture_id
+                ),
             )
         )
         search_thread.start()
@@ -1059,7 +1218,9 @@ STEP 3: Summary
 
         summary_thread = threading.Thread(target=summarize)
         list_thread = threading.Thread(target=list_captures)
-        with patch("ephemeral_buffer_mcp.engine.detect_signals", side_effect=blocked_detector):
+        with patch(
+            "ephemeral_buffer_mcp.engine.detect_signals", side_effect=blocked_detector
+        ):
             summary_thread.start()
             self.assertTrue(scan_started.wait(timeout=1))
             list_thread.start()
@@ -1158,20 +1319,29 @@ STEP 3: Summary
         original_dumps = engine_module.json.dumps
 
         def counting_dumps(value, *args, **kwargs):
-            if isinstance(value, dict) and set(value) == {"capture_id", "source_line", "text"}:
+            if isinstance(value, dict) and set(value) == {
+                "capture_id",
+                "source_line",
+                "text",
+            }:
                 counts["record_encodings"] += 1
             return original_dumps(value, *args, **kwargs)
 
         with patch.object(engine_module.json, "dumps", side_effect=counting_dumps):
-            result = engine.consolidate([capture.capture_id], max_captures=1, max_bytes=512)
+            result = engine.consolidate(
+                [capture.capture_id], max_captures=1, max_bytes=512
+            )
 
         payload = json.loads(result["content"])
         self.assertLessEqual(len(result["content"].encode("utf-8")), 512)
         self.assertEqual(payload["sources"][0]["capture_id"], capture.capture_id)
         self.assertEqual(payload["sources"][0]["total_lines"], len(source_lines))
-        self.assertEqual(payload["records"], [
-            {"capture_id": capture.capture_id, "source_line": 1, "text": "λ"},
-        ])
+        self.assertEqual(
+            payload["records"],
+            [
+                {"capture_id": capture.capture_id, "source_line": 1, "text": "λ"},
+            ],
+        )
         self.assertEqual(payload["omitted_record_count"], len(source_lines) - 1)
         self.assertEqual(result["source_capture_ids"], [capture.capture_id])
         self.assertEqual(result["record_count"], 1)
@@ -1203,7 +1373,9 @@ STEP 3: Summary
             semantic_prefetch=False,
             embedding_warmup=False,
         )
-        capture = engine._ingest_state("retained source line", label="consolidation-reader")
+        capture = engine._ingest_state(
+            "retained source line", label="consolidation-reader"
+        )
         capture.embeddings = np.zeros((1, 384), dtype=np.float32)
         capture_id = capture.capture_id
         capture_ref = weakref.ref(capture)
@@ -1215,7 +1387,11 @@ STEP 3: Summary
         original_dumps = engine_module.json.dumps
 
         def blocked_dumps(value, *args, **kwargs):
-            if isinstance(value, dict) and set(value) == {"capture_id", "source_line", "text"}:
+            if isinstance(value, dict) and set(value) == {
+                "capture_id",
+                "source_line",
+                "text",
+            }:
                 entered.set()
                 if not proceed.wait(timeout=3):
                     raise TimeoutError("consolidation test was not released")
@@ -1233,7 +1409,10 @@ STEP 3: Summary
         with patch.object(engine_module.json, "dumps", side_effect=blocked_dumps):
             worker.start()
             try:
-                self.assertTrue(entered.wait(timeout=2), "consolidation did not reach record encoding")
+                self.assertTrue(
+                    entered.wait(timeout=2),
+                    "consolidation did not reach record encoding",
+                )
                 engine._ingest_state("replacement capture", label="replacement")
                 self.assertNotIn(capture_id, engine._captures)
                 deferred = engine.get_buffer_stats()
@@ -1257,7 +1436,13 @@ STEP 3: Summary
         self.assertEqual(result["source_capture_ids"], [capture_id])
         self.assertEqual(
             payload["records"],
-            [{"capture_id": capture_id, "source_line": 1, "text": "retained source line"}],
+            [
+                {
+                    "capture_id": capture_id,
+                    "source_line": 1,
+                    "text": "retained source line",
+                }
+            ],
         )
         self.assertLessEqual(len(result["content"].encode("utf-8")), 1024)
 
@@ -1266,8 +1451,12 @@ STEP 3: Summary
         cap = self.engine._ingest_state(long_line, label="long-unicode-line")
 
         summary = self.engine.get_summary(cap.capture_id)
-        self.assertLessEqual(len(summary["head_preview"].encode("utf-8")), PREVIEW_MAX_BYTES)
-        self.assertLessEqual(len(summary["tail_preview"].encode("utf-8")), PREVIEW_MAX_BYTES)
+        self.assertLessEqual(
+            len(summary["head_preview"].encode("utf-8")), PREVIEW_MAX_BYTES
+        )
+        self.assertLessEqual(
+            len(summary["tail_preview"].encode("utf-8")), PREVIEW_MAX_BYTES
+        )
         self.assertIn("preview truncated", summary["head_preview"])
         self.assertIn("preview truncated", summary["tail_preview"])
         self.assertEqual(cap.raw_lines, [long_line])
@@ -1280,7 +1469,7 @@ STEP 3: Summary
         self.assertEqual(page["status"], "ok")
         self.assertLessEqual(page["content_bytes"], 1024)
         self.assertTrue(page["truncated"])
-        self.assertEqual(page["content"], long_line[:len(page["content"])])
+        self.assertEqual(page["content"], long_line[: len(page["content"])])
 
     def test_slice_pages_reconstruct_long_unicode_lines_and_line_boundaries(self):
         long_line = "λ" * 180
@@ -1332,9 +1521,15 @@ STEP 3: Summary
         self.assertEqual(invalid_cursor["error_code"], "invalid_cursor")
 
     def test_slice_page_validates_cursor_signatures_and_fields(self):
-        capture = self.engine._ingest_state("abcdefgh\nsecond", label="cursor-validation")
+        capture = self.engine._ingest_state(
+            "abcdefgh\nsecond", label="cursor-validation"
+        )
         first = self.engine.get_slice_page(
-            1, 2, capture_id=capture.capture_id, max_content_bytes=8, max_segment_bytes=4
+            1,
+            2,
+            capture_id=capture.capture_id,
+            max_content_bytes=8,
+            max_segment_bytes=4,
         )
         cursor = first["next_cursor"]
         payload_part, signature_part = cursor.split(".", 1)
@@ -1348,8 +1543,12 @@ STEP 3: Summary
                 payload_bytes,
                 hashlib.sha256,
             ).digest()[:16]
-            encoded_payload = base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
-            encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+            encoded_payload = (
+                base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
+            )
+            encoded_signature = (
+                base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+            )
             return encoded_payload + "." + encoded_signature
 
         wrong_shape = signed_payload([])
@@ -1392,19 +1591,27 @@ STEP 3: Summary
             )
             for token in invalid_tokens
         ]
-        self.assertTrue(all(result["error_code"] == "invalid_cursor" for result in results))
+        self.assertTrue(
+            all(result["error_code"] == "invalid_cursor" for result in results)
+        )
 
     def test_slice_page_budget_boundaries_and_legacy_truncation_text(self):
         capture = self.engine._ingest_state("abc\ndef", label="page-boundaries")
         errors = [
-            self.engine.get_slice_page(1, 1, capture.capture_id, max_content_bytes=False),
+            self.engine.get_slice_page(
+                1, 1, capture.capture_id, max_content_bytes=False
+            ),
             self.engine.get_slice_page(1, 1, capture.capture_id, max_content_bytes=3),
             self.engine.get_slice_page(
                 1, 1, capture.capture_id, max_content_bytes=4, max_segment_bytes=True
             ),
-            self.engine.get_slice_page(1, 1, capture.capture_id, max_content_bytes=4, max_segment_bytes=4097),
+            self.engine.get_slice_page(
+                1, 1, capture.capture_id, max_content_bytes=4, max_segment_bytes=4097
+            ),
         ]
-        self.assertTrue(all(result["error_code"] == "invalid_byte_budget" for result in errors))
+        self.assertTrue(
+            all(result["error_code"] == "invalid_byte_budget" for result in errors)
+        )
 
         separator_boundary = self.engine.get_slice_page(
             1, 2, capture.capture_id, max_content_bytes=4, max_segment_bytes=4
@@ -1412,7 +1619,9 @@ STEP 3: Summary
         self.assertEqual(separator_boundary["content"], "abc\n")
         self.assertIsNotNone(separator_boundary["next_cursor"])
 
-        long_capture = self.engine._ingest_state("abcdefghijkl", label="partial-boundary")
+        long_capture = self.engine._ingest_state(
+            "abcdefghijkl", label="partial-boundary"
+        )
         full_page = self.engine.get_slice_page(
             1, 1, long_capture.capture_id, max_content_bytes=8, max_segment_bytes=4
         )
@@ -1423,7 +1632,9 @@ STEP 3: Summary
         )
         self.assertIn("slice truncated", legacy_page["content"])
 
-        four_byte_capture = self.engine._ingest_state("🙂\nsecond", label="minimum-page")
+        four_byte_capture = self.engine._ingest_state(
+            "🙂\nsecond", label="minimum-page"
+        )
         too_small = self.engine.get_slice_page(
             1, 2, four_byte_capture.capture_id, max_content_bytes=4, max_segment_bytes=4
         )
@@ -1450,7 +1661,9 @@ STEP 3: Summary
     def test_bounded_preview_does_not_truncate_text_that_fits_with_marker_reserve(self):
         marker = "..."
         content = "x" * 90
-        self.assertEqual(_bounded_preview(content, max_bytes=100, marker=marker), content)
+        self.assertEqual(
+            _bounded_preview(content, max_bytes=100, marker=marker), content
+        )
         self.assertEqual(_bounded_preview("café", max_bytes=8), "café")
 
     def test_ingest_validates_and_preserves_structured_metrics(self):
@@ -1483,7 +1696,13 @@ STEP 3: Summary
         engine = self._new_engine(max_captures=2)
         source = engine._ingest_state("source capture")
         combined = engine._ingest_state(
-            "combined capture", "combined", "text", False, None, None, False,
+            "combined capture",
+            "combined",
+            "text",
+            False,
+            None,
+            None,
+            False,
             [source.capture_id],
         )
         self.assertEqual(combined.label, "combined")
@@ -1499,7 +1718,11 @@ STEP 3: Summary
 
         initial_captures = []
         for i in range(1, 4):
-            initial_captures.append(self.engine._ingest_state(f"Content for run {i}\nDone {i}", label=f"Run {i}"))
+            initial_captures.append(
+                self.engine._ingest_state(
+                    f"Content for run {i}\nDone {i}", label=f"Run {i}"
+                )
+            )
 
         # Refresh Run 1 so Run 2 becomes the least recently used capture.
         self.engine.get_summary(initial_captures[0].capture_id)
@@ -1530,7 +1753,9 @@ STEP 3: Summary
             - previous_count_evictions,
             2,
         )
-        print("\n[LRU Eviction Passed] Least recently used captures evicted, memory bound maintained.")
+        print(
+            "\n[LRU Eviction Passed] Least recently used captures evicted, memory bound maintained."
+        )
 
     def test_06_non_log_text_does_not_emit_keyword_signals(self):
         source_text = """
@@ -1538,7 +1763,9 @@ STEP 3: Summary
         def parse_result(value):
             return value
         """
-        cap = self.engine._ingest_state(source_text.strip(), label="README and source excerpt")
+        cap = self.engine._ingest_state(
+            source_text.strip(), label="README and source excerpt"
+        )
 
         summary = self.engine.get_summary(cap.capture_id)
         self.assertEqual(cap.content_type, "text")
@@ -1582,7 +1809,9 @@ new file mode 100644
 
         # Verify buffer line mapping for second file
         f2 = cap.diff_meta["files"][1]
-        slice_res = self.engine.get_slice(f2["start_line"], f2["end_line"], capture_id=cap.capture_id)
+        slice_res = self.engine.get_slice(
+            f2["start_line"], f2["end_line"], capture_id=cap.capture_id
+        )
         self.assertIn("tests/test_kernel.py", slice_res["content"])
         self.assertIn("+def test_something():", slice_res["content"])
         print("\n[Diff Parsing & Signal Suppression Passed]:")
@@ -1599,12 +1828,16 @@ new file mode 100644
  PORT = 9090
 >>>>>>> main
 """
-        cap = self.engine._ingest_state(conflict_diff.strip(), label="git diff with conflicts")
+        cap = self.engine._ingest_state(
+            conflict_diff.strip(), label="git diff with conflicts"
+        )
         self.assertEqual(cap.content_type, "diff")
         self.assertTrue(cap.diff_meta["has_conflicts"])
         summary = self.engine.get_summary(cap.capture_id)
         self.assertIn("Conflict markers detected", summary["signals_summary"])
-        print("\n[Diff Conflict Detection Passed] Correctly flagged merge conflict markers.")
+        print(
+            "\n[Diff Conflict Detection Passed] Correctly flagged merge conflict markers."
+        )
 
     def test_diff_conflict_detection_interprets_hunk_prefixes(self):
         added_marker_diff = """diff --git a/config.py b/config.py
@@ -1629,8 +1862,12 @@ new file mode 100644
  PORT = 8080
 """
 
-        added = self.engine._ingest_state(added_marker_diff.strip(), label="added-conflicts")
-        removed = self.engine._ingest_state(removed_marker_diff.strip(), label="removed-conflicts")
+        added = self.engine._ingest_state(
+            added_marker_diff.strip(), label="added-conflicts"
+        )
+        removed = self.engine._ingest_state(
+            removed_marker_diff.strip(), label="removed-conflicts"
+        )
 
         self.assertTrue(added.diff_meta["has_conflicts"])
         self.assertFalse(removed.diff_meta["has_conflicts"])
@@ -1662,19 +1899,25 @@ _________________________________ test_timeout _________________________________
 E   ConnectionError: ERROR: Connection timed out after 10000ms
 =========================== 1 failed, 24 passed in 1.12s ===========================
 """
-        cap_fail = self.engine._ingest_state(failing_log.strip(), label="pytest-failing-run")
+        cap_fail = self.engine._ingest_state(
+            failing_log.strip(), label="pytest-failing-run"
+        )
         summary_fail = self.engine.get_summary(cap_fail.capture_id)
         self.assertIn("failure", summary_fail["keyword_signals"])
         self.assertIn("error", summary_fail["keyword_signals"])
         self.assertIn("timeout", summary_fail["keyword_signals"])
-        print("\n[Log Signal Scanner Passed] Benign zeros ignored, real errors/failures captured:")
+        print(
+            "\n[Log Signal Scanner Passed] Benign zeros ignored, real errors/failures captured:"
+        )
         print(summary_fail["signals_summary"])
 
     def test_09_thread_safe_ingest_and_reads(self):
         self.engine.clear("all")
 
         def ingest_capture(index):
-            return self.engine._ingest_state(f"Concurrent capture {index}\nDone", label=f"thread-{index}").capture_id
+            return self.engine._ingest_state(
+                f"Concurrent capture {index}\nDone", label=f"thread-{index}"
+            ).capture_id
 
         with ThreadPoolExecutor(max_workers=8) as executor:
             capture_ids = list(executor.map(ingest_capture, range(12)))
@@ -1684,12 +1927,15 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         latest_id = self.engine.list_captures()[0]["capture_id"]
         with ThreadPoolExecutor(max_workers=8) as executor:
-            statuses = list(executor.map(
-                lambda _: self.engine.get_summary(latest_id)["status"],
-                range(16)
-            ))
+            statuses = list(
+                executor.map(
+                    lambda _: self.engine.get_summary(latest_id)["status"], range(16)
+                )
+            )
         self.assertEqual(statuses, ["ok"] * 16)
-        print("\n[Thread Safety Passed] Concurrent ingest and reads remained consistent.")
+        print(
+            "\n[Thread Safety Passed] Concurrent ingest and reads remained consistent."
+        )
 
     def test_10_byte_budget_and_buffer_stats(self):
         self.engine.clear("all")
@@ -1702,19 +1948,22 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
             stats = self.engine.get_buffer_stats()
             self.assertEqual(stats["capture_count"], 2)
-            self.assertEqual(stats["total_bytes"], second.retained_byte_size + third.retained_byte_size)
+            self.assertEqual(
+                stats["total_bytes"],
+                second.retained_byte_size + third.retained_byte_size,
+            )
             self.assertEqual(stats["max_buffer_bytes"], 50)
             self.assertNotIn(first.capture_id, self.engine._captures)
-            self.assertGreaterEqual(
-                stats["capture_removals_by_reason"]["bytes"], 1
-            )
+            self.assertGreaterEqual(stats["capture_removals_by_reason"]["bytes"], 1)
 
             with self.assertRaises(ValueError):
                 self.engine._ingest_state("x" * 100, label="oversized")
         finally:
             self.engine.max_buffer_bytes = original_limit
             self.engine.clear("all")
-        print("\n[Byte Budget Passed] Content byte budget evicted old captures and rejected oversized input.")
+        print(
+            "\n[Byte Budget Passed] Content byte budget evicted old captures and rejected oversized input."
+        )
 
     def test_default_capture_capacity_and_lru_eviction(self):
         engine = self._new_engine(
@@ -1801,8 +2050,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
     def test_index_chunk_budget_evicts_lru_and_rejects_oversized_capture(self):
         engine = self._new_engine(max_captures=3, max_indexed_chunks=3)
-        first = engine._ingest_state("one\ntwo\nthree\nfour\nfive\nsix\nseven", label="first")
-        second = engine._ingest_state("eight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen", label="second")
+        first = engine._ingest_state(
+            "one\ntwo\nthree\nfour\nfive\nsix\nseven", label="first"
+        )
+        second = engine._ingest_state(
+            "eight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen", label="second"
+        )
 
         self.assertNotIn(first.capture_id, engine._captures)
         self.assertIn(second.capture_id, engine._captures)
@@ -1813,7 +2066,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         rejecting = self._new_engine(max_captures=1, max_indexed_chunks=2)
         with self.assertRaisesRegex(ValueError, "indexed chunks"):
-            rejecting._ingest_state("one\ntwo\nthree\nfour\nfive\nsix\nseven", label="too-large")
+            rejecting._ingest_state(
+                "one\ntwo\nthree\nfour\nfive\nsix\nseven", label="too-large"
+            )
         self.assertEqual(rejecting._captures, {})
         self.assertEqual(
             rejecting.get_buffer_stats()["capture_rejections_by_reason"],
@@ -1869,9 +2124,16 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
     def test_runtime_index_budget_decrease_evicts_oldest_captures(self):
         engine = self._new_engine(max_captures=3, max_indexed_chunks=6)
-        first = engine._ingest_state("one\ntwo\nthree\nfour\nfive\nsix\nseven", label="first")
-        second = engine._ingest_state("eight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen", label="second")
-        third = engine._ingest_state("fifteen\nsixteen\nseventeen\neighteen\nnineteen\ntwenty\ntwenty-one", label="third")
+        first = engine._ingest_state(
+            "one\ntwo\nthree\nfour\nfive\nsix\nseven", label="first"
+        )
+        second = engine._ingest_state(
+            "eight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen", label="second"
+        )
+        third = engine._ingest_state(
+            "fifteen\nsixteen\nseventeen\neighteen\nnineteen\ntwenty\ntwenty-one",
+            label="third",
+        )
 
         result = engine.set_max_indexed_chunks(3)
 
@@ -2035,10 +2297,16 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertFalse(hasattr(capture, "embeddings"))
             self.assertFalse(hasattr(engine, "captures"))
             self.assertEqual(capture.byte_size, capture.input_byte_size)
-            self.assertEqual(capture.label_byte_size, len(capture.label.encode("utf-8")))
-            self.assertEqual(capture.retained_byte_size, capture.byte_size + capture.label_byte_size)
+            self.assertEqual(
+                capture.label_byte_size, len(capture.label.encode("utf-8"))
+            )
+            self.assertEqual(
+                capture.retained_byte_size, capture.byte_size + capture.label_byte_size
+            )
 
-            engine._get_capture_state(capture.capture_id).structured_metrics["set_values"] = {"kept"}
+            engine._get_capture_state(capture.capture_id).structured_metrics[
+                "set_values"
+            ] = {"kept"}
             view = engine.get_capture(capture.capture_id)
             self.assertEqual(view.line_count, 2)
             self.assertEqual(view.structured_metrics["items"], ("kept",))
@@ -2050,7 +2318,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertEqual(diagnostics.capture_id, capture.capture_id)
             self.assertGreater(diagnostics.semantic_chunk_count, 0)
             self.assertEqual(diagnostics.retained_embedding_bytes, 0)
-            with patch.object(engine._semantic_index, "_get_embedding_model") as load_model:
+            with patch.object(
+                engine._semantic_index, "_get_embedding_model"
+            ) as load_model:
                 engine.load_embedding_model()
             load_model.assert_called_once_with()
         finally:
@@ -2079,22 +2349,32 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertIsNone(engine.get_capture_diagnostics("missing"))
 
             capture = engine.ingest("semantic index ready", label="ready-index")
-            self.assertEqual(engine.wait_for_semantic_index(capture, timeout=2), "ready")
-            self.assertEqual(engine.wait_for_semantic_index(capture.capture_id, timeout=2), "ready")
+            self.assertEqual(
+                engine.wait_for_semantic_index(capture, timeout=2), "ready"
+            )
+            self.assertEqual(
+                engine.wait_for_semantic_index(capture.capture_id, timeout=2), "ready"
+            )
             self.assertEqual(engine.index_capture(capture.capture_id), "ready")
 
             state = engine._get_capture_state(capture.capture_id)
             state.semantic_chunks.clear()
             self.assertEqual(engine.index_capture(capture.capture_id), "ready")
 
-            over_budget = engine.ingest("semantic index too large", label="budget-index")
+            over_budget = engine.ingest(
+                "semantic index too large", label="budget-index"
+            )
             engine._semantic_index.config = replace(
                 engine._semantic_index.config,
                 semantic_max_index_input_bytes=1,
             )
-            self.assertEqual(engine.index_capture(over_budget.capture_id), "budget_exceeded")
             self.assertEqual(
-                engine.get_capture_diagnostics(over_budget.capture_id).semantic_index_state,
+                engine.index_capture(over_budget.capture_id), "budget_exceeded"
+            )
+            self.assertEqual(
+                engine.get_capture_diagnostics(
+                    over_budget.capture_id
+                ).semantic_index_state,
                 "budget-exceeded",
             )
             self.assertEqual(engine.wait_for_semantic_index(object()), "failed")
@@ -2170,7 +2450,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         blocker = BlockingEmbedding()
         self.engine._semantic_index.embedding_model = blocker
         capture = self.engine._ingest_state("blocked embedding")
-        worker = threading.Thread(target=self.engine.search_semantic, args=(capture, "blocked"))
+        worker = threading.Thread(
+            target=self.engine.search_semantic, args=(capture, "blocked")
+        )
         read_workers = []
 
         def read_in_worker(operation):
@@ -2193,7 +2475,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 "read did not finish while embedding was blocked",
             )
             read_worker.join(timeout=30)
-            self.assertFalse(read_worker.is_alive(), "read worker remained alive after completion")
+            self.assertFalse(
+                read_worker.is_alive(), "read worker remained alive after completion"
+            )
             if "error" in result:
                 raise result["error"]
             return result["value"]
@@ -2213,7 +2497,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             for read_worker in read_workers:
                 read_worker.join(timeout=30)
             self.engine._semantic_index.embedding_model = original_model
-        self.assertFalse(worker.is_alive(), "embedding worker did not stop after release")
+        self.assertFalse(
+            worker.is_alive(), "embedding worker did not stop after release"
+        )
 
     def test_13_rejects_invalid_buffer_limits(self):
         with self.assertRaisesRegex(ValueError, "max_captures"):
@@ -2253,7 +2539,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         self.assertEqual(empty.search_bm25(capture, '"'), [])
         self.assertEqual(empty.search_semantic(capture, "anything"), [])
         self.assertEqual(empty.get_slice(1, 1, capture_id="missing")["status"], "error")
-        self.assertEqual(empty.get_slice(2, 1, capture_id=capture.capture_id)["status"], "error")
+        self.assertEqual(
+            empty.get_slice(2, 1, capture_id=capture.capture_id)["status"], "error"
+        )
         self.assertEqual(empty.get_summary("missing")["status"], "error")
 
     def test_15_embedding_failure_is_not_cached_as_ready(self):
@@ -2295,7 +2583,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
     def test_embedding_snapshot_aborts_when_capture_is_not_current(self):
         engine = self._new_engine(max_captures=1, semantic_prefetch=False)
-        engine._semantic_index.ensure_embeddings(SimpleNamespace(capture_id="missing", embeddings=None, chunks=[]))
+        engine._semantic_index.ensure_embeddings(
+            SimpleNamespace(capture_id="missing", embeddings=None, chunks=[])
+        )
         capture = engine._ingest_state("evicted before embedding", label="evicted")
 
         class EvictOnEnter:
@@ -2324,7 +2614,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 release.wait(timeout=2)
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
-        engine = self._new_engine(max_captures=2, semantic_prefetch=True, semantic_prefetch_workers=1)
+        engine = self._new_engine(
+            max_captures=2, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
             capture = engine._ingest_state("prefetch payload", label="prefetch")
@@ -2335,7 +2627,10 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             engine._semantic_index.schedule_semantic_prefetch(capture)
             self.assertEqual(engine._semantic_index._prefetch_queue, {})
             stats = engine.get_buffer_stats()
-            self.assertEqual((stats["semantic_prefetch_queued"], stats["semantic_prefetch_running"]), (0, 1))
+            self.assertEqual(
+                (stats["semantic_prefetch_queued"], stats["semantic_prefetch_running"]),
+                (0, 1),
+            )
 
             release.set()
             self.assertTrue(engine.search_semantic(capture, "payload"))
@@ -2352,7 +2647,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             def embed(self, _texts):
                 raise RuntimeError("prefetch unavailable")
 
-        engine = self._new_engine(max_captures=1, semantic_prefetch=True, semantic_prefetch_workers=1)
+        engine = self._new_engine(
+            max_captures=1, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         engine._semantic_index.embedding_model = FailingEmbedding()
         try:
             capture = engine._ingest_state("prefetch failure", label="prefetch-failure")
@@ -2365,7 +2662,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             with self.assertRaisesRegex(RuntimeError, "prefetch unavailable"):
                 engine.search_semantic(capture, "failure")
             # A failed on-demand retry surfaces as a lexical fallback in hybrid mode.
-            result = engine.search("failure", mode="hybrid", capture_id=capture.capture_id)
+            result = engine.search(
+                "failure", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(result["semantic_coverage"], "unavailable")
             self.assertEqual(result["semantic_fallback"], "RuntimeError")
             with self.assertRaisesRegex(RuntimeError, "prefetch unavailable"):
@@ -2390,7 +2689,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         )()
         try:
             capture = engine._ingest_state("on demand payload", label="private")
-            result = engine.search("payload", mode="hybrid", capture_id=capture.capture_id)
+            result = engine.search(
+                "payload", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(result["semantic_coverage"], "complete")
 
             source = metrics.snapshot()["semantic_index"]["on_demand"]
@@ -2455,7 +2756,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         def capture_task():
             with metrics.measure("capture_text"):
-                capture_holder.append(engine._ingest_state("prefetch payload", label="private"))
+                capture_holder.append(
+                    engine._ingest_state("prefetch payload", label="private")
+                )
                 parent_ready.set()
                 started.wait(timeout=2)
                 release.wait(timeout=2)
@@ -2470,10 +2773,14 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 include_snapshot_token=True,
             )
             self.assertEqual(prefetch_delta["semantic_index"]["prefetch"]["queued"], 0)
-            self.assertEqual(prefetch_delta["semantic_index"]["prefetch"]["completed"], 0)
+            self.assertEqual(
+                prefetch_delta["semantic_index"]["prefetch"]["completed"], 0
+            )
 
             with engine._lock:
-                prefetch_done = engine._semantic_index._prefetch_running[capture_holder[0].capture_id]
+                prefetch_done = engine._semantic_index._prefetch_running[
+                    capture_holder[0].capture_id
+                ]
             release.set()
             self.assertTrue(prefetch_done.wait(timeout=2))
             capture_thread.join(timeout=2)
@@ -2481,8 +2788,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             prefetch_following = metrics.snapshot(
                 since_snapshot=prefetch_delta["snapshot_token"],
             )
-            self.assertEqual(prefetch_following["semantic_index"]["prefetch"]["queued"], 1)
-            self.assertEqual(prefetch_following["semantic_index"]["prefetch"]["completed"], 1)
+            self.assertEqual(
+                prefetch_following["semantic_index"]["prefetch"]["queued"], 1
+            )
+            self.assertEqual(
+                prefetch_following["semantic_index"]["prefetch"]["completed"], 1
+            )
         finally:
             release.set()
             capture_thread.join(timeout=2)
@@ -2526,8 +2837,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 since_snapshot=on_demand_baseline["snapshot_token"],
                 include_snapshot_token=True,
             )
-            self.assertEqual(on_demand_delta["semantic_index"]["on_demand"]["queued"], 0)
-            self.assertEqual(on_demand_delta["semantic_index"]["on_demand"]["completed"], 0)
+            self.assertEqual(
+                on_demand_delta["semantic_index"]["on_demand"]["queued"], 0
+            )
+            self.assertEqual(
+                on_demand_delta["semantic_index"]["on_demand"]["completed"], 0
+            )
 
             on_demand_release.set()
             search_thread.join(timeout=2)
@@ -2535,8 +2850,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             on_demand_following = on_demand_metrics.snapshot(
                 since_snapshot=on_demand_delta["snapshot_token"],
             )
-            self.assertEqual(on_demand_following["semantic_index"]["on_demand"]["queued"], 1)
-            self.assertEqual(on_demand_following["semantic_index"]["on_demand"]["completed"], 1)
+            self.assertEqual(
+                on_demand_following["semantic_index"]["on_demand"]["queued"], 1
+            )
+            self.assertEqual(
+                on_demand_following["semantic_index"]["on_demand"]["completed"], 1
+            )
         finally:
             on_demand_release.set()
             search_thread.join(timeout=2)
@@ -2562,11 +2881,15 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         try:
             with self.assertLogs("ephemeral_buffer.engine", level="WARNING") as logs:
                 with engine._lock:
-                    engine._semantic_index._record_semantic_job_metrics_locked("on_demand", "failed")
+                    engine._semantic_index._record_semantic_job_metrics_locked(
+                        "on_demand", "failed"
+                    )
                 engine._flush_metrics_snapshot()
             self.assertIn("metrics_snapshot_callback_failed", "\n".join(logs.output))
             self.assertEqual(callback_lock_owned, [False])
-            self.assertEqual(metrics.snapshot()["semantic_index"]["on_demand"]["failed"], 1)
+            self.assertEqual(
+                metrics.snapshot()["semantic_index"]["on_demand"]["failed"], 1
+            )
         finally:
             engine.shutdown()
 
@@ -2602,11 +2925,15 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
             capture = engine._ingest_state("pending payload", label="private")
-            result = engine.search("payload", mode="hybrid", capture_id=capture.capture_id)
+            result = engine.search(
+                "payload", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(result["semantic_coverage"], "pending")
             self.assertTrue(started.wait(timeout=2))
             self.assertEqual(
-                metrics.snapshot()["semantic_index"]["search"]["pending_hybrid_responses"],
+                metrics.snapshot()["semantic_index"]["search"][
+                    "pending_hybrid_responses"
+                ],
                 1,
             )
         finally:
@@ -2634,7 +2961,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             )
             self.assertEqual(result["semantic_coverage"], "unavailable")
             self.assertEqual(
-                fallback_metrics.snapshot()["semantic_index"]["search"]["semantic_fallbacks"],
+                fallback_metrics.snapshot()["semantic_index"]["search"][
+                    "semantic_fallbacks"
+                ],
                 1,
             )
             self.assertEqual(
@@ -2669,7 +2998,10 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertTrue(started.wait(timeout=2))
             second = engine._ingest_state("second payload", label="second")
             self.assertIn(second.capture_id, engine._semantic_index._prefetch_queue)
-            self.assertEqual(engine.clear(second.capture_id), f"Cleared capture '{second.capture_id}'.")
+            self.assertEqual(
+                engine.clear(second.capture_id),
+                f"Cleared capture '{second.capture_id}'.",
+            )
 
             release.set()
             deadline = time.time() + 2
@@ -2686,7 +3018,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             release.set()
             engine.shutdown()
 
-    def test_async_prefetch_burst_is_queued_newest_first_and_clear_drops_queued_work(self):
+    def test_async_prefetch_burst_is_queued_newest_first_and_clear_drops_queued_work(
+        self,
+    ):
         started = threading.Event()
         release = threading.Event()
         embedded_order = []
@@ -2698,7 +3032,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 release.wait(timeout=2)
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
-        engine = self._new_engine(max_captures=8, semantic_prefetch=True, semantic_prefetch_workers=1)
+        engine = self._new_engine(
+            max_captures=8, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
             first = engine._ingest_state("first payload", label="first")
@@ -2712,16 +3048,23 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 [second.capture_id, third.capture_id, fourth.capture_id],
             )
             self.assertEqual(engine.get_buffer_stats()["semantic_prefetch_queued"], 3)
-            self.assertEqual(engine.clear(second.capture_id), "Cleared capture 'cap_2'.")
+            self.assertEqual(
+                engine.clear(second.capture_id), "Cleared capture 'cap_2'."
+            )
             self.assertNotIn(second.capture_id, engine._semantic_index._prefetch_queue)
             self.assertEqual(second.semantic_index_state, "evicted")
             self.assertEqual(first.semantic_index_state, "pending")
 
             release.set()
             deadline = time.time() + 2
-            while (engine._semantic_index._prefetch_queue or engine._semantic_index._prefetch_running) and time.time() < deadline:
+            while (
+                engine._semantic_index._prefetch_queue
+                or engine._semantic_index._prefetch_running
+            ) and time.time() < deadline:
                 time.sleep(0.01)
-            self.assertEqual(embedded_order, ["first payload", "fourth payload", "third payload"])
+            self.assertEqual(
+                embedded_order, ["first payload", "fourth payload", "third payload"]
+            )
             self.assertEqual(
                 [cap.semantic_index_state for cap in (first, third, fourth)],
                 ["ready", "ready", "ready"],
@@ -2742,7 +3085,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                     release.wait(timeout=2)
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
-        engine = self._new_engine(max_captures=4, semantic_prefetch=True, semantic_prefetch_workers=1)
+        engine = self._new_engine(
+            max_captures=4, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
             engine._ingest_state("first payload", label="first")
@@ -2752,13 +3097,17 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
             # The on-demand job is blocked behind the running prefetch job's
             # model lock, so a bounded wait reports pending without dequeuing twice.
-            self.assertEqual(engine._semantic_index.await_semantic_index(queued, 0.05), "pending")
+            self.assertEqual(
+                engine._semantic_index.await_semantic_index(queued, 0.05), "pending"
+            )
             self.assertNotIn(queued.capture_id, engine._semantic_index._prefetch_queue)
             self.assertIn(queued.capture_id, engine._semantic_index._on_demand_jobs)
             self.assertEqual(queued.semantic_index_state, "pending")
             engine._semantic_index.schedule_semantic_prefetch(queued)
             self.assertNotIn(queued.capture_id, engine._semantic_index._prefetch_queue)
-            self.assertEqual(engine.get_buffer_stats()["semantic_index_on_demand_running"], 1)
+            self.assertEqual(
+                engine.get_buffer_stats()["semantic_index_on_demand_running"], 1
+            )
             release.set()
             self.assertTrue(engine.search_semantic(queued, "payload"))
             self.assertEqual(queued.semantic_index_state, "ready")
@@ -2786,7 +3135,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertEqual(capture.semantic_index_state, "not-requested")
 
             started_at = time.monotonic()
-            result = engine.search("needle", mode="hybrid", capture_id=capture.capture_id)
+            result = engine.search(
+                "needle", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertLess(time.monotonic() - started_at, 1.0)
             self.assertTrue(started.wait(timeout=2))
             self.assertEqual(result["status"], "ok")
@@ -2797,25 +3148,36 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertNotIn("semantic_fallback", result)
             self.assertEqual([m["chunk_index"] for m in result["matches"]], ["lexical"])
             self.assertEqual(result["matches"][0]["matched_range"], "L1-L2")
-            self.assertEqual(engine.get_buffer_stats()["semantic_index_on_demand_running"], 1)
+            self.assertEqual(
+                engine.get_buffer_stats()["semantic_index_on_demand_running"], 1
+            )
 
             # BM25-only mode never touches the semantic index.
-            lexical = engine.search("needle", mode="bm25", capture_id=capture.capture_id)
+            lexical = engine.search(
+                "needle", mode="bm25", capture_id=capture.capture_id
+            )
             self.assertEqual(lexical["semantic_coverage"], "not-requested")
             self.assertNotIn("message", lexical)
 
             # Once indexing finishes, the same query is fully hybrid and stable.
             release.set()
-            self.assertEqual(engine.wait_for_semantic_index(capture, timeout=2), "ready")
+            self.assertEqual(
+                engine.wait_for_semantic_index(capture, timeout=2), "ready"
+            )
             self.assertEqual(engine.wait_for_semantic_index(capture), "ready")
-            complete = engine.search("needle", mode="hybrid", capture_id=capture.capture_id)
+            complete = engine.search(
+                "needle", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(complete["semantic_coverage"], "complete")
             self.assertNotIn("message", complete)
             self.assertNotIn("semantic_wait_seconds", complete)
             self.assertEqual(
-                complete["matches"][0]["matched_range"], result["matches"][0]["matched_range"]
+                complete["matches"][0]["matched_range"],
+                result["matches"][0]["matched_range"],
             )
-            self.assertGreater(complete["matches"][0]["score"], result["matches"][0]["score"])
+            self.assertGreater(
+                complete["matches"][0]["score"], result["matches"][0]["score"]
+            )
         finally:
             release.set()
             engine.shutdown()
@@ -2830,14 +3192,18 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 release.wait(timeout=5)
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
-        engine = self._new_engine(max_captures=2, semantic_prefetch=False, semantic_wait_seconds=0)
+        engine = self._new_engine(
+            max_captures=2, semantic_prefetch=False, semantic_wait_seconds=0
+        )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
             capture = engine._ingest_state("semantic payload", label="semantic-wait")
             outcome = {}
 
             def run_semantic():
-                outcome["result"] = engine.search("payload", mode="semantic", capture_id=capture.capture_id)
+                outcome["result"] = engine.search(
+                    "payload", mode="semantic", capture_id=capture.capture_id
+                )
 
             worker = threading.Thread(target=run_semantic)
             worker.start()
@@ -2845,7 +3211,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             worker.join(timeout=0.2)
             self.assertTrue(worker.is_alive())
             # A hybrid search issued meanwhile shares the job and answers immediately.
-            hybrid = engine.search("payload", mode="hybrid", capture_id=capture.capture_id)
+            hybrid = engine.search(
+                "payload", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(hybrid["semantic_coverage"], "pending")
             self.assertEqual(len(engine._semantic_index._on_demand_jobs), 1)
             release.set()
@@ -2861,11 +3229,17 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         for invalid in (-1, float("nan")):
             with self.assertRaisesRegex(ValueError, "semantic_wait_seconds"):
                 self._new_engine(semantic_prefetch=False, semantic_wait_seconds=invalid)
-        with patch.dict("os.environ", {"EPHEMERAL_SEMANTIC_WAIT_SECONDS": "2.5"}, clear=False):
+        with patch.dict(
+            "os.environ", {"EPHEMERAL_SEMANTIC_WAIT_SECONDS": "2.5"}, clear=False
+        ):
             configured = self._new_engine(semantic_prefetch=False)
         try:
-            self.assertEqual(configured._semantic_index.config.semantic_wait_seconds, 2.5)
-            self.assertEqual(configured.get_buffer_stats()["semantic_wait_seconds"], 2.5)
+            self.assertEqual(
+                configured._semantic_index.config.semantic_wait_seconds, 2.5
+            )
+            self.assertEqual(
+                configured.get_buffer_stats()["semantic_wait_seconds"], 2.5
+            )
         finally:
             configured.shutdown()
 
@@ -2874,13 +3248,19 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         )
         try:
             capture = unbounded._ingest_state("unbounded payload", label="unbounded")
-            result = unbounded.search("payload", mode="hybrid", capture_id=capture.capture_id)
+            result = unbounded.search(
+                "payload", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(result["semantic_coverage"], "complete")
             self.assertEqual(capture.semantic_index_state, "ready")
             # Empty captures have no semantic windows to index, so they report
             # complete coverage for semantic and hybrid requests.
             empty = unbounded._ingest_state("", label="empty")
-            for mode, coverage in (("hybrid", "complete"), ("semantic", "complete"), ("bm25", "not-requested")):
+            for mode, coverage in (
+                ("hybrid", "complete"),
+                ("semantic", "complete"),
+                ("bm25", "not-requested"),
+            ):
                 result = unbounded.search("x", mode=mode, capture_id=empty.capture_id)
                 self.assertEqual(result["status"], "ok")
                 self.assertEqual(result["matches"], [])
@@ -2890,7 +3270,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             unbounded.shutdown()
 
     def test_await_semantic_index_recovers_from_unpublished_job_and_eviction(self):
-        engine = self._new_engine(max_captures=1, semantic_prefetch=False, semantic_wait_seconds=0)
+        engine = self._new_engine(
+            max_captures=1, semantic_prefetch=False, semantic_wait_seconds=0
+        )
         try:
             capture = engine._ingest_state("recover payload", label="recover")
             # A finished prefetch job that could not publish leaves the capture
@@ -2898,7 +3280,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             finished = threading.Event()
             finished.set()
             engine._semantic_index._prefetch_running[capture.capture_id] = finished
-            self.assertEqual(engine._semantic_index.await_semantic_index(capture, 1.0), "ready")
+            self.assertEqual(
+                engine._semantic_index.await_semantic_index(capture, 1.0), "ready"
+            )
             self.assertIsNotNone(capture.embeddings)
             engine._semantic_index._prefetch_running.clear()
 
@@ -2914,14 +3298,19 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
             engine._semantic_index.embedding_model = BlockingEmbedding()
             stale = engine._ingest_state("stale payload", label="stale")
-            self.assertEqual(engine._semantic_index.await_semantic_index(stale, 0), "pending")
+            self.assertEqual(
+                engine._semantic_index.await_semantic_index(stale, 0), "pending"
+            )
             self.assertTrue(started.wait(timeout=2))
             engine.clear(stale.capture_id)
             self.assertEqual(stale.semantic_index_state, "evicted")
             stale.semantic_index_state = "pending"
             release.set()
             deadline = time.time() + 2
-            while stale.capture_id in engine._semantic_index._on_demand_jobs and time.time() < deadline:
+            while (
+                stale.capture_id in engine._semantic_index._on_demand_jobs
+                and time.time() < deadline
+            ):
                 time.sleep(0.01)
             self.assertEqual(stale.semantic_index_state, "not-requested")
             self.assertIsNone(stale.embeddings)
@@ -2929,7 +3318,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             # indexing inline; an unbounded one takes the lazy path, where
             # without a reader lease nothing indexes an evicted capture and
             # semantic search over it is simply empty.
-            self.assertEqual(engine.wait_for_semantic_index(stale, timeout=2), "pending")
+            self.assertEqual(
+                engine.wait_for_semantic_index(stale, timeout=2), "pending"
+            )
             self.assertEqual(engine.wait_for_semantic_index(stale), "ready")
             self.assertIsNone(stale.embeddings)
             self.assertEqual(engine.search_semantic(stale, "stale"), [])
@@ -2947,21 +3338,36 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
         engine = self._new_engine(
-            max_captures=2, semantic_prefetch=False, semantic_prefetch_workers=1, semantic_wait_seconds=0
+            max_captures=2,
+            semantic_prefetch=False,
+            semantic_prefetch_workers=1,
+            semantic_wait_seconds=0,
         )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         other_pools = _semantic_index_threads()
         capture = engine._ingest_state("shutdown payload", label="on-demand-shutdown")
-        self.assertEqual(engine.search("payload", mode="hybrid", capture_id=capture.capture_id)["semantic_coverage"], "pending")
+        self.assertEqual(
+            engine.search("payload", mode="hybrid", capture_id=capture.capture_id)[
+                "semantic_coverage"
+            ],
+            "pending",
+        )
         self.assertTrue(started.wait(timeout=2))
         # A second search queues behind the single pool worker.
         queued = engine._ingest_state("queued payload", label="queued-at-shutdown")
-        self.assertEqual(engine.search("payload", mode="hybrid", capture_id=queued.capture_id)["semantic_coverage"], "pending")
+        self.assertEqual(
+            engine.search("payload", mode="hybrid", capture_id=queued.capture_id)[
+                "semantic_coverage"
+            ],
+            "pending",
+        )
         queued_job = engine._semantic_index._on_demand_jobs[queued.capture_id]
         self.assertFalse(queued_job.future.running())
         shutdown_report = engine.shutdown(timeout_seconds=0)
         self.assertIn("semantic_index:1", shutdown_report["unfinished_work"])
-        self.assertTrue(engine._semantic_index._on_demand_jobs[capture.capture_id].future.running())
+        self.assertTrue(
+            engine._semantic_index._on_demand_jobs[capture.capture_id].future.running()
+        )
         # Shutdown cancels queued work and reports the running job.
         self.assertTrue(queued_job.done.wait(timeout=2))
         self.assertTrue(queued_job.future.cancelled())
@@ -2979,7 +3385,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         self.assertEqual(capture.semantic_index_state, "ready")
         self.assertIsNone(queued.embeddings)
         # The cancelled capture is still buffered and indexes inline on demand.
-        self.assertEqual(engine.search("payload", mode="hybrid", capture_id=queued.capture_id)["semantic_coverage"], "complete")
+        self.assertEqual(
+            engine.search("payload", mode="hybrid", capture_id=queued.capture_id)[
+                "semantic_coverage"
+            ],
+            "complete",
+        )
         self.assertEqual(queued.semantic_index_state, "ready")
         # After shutdown no thread may start, so an unindexed capture is indexed inline.
         late = engine._ingest_state("late payload", label="after-shutdown")
@@ -3011,8 +3422,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         try:
             captures = []
             for index in range(20):
-                capture = engine._ingest_state(f"churn payload {index}", label=f"churn-{index}")
-                result = engine.search("payload", mode="hybrid", capture_id=capture.capture_id)
+                capture = engine._ingest_state(
+                    f"churn payload {index}", label=f"churn-{index}"
+                )
+                result = engine.search(
+                    "payload", mode="hybrid", capture_id=capture.capture_id
+                )
                 self.assertEqual(result["semantic_coverage"], "pending")
                 captures.append(capture)
                 if index == 0:
@@ -3038,7 +3453,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 self.assertEqual(stale.semantic_index_state, "evicted")
 
             release.set()
-            self.assertEqual(engine.wait_for_semantic_index(captures[-1], timeout=5), "ready")
+            self.assertEqual(
+                engine.wait_for_semantic_index(captures[-1], timeout=5), "ready"
+            )
             self.assertEqual(engine._semantic_index._on_demand_jobs, {})
             stats = engine.get_buffer_stats()
             self.assertEqual(stats["semantic_index_on_demand_running"], 0)
@@ -3048,7 +3465,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             # embeddings for evicted captures.
             for stale in captures[:-1]:
                 self.assertIsNone(stale.embeddings)
-            complete = engine.search("payload", mode="hybrid", capture_id=captures[-1].capture_id)
+            complete = engine.search(
+                "payload", mode="hybrid", capture_id=captures[-1].capture_id
+            )
             self.assertEqual(complete["semantic_coverage"], "complete")
         finally:
             release.set()
@@ -3066,21 +3485,30 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
         engine = self._new_engine(
-            max_captures=2, semantic_prefetch=False, semantic_prefetch_workers=1, semantic_wait_seconds=5
+            max_captures=2,
+            semantic_prefetch=False,
+            semantic_prefetch_workers=1,
+            semantic_wait_seconds=5,
         )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
             blocker = engine._ingest_state("blocker payload", label="blocker")
-            self.assertEqual(engine._semantic_index.await_semantic_index(blocker, 0), "pending")
+            self.assertEqual(
+                engine._semantic_index.await_semantic_index(blocker, 0), "pending"
+            )
             self.assertTrue(started.wait(timeout=2))
             queued = engine._ingest_state("queued payload", label="queued")
             outcome = {}
 
             def run_hybrid():
-                outcome["hybrid"] = engine.search("payload", mode="hybrid", capture_id=queued.capture_id)
+                outcome["hybrid"] = engine.search(
+                    "payload", mode="hybrid", capture_id=queued.capture_id
+                )
 
             def run_semantic():
-                outcome["semantic"] = engine.search("payload", mode="semantic", capture_id=queued.capture_id)
+                outcome["semantic"] = engine.search(
+                    "payload", mode="semantic", capture_id=queued.capture_id
+                )
 
             hybrid_waiter = threading.Thread(target=run_hybrid)
             semantic_waiter = threading.Thread(target=run_semantic)
@@ -3091,7 +3519,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 time.sleep(0.01)
             job = engine._semantic_index._on_demand_jobs[queued.capture_id]
             self.assertFalse(job.future.running())
-            self.assertEqual(engine.get_buffer_stats()["semantic_index_on_demand_queued"], 1)
+            self.assertEqual(
+                engine.get_buffer_stats()["semantic_index_on_demand_queued"], 1
+            )
 
             # Clearing the capture cancels its queued job and wakes both
             # waiters.  The hybrid one is within its 5 s budget, so it answers
@@ -3108,7 +3538,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertFalse(hybrid_waiter.is_alive())
             self.assertLess(time.monotonic() - cleared_at, 2)
             self.assertEqual(outcome["hybrid"]["semantic_coverage"], "pending")
-            self.assertEqual([m["chunk_index"] for m in outcome["hybrid"]["matches"]], ["lexical"])
+            self.assertEqual(
+                [m["chunk_index"] for m in outcome["hybrid"]["matches"]], ["lexical"]
+            )
             self.assertIsNone(queued.embeddings)
             semantic_waiter.join(timeout=0.2)
             self.assertTrue(semantic_waiter.is_alive())
@@ -3138,7 +3570,10 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
         engine = self._new_engine(
-            max_captures=4, semantic_prefetch=True, semantic_prefetch_workers=1, semantic_wait_seconds=0
+            max_captures=4,
+            semantic_prefetch=True,
+            semantic_prefetch_workers=1,
+            semantic_wait_seconds=0,
         )
         engine._semantic_index.embedding_model = FlakyEmbedding()
         try:
@@ -3150,7 +3585,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
             # A search pulls the capture out of the prefetch queue; its job is
             # blocked behind the running prefetch job's model lock.
-            result = engine.search("payload", mode="hybrid", capture_id=queued.capture_id)
+            result = engine.search(
+                "payload", mode="hybrid", capture_id=queued.capture_id
+            )
             self.assertEqual(result["semantic_coverage"], "pending")
             self.assertNotIn(queued.capture_id, engine._semantic_index._prefetch_queue)
             job = engine._semantic_index._on_demand_jobs[queued.capture_id]
@@ -3162,7 +3599,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertIsInstance(job.error, RuntimeError)
             self.assertEqual(queued.semantic_index_state, "failed")
             self.assertNotIn(queued.capture_id, engine._semantic_index._prefetch_queue)
-            self.assertNotIn(queued.capture_id, engine._semantic_index._prefetch_running)
+            self.assertNotIn(
+                queued.capture_id, engine._semantic_index._prefetch_running
+            )
             self.assertNotIn(queued.capture_id, engine._semantic_index._on_demand_jobs)
             stats = engine.get_buffer_stats()
             self.assertEqual(stats["semantic_prefetch_failed"], 1)
@@ -3172,7 +3611,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertEqual(engine.wait_for_semantic_index(queued, timeout=2), "ready")
             self.assertEqual(attempts, ["queued payload", "queued payload"])
             self.assertEqual(queued.semantic_index_state, "ready")
-            complete = engine.search("payload", mode="hybrid", capture_id=queued.capture_id)
+            complete = engine.search(
+                "payload", mode="hybrid", capture_id=queued.capture_id
+            )
             self.assertEqual(complete["semantic_coverage"], "complete")
         finally:
             release.set()
@@ -3182,31 +3623,43 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         with self.assertRaisesRegex(ValueError, "semantic_prefetch_workers"):
             self._new_engine(semantic_prefetch=True, semantic_prefetch_workers=0)
 
-        submit_failure = self._new_engine(max_captures=2, semantic_prefetch=True, semantic_prefetch_workers=1)
+        submit_failure = self._new_engine(
+            max_captures=2, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         try:
             with patch.object(
                 submit_failure._semantic_index._prefetch_executor,
                 "submit",
                 side_effect=RuntimeError("executor closed"),
             ):
-                capture = submit_failure._ingest_state("submit failure", label="submit-failure")
+                capture = submit_failure._ingest_state(
+                    "submit failure", label="submit-failure"
+                )
                 self.assertEqual(capture.semantic_index_state, "failed")
                 self.assertEqual(submit_failure._semantic_index._prefetch_queue, {})
                 # With a worker already active, a submit failure leaves the capture queued.
                 submit_failure._semantic_index._prefetch_workers_active = 1
-                queued = submit_failure._ingest_state("still queued", label="still-queued")
+                queued = submit_failure._ingest_state(
+                    "still queued", label="still-queued"
+                )
                 self.assertEqual(queued.semantic_index_state, "pending")
-                self.assertIn(queued.capture_id, submit_failure._semantic_index._prefetch_queue)
+                self.assertIn(
+                    queued.capture_id, submit_failure._semantic_index._prefetch_queue
+                )
                 submit_failure._semantic_index._prefetch_workers_active = 0
             submit_failure._captures.clear()
             submit_failure._semantic_index.schedule_semantic_prefetch(capture)
-            self.assertNotIn(capture.capture_id, submit_failure._semantic_index._prefetch_queue)
+            self.assertNotIn(
+                capture.capture_id, submit_failure._semantic_index._prefetch_queue
+            )
         finally:
             submit_failure.shutdown()
             submit_failure.shutdown()
             self.assertEqual(queued.semantic_index_state, "not-requested")
 
-        evicted_engine = self._new_engine(max_captures=1, semantic_prefetch=True, semantic_prefetch_workers=1)
+        evicted_engine = self._new_engine(
+            max_captures=1, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         try:
             capture = SimpleNamespace(
                 capture_id="cap-evicted",
@@ -3235,26 +3688,37 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 release.wait(timeout=2)
                 return [[1.0] + [0.0] * 383 for _ in texts]
 
-        engine = self._new_engine(max_captures=2, semantic_prefetch=True, semantic_prefetch_workers=1)
+        engine = self._new_engine(
+            max_captures=2, semantic_prefetch=True, semantic_prefetch_workers=1
+        )
         engine._semantic_index.embedding_model = BlockingEmbedding()
         try:
-            first = engine._ingest_state("first shutdown payload", label="shutdown-first")
+            first = engine._ingest_state(
+                "first shutdown payload", label="shutdown-first"
+            )
             self.assertTrue(started.wait(timeout=2))
-            second = engine._ingest_state("queued shutdown payload", label="shutdown-second")
+            second = engine._ingest_state(
+                "queued shutdown payload", label="shutdown-second"
+            )
             self.assertIn(second.capture_id, engine._semantic_index._prefetch_queue)
 
             shutdown_report = engine.shutdown(timeout_seconds=0)
             self.assertIn("semantic_prefetch:1", shutdown_report["unfinished_work"])
             self.assertIn(first.capture_id, engine._semantic_index._prefetch_running)
             deadline = time.time() + 2
-            while second.capture_id in engine._semantic_index._prefetch_queue and time.time() < deadline:
+            while (
+                second.capture_id in engine._semantic_index._prefetch_queue
+                and time.time() < deadline
+            ):
                 time.sleep(0.01)
             self.assertNotIn(second.capture_id, engine._semantic_index._prefetch_queue)
             self.assertEqual(second.semantic_index_state, "not-requested")
 
             release.set()
             deadline = time.monotonic() + 2
-            while engine._semantic_index._prefetch_running and time.monotonic() < deadline:
+            while (
+                engine._semantic_index._prefetch_running and time.monotonic() < deadline
+            ):
                 time.sleep(0.01)
             self.assertTrue(engine._semantic_index._shutdown)
             self.assertEqual(engine._semantic_index._prefetch_queue, {})
@@ -3351,7 +3815,8 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         self.assertEqual(results[0][0], 0)
         warning_calls = [
-            call for call in log_event.call_args_list
+            call
+            for call in log_event.call_args_list
             if call.args[2] == "bm25_search_sqlite_failed"
         ]
         self.assertEqual(len(warning_calls), 1)
@@ -3359,9 +3824,13 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         self.assertEqual(warning_calls[0].kwargs["error_type"], "OperationalError")
 
     def test_python_lexical_fallback_preserves_token_matches(self):
-        with patch("ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False):
+        with patch(
+            "ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False
+        ):
             engine = self._new_engine(max_captures=1)
-            capture = engine._ingest_state("noise line\nECONNREFUSED on port 5432\n", label="fallback")
+            capture = engine._ingest_state(
+                "noise line\nECONNREFUSED on port 5432\n", label="fallback"
+            )
 
         self.assertEqual(engine.lexical_backend, "python-fallback")
         self.assertIsNone(capture.fts_conn)
@@ -3369,10 +3838,14 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         self.assertEqual(results[0][0], 0)
         self.assertGreater(results[0][1], 0)
         self.assertEqual(engine.search_bm25(capture, "missing-token"), [])
-        self.assertEqual(engine.get_buffer_stats()["lexical_backend"], "python-fallback")
+        self.assertEqual(
+            engine.get_buffer_stats()["lexical_backend"], "python-fallback"
+        )
 
     def test_python_lexical_fallback_ignores_diacritics(self):
-        with patch("ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False):
+        with patch(
+            "ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False
+        ):
             engine = self._new_engine(max_captures=1)
             capture = engine._ingest_state("café connection failed", label="diacritics")
 
@@ -3385,7 +3858,10 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         for fts5_available in backend_modes:
             with self.subTest(fts5_available=fts5_available):
-                with patch("ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=fts5_available):
+                with patch(
+                    "ephemeral_buffer_mcp.engine.sqlite_fts5_available",
+                    return_value=fts5_available,
+                ):
                     engine = self._new_engine(max_captures=1)
                     capture = engine._ingest_state(
                         "database_connection café naïve v2.4 error-code",
@@ -3398,7 +3874,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                         f"{query!r} should match with fts5_available={fts5_available}",
                     )
 
-    def test_unicode_bm25_normalization_matches_in_both_backends_and_preserves_text(self):
+    def test_unicode_bm25_normalization_matches_in_both_backends_and_preserves_text(
+        self,
+    ):
         backend_modes = [False]
         if sqlite_fts5_available():
             backend_modes.append(True)
@@ -3449,8 +3927,12 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         self.assertEqual(seen, [capture.capture_id for capture in reversed(captures)])
         self.assertEqual(len(seen), len(set(seen)))
-        self.assertEqual(engine.list_captures_page(limit=0)["error_code"], "invalid_limit")
-        self.assertEqual(engine.list_captures_page(cursor="invalid")["error_code"], "invalid_cursor")
+        self.assertEqual(
+            engine.list_captures_page(limit=0)["error_code"], "invalid_limit"
+        )
+        self.assertEqual(
+            engine.list_captures_page(cursor="invalid")["error_code"], "invalid_cursor"
+        )
 
     def test_capture_list_cursor_rejects_malformed_and_invalid_signed_payloads(self):
         engine = self._new_engine(max_captures=2)
@@ -3471,14 +3953,28 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         self.assertIsNone(engine._decode_capture_list_cursor(123))
         self.assertIsNone(engine._decode_capture_list_cursor("x" * 513))
         self.assertIsNone(engine._decode_capture_list_cursor("invalid"))
-        payload_part, _signature_part = signed({"v": 1, "snapshot": 2, "before": 1}).split(".", 1)
-        self.assertIsNone(engine._decode_capture_list_cursor(payload_part + "." + "A" * 22))
+        payload_part, _signature_part = signed(
+            {"v": 1, "snapshot": 2, "before": 1}
+        ).split(".", 1)
+        self.assertIsNone(
+            engine._decode_capture_list_cursor(payload_part + "." + "A" * 22)
+        )
         self.assertIsNone(engine._decode_capture_list_cursor(signed([])))
-        self.assertIsNone(engine._decode_capture_list_cursor(signed({"v": 1, "snapshot": 2, "before": "bad"})))
-        self.assertIsNone(engine._decode_capture_list_cursor(signed({"v": 1, "snapshot": 2, "before": 3})))
+        self.assertIsNone(
+            engine._decode_capture_list_cursor(
+                signed({"v": 1, "snapshot": 2, "before": "bad"})
+            )
+        )
+        self.assertIsNone(
+            engine._decode_capture_list_cursor(
+                signed({"v": 1, "snapshot": 2, "before": 3})
+            )
+        )
 
     def test_fallback_query_syntax_remains_tokenized_as_text(self):
-        with patch("ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False):
+        with patch(
+            "ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False
+        ):
             engine = self._new_engine(max_captures=1)
             capture = engine._ingest_state("database_connection", label="query-syntax")
 
@@ -3500,7 +3996,10 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 "message": f"Capture '{capture.capture_id}' not found.",
             },
         )
-        self.assertEqual(engine.clear(capture.capture_id), f"Capture '{capture.capture_id}' not found.")
+        self.assertEqual(
+            engine.clear(capture.capture_id),
+            f"Capture '{capture.capture_id}' not found.",
+        )
         self.assertEqual(
             engine.get_buffer_stats()["capture_removals_by_reason"]["clear"],
             1,
@@ -3512,7 +4011,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             {"status": "ok", "message": "Cleared all captures from ephemeral buffer."},
         )
         engine._ingest_state("clear-all compatibility payload")
-        self.assertEqual(engine.clear("all"), "Cleared all captures from ephemeral buffer.")
+        self.assertEqual(
+            engine.clear("all"), "Cleared all captures from ephemeral buffer."
+        )
         self.assertEqual(
             engine.get_buffer_stats()["capture_removals_by_reason"]["clear"],
             4,
@@ -3540,9 +4041,14 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         class FakeEmbedding:
             pass
 
-        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding", return_value=FakeEmbedding()) as embedding, \
-                patch("sys.stderr", new_callable=io.StringIO) as stderr:
+        with (
+            patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False),
+            patch(
+                "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
+                return_value=FakeEmbedding(),
+            ) as embedding,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             engine = self._new_engine(
                 max_captures=1,
                 embedding_cache_path="/cache",
@@ -3559,8 +4065,13 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         self.assertIn("Loading embedding model", stderr.getvalue())
         self.assertIn("Embedding model ready", stderr.getvalue())
 
-        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding", side_effect=RuntimeError("load failed")) as embedding:
+        with (
+            patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False),
+            patch(
+                "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
+                side_effect=RuntimeError("load failed"),
+            ) as embedding,
+        ):
             failing = self._new_engine(max_captures=1)
             with self.assertRaisesRegex(RuntimeError, "load failed"):
                 failing._semantic_index._get_embedding_model()
@@ -3578,24 +4089,32 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         engine = self._new_engine(max_captures=1, embedding_warmup=False)
         try:
-            with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                    patch(
-                        "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
-                        side_effect=[RuntimeError("load failed"), FakeEmbedding()],
-                    ) as embedding, \
-                    patch.object(
-                        engine_module.time,
-                        "monotonic",
-                        side_effect=[100.0, 159.9, 160.0, 160.0],
-                    ), \
-                    patch("sys.stderr", new_callable=io.StringIO):
+            with (
+                patch.dict(
+                    "os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
+                    side_effect=[RuntimeError("load failed"), FakeEmbedding()],
+                ) as embedding,
+                patch.object(
+                    engine_module.time,
+                    "monotonic",
+                    side_effect=[100.0, 159.9, 160.0, 160.0],
+                ),
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
                 with self.assertRaisesRegex(RuntimeError, "load failed"):
                     engine._semantic_index._get_embedding_model()
                 with self.assertRaisesRegex(RuntimeError, "retry backoff"):
                     engine._semantic_index._get_embedding_model()
                 expired_stats = engine.get_buffer_stats()
-                self.assertEqual(expired_stats["embedding_model_load_failure"], "RuntimeError")
-                self.assertEqual(expired_stats["embedding_model_retry_after_seconds"], 0.0)
+                self.assertEqual(
+                    expired_stats["embedding_model_load_failure"], "RuntimeError"
+                )
+                self.assertEqual(
+                    expired_stats["embedding_model_retry_after_seconds"], 0.0
+                )
                 loaded = engine._semantic_index._get_embedding_model()
 
             self.assertIsInstance(loaded, FakeEmbedding)
@@ -3613,14 +4132,20 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
         engine = self._new_engine(max_captures=1, embedding_warmup=False)
         try:
-            with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                    patch(
-                        "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
-                        side_effect=MultiArgumentLoadError("model", "unavailable"),
-                    ):
+            with (
+                patch.dict(
+                    "os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
+                    side_effect=MultiArgumentLoadError("model", "unavailable"),
+                ),
+            ):
                 with self.assertRaises(MultiArgumentLoadError):
                     engine._semantic_index._get_embedding_model()
-                with self.assertRaisesRegex(RuntimeError, "after MultiArgumentLoadError"):
+                with self.assertRaisesRegex(
+                    RuntimeError, "after MultiArgumentLoadError"
+                ):
                     engine._semantic_index._get_embedding_model()
         finally:
             engine.shutdown()
@@ -3641,8 +4166,15 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 engine._semantic_index._get_embedding_model()
 
         try:
-            with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                    patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding", side_effect=fail_load) as embedding:
+            with (
+                patch.dict(
+                    "os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
+                    side_effect=fail_load,
+                ) as embedding,
+            ):
                 with ThreadPoolExecutor(max_workers=4) as executor:
                     first = executor.submit(load_model)
                     self.assertTrue(load_started.wait(timeout=2))
@@ -3664,13 +4196,21 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         )
         try:
             capture = engine._ingest_state("lexical fallback marker", label="fallback")
-            with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                    patch(
-                        "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
-                        side_effect=RuntimeError("model unavailable"),
-                    ) as embedding:
-                first = engine.search("marker", mode="hybrid", capture_id=capture.capture_id)
-                second = engine.search("marker", mode="hybrid", capture_id=capture.capture_id)
+            with (
+                patch.dict(
+                    "os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False
+                ),
+                patch(
+                    "ephemeral_buffer_mcp.semantic_index.TextEmbedding",
+                    side_effect=RuntimeError("model unavailable"),
+                ) as embedding,
+            ):
+                first = engine.search(
+                    "marker", mode="hybrid", capture_id=capture.capture_id
+                )
+                second = engine.search(
+                    "marker", mode="hybrid", capture_id=capture.capture_id
+                )
 
             embedding.assert_called_once()
             for result in (first, second):
@@ -3723,7 +4263,9 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             self.assertEqual(stats["embedding_model_retry_after_seconds"], 0.0)
 
             capture = engine._ingest_state("lexical fallback marker", label="fallback")
-            result = engine.search("marker", mode="hybrid", capture_id=capture.capture_id)
+            result = engine.search(
+                "marker", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(result["status"], "ok")
             self.assertEqual(result["semantic_fallback"], "RuntimeError")
             self.assertEqual(result["match_count"], 1)
@@ -3745,12 +4287,16 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             RUSAGE_SELF=object(),
             getrusage=lambda _kind: SimpleNamespace(ru_maxrss=4),
         )
-        with patch("builtins.open", side_effect=OSError("statm unavailable")), \
-                patch.dict(sys.modules, {"resource": resource_module}):
+        with (
+            patch("builtins.open", side_effect=OSError("statm unavailable")),
+            patch.dict(sys.modules, {"resource": resource_module}),
+        ):
             self.assertEqual(process_rss_bytes(), 4096)
 
-        with patch("builtins.open", side_effect=OSError("statm unavailable")), \
-                patch.dict(sys.modules, {"resource": None}):
+        with (
+            patch("builtins.open", side_effect=OSError("statm unavailable")),
+            patch.dict(sys.modules, {"resource": None}),
+        ):
             self.assertIsNone(process_rss_bytes())
 
 
@@ -3770,35 +4316,51 @@ class TestEmbeddingStartup(unittest.TestCase):
     def test_embedding_warmup_thread_start_failure_is_degraded(self):
         engine = self._new_engine(max_captures=1, embedding_warmup=True)
         try:
-            with patch.object(threading.Thread, "start", side_effect=RuntimeError("thread limit")):
+            with patch.object(
+                threading.Thread, "start", side_effect=RuntimeError("thread limit")
+            ):
                 self.assertFalse(engine.start_embedding_warmup())
             self.assertEqual(engine._semantic_index.embedding_warmup_state, "failed")
-            self.assertEqual(engine._semantic_index.embedding_warmup_failure, "RuntimeError")
+            self.assertEqual(
+                engine._semantic_index.embedding_warmup_failure, "RuntimeError"
+            )
         finally:
             engine.shutdown()
 
     def test_semantic_chunks_pack_lines_by_line_and_byte_caps(self):
-        engine = self._new_engine(max_captures=1, semantic_chunk_lines=3, semantic_chunk_bytes=20)
+        engine = self._new_engine(
+            max_captures=1, semantic_chunk_lines=3, semantic_chunk_bytes=20
+        )
         self.assertEqual(engine._semantic_index.semantic_chunk_lines([]), [])
 
         lines = ["aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", "gggg"]
         chunks = engine._semantic_index.semantic_chunk_lines(lines)
-        self.assertEqual([(c.chunk_id, c.start_line, c.end_line) for c in chunks], [(0, 1, 3), (1, 4, 6), (2, 7, 7)])
+        self.assertEqual(
+            [(c.chunk_id, c.start_line, c.end_line) for c in chunks],
+            [(0, 1, 3), (1, 4, 6), (2, 7, 7)],
+        )
         self.assertEqual(chunks[0].text, "aaaa\nbbbb\ncccc")
 
         # The byte cap closes a window early, and an oversized line still gets its own chunk.
         wide = ["x" * 15, "y" * 10, "z" * 40, "w"]
         chunks = engine._semantic_index.semantic_chunk_lines(wide)
-        self.assertEqual([(c.start_line, c.end_line) for c in chunks], [(1, 1), (2, 2), (3, 3), (4, 4)])
+        self.assertEqual(
+            [(c.start_line, c.end_line) for c in chunks],
+            [(1, 1), (2, 2), (3, 3), (4, 4)],
+        )
         self.assertEqual(chunks[2].text, wide[2])
         self.assertGreater(
             len(chunks[2].text.encode("utf-8")),
             engine._semantic_index.config.semantic_chunk_bytes,
         )
 
-        overlapping = self._new_engine(max_captures=1, semantic_chunk_lines=4, semantic_chunk_overlap=2)
+        overlapping = self._new_engine(
+            max_captures=1, semantic_chunk_lines=4, semantic_chunk_overlap=2
+        )
         chunks = overlapping._semantic_index.semantic_chunk_lines(lines)
-        self.assertEqual([(c.start_line, c.end_line) for c in chunks], [(1, 4), (3, 6), (5, 7)])
+        self.assertEqual(
+            [(c.start_line, c.end_line) for c in chunks], [(1, 4), (3, 6), (5, 7)]
+        )
 
         capture = engine._ingest_state("\n".join(lines), label="semantic-chunks")
         self.assertEqual(len(capture.chunks), 3)
@@ -3821,7 +4383,11 @@ class TestEmbeddingStartup(unittest.TestCase):
         ):
             engine = self._new_engine(max_captures=1)
         self.assertEqual(
-            (engine._semantic_index.config.semantic_chunk_lines, engine._semantic_index.config.semantic_chunk_bytes, engine._semantic_index.config.semantic_chunk_overlap),
+            (
+                engine._semantic_index.config.semantic_chunk_lines,
+                engine._semantic_index.config.semantic_chunk_bytes,
+                engine._semantic_index.config.semantic_chunk_overlap,
+            ),
             (6, 512, 1),
         )
         with self.assertRaisesRegex(ValueError, "semantic_chunk_lines"):
@@ -3829,69 +4395,110 @@ class TestEmbeddingStartup(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "semantic_chunk_bytes"):
             self._new_engine(max_captures=1, semantic_chunk_bytes=0)
         with self.assertRaisesRegex(ValueError, "semantic_chunk_overlap"):
-            self._new_engine(max_captures=1, semantic_chunk_lines=4, semantic_chunk_overlap=4)
+            self._new_engine(
+                max_captures=1, semantic_chunk_lines=4, semantic_chunk_overlap=4
+            )
         with self.assertRaisesRegex(ValueError, "semantic_chunk_overlap"):
             self._new_engine(max_captures=1, semantic_chunk_overlap=-1)
 
     def test_hybrid_fuses_semantic_windows_with_lexical_ranges(self):
         engine = self._new_engine(max_captures=1, semantic_chunk_lines=4)
-        capture = engine._ingest_state("\n".join(f"line {i}" for i in range(1, 13)), label="fusion")
+        capture = engine._ingest_state(
+            "\n".join(f"line {i}" for i in range(1, 13)), label="fusion"
+        )
         # Lexical windows: 0=L1-4, 1=L3-6, 2=L5-8, 3=L7-10, 4=L9-12.
         # Semantic windows: 0=L1-4, 1=L5-8, 2=L9-12.
-        with patch.object(engine, "search_bm25", return_value=[(4, 0.5), (0, 0.4)]), \
-                patch.object(engine, "search_semantic", return_value=[(0, 0.9), (1, 0.8)]):
-            result = engine.search("line", mode="hybrid", capture_id=capture.capture_id, top_k=3, context_lines=0)
+        with (
+            patch.object(engine, "search_bm25", return_value=[(4, 0.5), (0, 0.4)]),
+            patch.object(engine, "search_semantic", return_value=[(0, 0.9), (1, 0.8)]),
+        ):
+            result = engine.search(
+                "line",
+                mode="hybrid",
+                capture_id=capture.capture_id,
+                top_k=3,
+                context_lines=0,
+            )
 
         matches = result["matches"]
         # Semantic window 0 overlaps lexical window 0 and lifts it above the higher-ranked lexical hit.
-        self.assertEqual([(m["chunk_index"], m["chunk_id"]) for m in matches], [
-            ("lexical", 0), ("lexical", 4), ("semantic", 1),
-        ])
+        self.assertEqual(
+            [(m["chunk_index"], m["chunk_id"]) for m in matches],
+            [
+                ("lexical", 0),
+                ("lexical", 4),
+                ("semantic", 1),
+            ],
+        )
         self.assertEqual(matches[0]["matched_range"], "L1-L4")
         self.assertEqual(matches[2]["matched_range"], "L5-L8")
 
         # A backend that reports the same chunk twice accumulates its score.
         with patch.object(engine, "search_bm25", return_value=[(2, 0.5), (2, 0.25)]):
-            duplicated = engine.search("line", mode="bm25", capture_id=capture.capture_id, top_k=1)
+            duplicated = engine.search(
+                "line", mode="bm25", capture_id=capture.capture_id, top_k=1
+            )
         self.assertEqual(duplicated["matches"][0]["score"], 0.75)
 
         # A lexical window that merely straddles a semantic window is not a member of it.
-        with patch.object(engine, "search_bm25", return_value=[(1, 0.5)]), \
-                patch.object(engine, "search_semantic", return_value=[(1, 0.9)]):
-            straddle = engine.search("line", mode="hybrid", capture_id=capture.capture_id, top_k=3, context_lines=0)
+        with (
+            patch.object(engine, "search_bm25", return_value=[(1, 0.5)]),
+            patch.object(engine, "search_semantic", return_value=[(1, 0.9)]),
+        ):
+            straddle = engine.search(
+                "line",
+                mode="hybrid",
+                capture_id=capture.capture_id,
+                top_k=3,
+                context_lines=0,
+            )
         # It gets no boost, and the semantic window is then redundant with the lexical match's lines.
         self.assertEqual(
-            [(m["chunk_index"], m["chunk_id"], m["matched_range"], m["score"]) for m in straddle["matches"]],
+            [
+                (m["chunk_index"], m["chunk_id"], m["matched_range"], m["score"])
+                for m in straddle["matches"]
+            ],
             [("lexical", 1, "L3-L6", round(HYBRID_LEXICAL_WEIGHT / 61, 4))],
         )
 
         with patch.object(engine, "search_semantic", return_value=[(2, 0.9)]):
-            semantic_only = engine.search("line", mode="semantic", capture_id=capture.capture_id, top_k=1)
+            semantic_only = engine.search(
+                "line", mode="semantic", capture_id=capture.capture_id, top_k=1
+            )
         self.assertEqual(semantic_only["matches"][0]["chunk_index"], "semantic")
         self.assertEqual(semantic_only["matches"][0]["chunk_id"], 2)
         self.assertEqual(semantic_only["matches"][0]["matched_range"], "L9-L12")
         self.assertEqual(semantic_only["matches"][0]["matched_line_numbers"], [])
 
     def test_embedding_threads_configuration_and_validation(self):
-        with patch.dict("os.environ", {"EPHEMERAL_EMBEDDING_THREADS": "3"}, clear=False):
+        with patch.dict(
+            "os.environ", {"EPHEMERAL_EMBEDDING_THREADS": "3"}, clear=False
+        ):
             configured = self._new_engine(max_captures=1)
         self.assertEqual(configured._semantic_index.config.embedding_threads, 3)
         self.assertEqual(configured.get_buffer_stats()["embedding_threads"], 3)
 
         explicit = self._new_engine(
-            max_captures=1, embedding_threads=2, embedding_model_name=CATALOGUE_EMBEDDING_MODEL
+            max_captures=1,
+            embedding_threads=2,
+            embedding_model_name=CATALOGUE_EMBEDDING_MODEL,
         )
         self.assertEqual(explicit._semantic_index.config.embedding_threads, 2)
         with self.assertRaisesRegex(ValueError, "embedding_threads"):
             self._new_engine(max_captures=1, embedding_threads=0)
 
-        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding") as embedding, \
-                patch("sys.stderr", new_callable=io.StringIO):
+        with (
+            patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False),
+            patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding") as embedding,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
             explicit._semantic_index._get_embedding_model()
         # CI may set the embedding cache directory, so only assert settings under test.
         self.assertEqual(embedding.call_count, 1)
-        self.assertEqual(embedding.call_args.kwargs["model_name"], explicit._semantic_index.config.embedding_model_name)
+        self.assertEqual(
+            embedding.call_args.kwargs["model_name"],
+            explicit._semantic_index.config.embedding_model_name,
+        )
         self.assertEqual(embedding.call_args.kwargs["threads"], 2)
         self.assertFalse(embedding.call_args.kwargs["enable_cpu_mem_arena"])
         self.assertNotIn("fastembed", embedding.call_args.kwargs)
@@ -3911,7 +4518,10 @@ class TestEmbeddingStartup(unittest.TestCase):
             def embed(self, texts):
                 texts = list(texts)
                 self.calls.append(texts)
-                return [np.eye(384, dtype=np.float32)[ord(text) - ord("a")] for text in texts]
+                return [
+                    np.eye(384, dtype=np.float32)[ord(text) - ord("a")]
+                    for text in texts
+                ]
 
         engine = self._new_engine(
             max_captures=1,
@@ -3958,7 +4568,10 @@ class TestEmbeddingStartup(unittest.TestCase):
             ({"semantic_max_index_input_bytes": 0}, "semantic_max_index_input_bytes"),
         )
         for options, message in invalid_options:
-            with self.subTest(option=message), self.assertRaisesRegex(ValueError, message):
+            with (
+                self.subTest(option=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
                 self._new_engine(max_captures=1, **options)
 
         engine = self._new_engine(
@@ -3994,10 +4607,15 @@ class TestEmbeddingStartup(unittest.TestCase):
 
         invalid_results = (
             (lambda _texts: [], "unexpected batch size"),
-            (lambda texts: [np.zeros((1, 384), dtype=np.float32) for _ in texts], "invalid vector shape"),
             (
-                lambda texts: [np.zeros(384 if index == 0 else 383, dtype=np.float32)
-                               for index, _text in enumerate(texts)],
+                lambda texts: [np.zeros((1, 384), dtype=np.float32) for _ in texts],
+                "invalid vector shape",
+            ),
+            (
+                lambda texts: [
+                    np.zeros(384 if index == 0 else 383, dtype=np.float32)
+                    for index, _text in enumerate(texts)
+                ],
                 "inconsistent vector dimensions",
             ),
         )
@@ -4031,7 +4649,9 @@ class TestEmbeddingStartup(unittest.TestCase):
 
             def embed(self, _texts):
                 self.calls += 1
-                raise AssertionError("over-budget content must not reach embedding inference")
+                raise AssertionError(
+                    "over-budget content must not reach embedding inference"
+                )
 
         engine = self._new_engine(
             max_captures=1,
@@ -4042,18 +4662,26 @@ class TestEmbeddingStartup(unittest.TestCase):
         engine._semantic_index.embedding_model = embedding
         try:
             capture = engine._ingest_state("alpha\nbeta", label="semantic-budget")
-            hybrid = engine.search("alpha", mode="hybrid", capture_id=capture.capture_id)
+            hybrid = engine.search(
+                "alpha", mode="hybrid", capture_id=capture.capture_id
+            )
             self.assertEqual(hybrid["semantic_coverage"], "unavailable")
             self.assertEqual(hybrid["semantic_fallback"], "SemanticIndexBudgetExceeded")
             self.assertEqual(hybrid["matches"][0]["chunk_index"], "lexical")
             self.assertEqual(capture.semantic_index_state, "budget-exceeded")
             self.assertNotIn(capture.capture_id, engine._semantic_index._prefetch_queue)
 
-            semantic = engine.search("alpha", mode="semantic", capture_id=capture.capture_id)
-            self.assertEqual(semantic["semantic_fallback"], "SemanticIndexBudgetExceeded")
+            semantic = engine.search(
+                "alpha", mode="semantic", capture_id=capture.capture_id
+            )
+            self.assertEqual(
+                semantic["semantic_fallback"], "SemanticIndexBudgetExceeded"
+            )
             self.assertEqual(semantic["matches"][0]["chunk_index"], "lexical")
             self.assertEqual(embedding.calls, 0)
-            self.assertEqual(engine.get_buffer_stats()["semantic_index_budget_exceeded"], 1)
+            self.assertEqual(
+                engine.get_buffer_stats()["semantic_index_budget_exceeded"], 1
+            )
         finally:
             engine.shutdown()
 
@@ -4066,7 +4694,9 @@ class TestEmbeddingStartup(unittest.TestCase):
             model = SimpleNamespace(tokenizer=Tokenizer())
 
             def embed(self, _texts):
-                raise AssertionError("over-budget tokens must not reach embedding inference")
+                raise AssertionError(
+                    "over-budget tokens must not reach embedding inference"
+                )
 
         engine = self._new_engine(
             max_captures=1,
@@ -4077,7 +4707,9 @@ class TestEmbeddingStartup(unittest.TestCase):
         engine._semantic_index.embedding_model = UnexpectedEmbedding()
         try:
             capture = engine._ingest_state("alpha beta", label="on-demand-token-budget")
-            result = engine.search("alpha", mode="semantic", capture_id=capture.capture_id)
+            result = engine.search(
+                "alpha", mode="semantic", capture_id=capture.capture_id
+            )
 
             self.assertEqual(result["semantic_coverage"], "unavailable")
             self.assertEqual(result["semantic_fallback"], "SemanticIndexBudgetExceeded")
@@ -4087,10 +4719,14 @@ class TestEmbeddingStartup(unittest.TestCase):
             engine.shutdown()
 
     def test_model_alias_is_passed_to_the_onnx_backend(self):
-        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False), \
-                patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding") as embedding, \
-                patch("sys.stderr", new_callable=io.StringIO):
-            engine = self._new_engine(max_captures=1, embedding_model_name=FP32_EMBEDDING_MODEL)
+        with (
+            patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}, clear=False),
+            patch("ephemeral_buffer_mcp.semantic_index.TextEmbedding") as embedding,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            engine = self._new_engine(
+                max_captures=1, embedding_model_name=FP32_EMBEDDING_MODEL
+            )
             engine._semantic_index._get_embedding_model()
 
         self.assertEqual(embedding.call_count, 1)

@@ -63,7 +63,17 @@ def build_listing(
     rows: list[tuple[tuple[int, str, str, str], dict[str, Any]]] = []
     for path, result, error in wr.iter_result_files(paths):
         if result is None:
-            rows.append(((2, "", "", str(path)), {"path": str(path), "valid": False, "error": error, "status": "invalid"}))
+            rows.append(
+                (
+                    (2, "", "", str(path)),
+                    {
+                        "path": str(path),
+                        "valid": False,
+                        "error": error,
+                        "status": "invalid",
+                    },
+                )
+            )
             continue
         if not wr.experiment_matches(result, groups, where):
             continue
@@ -73,8 +83,15 @@ def build_listing(
             continue
         summary = wr.redact_summary(wr.result_summary(result), hidden)
         group = summary["group"]
-        order = (0 if group is not None else 1, group or "", summary["ordered_at"], str(path))
-        rows.append((order, {"path": str(path), "valid": True, "error": None, **summary}))
+        order = (
+            0 if group is not None else 1,
+            group or "",
+            summary["ordered_at"],
+            str(path),
+        )
+        rows.append(
+            (order, {"path": str(path), "valid": True, "error": None, **summary})
+        )
     rows.sort(key=lambda item: item[0])
     results = [row for _, row in rows]
     return {
@@ -91,7 +108,13 @@ def build_listing(
         "summary": {
             "listed": sum(1 for row in results if row["valid"]),
             "invalid": sum(1 for row in results if not row["valid"]),
-            "groups": sorted({row["group"] for row in results if row["valid"] and row["group"] is not None}),
+            "groups": sorted(
+                {
+                    row["group"]
+                    for row in results
+                    if row["valid"] and row["group"] is not None
+                }
+            ),
         },
     }
 
@@ -100,10 +123,15 @@ def _metadata_cells(row: dict[str, Any], fields: list[str]) -> list[str]:
     if not fields:
         return [wr.format_metadata(row["metadata"]) if row["valid"] else ""]
     metadata = row["metadata"] if row["valid"] else {}
-    return [wr.format_metadata_value(metadata[field]) if field in metadata else "-" for field in fields]
+    return [
+        wr.format_metadata_value(metadata[field]) if field in metadata else "-"
+        for field in fields
+    ]
 
 
-def format_listing(listing: dict[str, Any], *, fields: Iterable[str] = (), runs: bool = False) -> str:
+def format_listing(
+    listing: dict[str, Any], *, fields: Iterable[str] = (), runs: bool = False
+) -> str:
     """Return the human-readable listing.
 
     Without ``fields`` the metadata column shows every key; with them, one
@@ -117,23 +145,58 @@ def format_listing(listing: dict[str, Any], *, fields: Iterable[str] = (), runs:
     for row in listing["results"]:
         if not row["valid"]:
             filler = ["-"] * (3 if runs else 2)
-            rows.append([row["path"], "-", "-", "invalid", *filler, *_metadata_cells(row, fields), row["error"]])
+            rows.append(
+                [
+                    row["path"],
+                    "-",
+                    "-",
+                    "invalid",
+                    *filler,
+                    *_metadata_cells(row, fields),
+                    row["error"],
+                ]
+            )
             continue
         group = row["group"]
-        cells = [row["path"], group if group is not None else "-", row["workload"]["name"], row["status"]]
+        cells = [
+            row["path"],
+            group if group is not None else "-",
+            row["workload"]["name"],
+            row["status"],
+        ]
         if runs:
             for item in row["runs"]:
-                rows.append([
-                    *cells, item["id"], item["status"], wr.format_metadata(item["labels"]),
-                    *_metadata_cells(row, fields), "; ".join(row["errors"] + item["errors"]),
-                ])
+                rows.append(
+                    [
+                        *cells,
+                        item["id"],
+                        item["status"],
+                        wr.format_metadata(item["labels"]),
+                        *_metadata_cells(row, fields),
+                        "; ".join(row["errors"] + item["errors"]),
+                    ]
+                )
             if not row["runs"]:
-                rows.append([*cells, "(none)", "-", "", *_metadata_cells(row, fields), "; ".join(row["errors"])])
+                rows.append(
+                    [
+                        *cells,
+                        "(none)",
+                        "-",
+                        "",
+                        *_metadata_cells(row, fields),
+                        "; ".join(row["errors"]),
+                    ]
+                )
         else:
-            rows.append([
-                *cells, str(len(row["runs"])), row["ordered_at"],
-                *_metadata_cells(row, fields), "; ".join(row["errors"]),
-            ])
+            rows.append(
+                [
+                    *cells,
+                    str(len(row["runs"])),
+                    row["ordered_at"],
+                    *_metadata_cells(row, fields),
+                    "; ".join(row["errors"]),
+                ]
+            )
     headers = ["path", "group", "workload", "status"]
     headers += ["run", "run_status", "labels"] if runs else ["runs", "time"]
     headers += [*metadata_headers, "errors"]
@@ -151,15 +214,66 @@ def build_parser() -> argparse.ArgumentParser:
             f"Conventional metadata keys: {', '.join(wr.CANONICAL_METADATA)}."
         ),
     )
-    parser.add_argument("paths", nargs="+", help="Workload result files or directories to list")
-    parser.add_argument("--group", action="append", metavar="NAME", default=[], help="Only list documents in this experiment group (repeatable; any matches)")
-    parser.add_argument("--where", action="append", metavar="KEY=VALUE", type=wr.argument_type(_metadata_filter), default=[], help="Only list documents whose metadata KEY equals VALUE (repeatable; all must match; values parse as JSON when possible)")
-    parser.add_argument("--workload", action="append", metavar="NAME", default=[], help="Only list documents for this workload name (repeatable)")
-    parser.add_argument("--status", action="append", metavar="STATUS", choices=wr.STATUSES, default=[], help="Only list documents with this status (repeatable)")
-    parser.add_argument("--field", action="append", metavar="KEY", type=wr.argument_type(wr.metadata_key), default=[], help="Show this metadata key as its own column instead of the combined metadata column (repeatable)")
-    parser.add_argument("--redact", action="append", metavar="KEY", type=wr.argument_type(wr.metadata_key), default=[], help=f"Show {wr.REDACTED} instead of this metadata key's value (repeatable)")
-    parser.add_argument("--runs", action="store_true", help="Print one row per run with its labels and status")
-    parser.add_argument("--format", choices=("text", "json", "paths"), default="text", help="What to print on stdout (default: text)")
+    parser.add_argument(
+        "paths", nargs="+", help="Workload result files or directories to list"
+    )
+    parser.add_argument(
+        "--group",
+        action="append",
+        metavar="NAME",
+        default=[],
+        help="Only list documents in this experiment group (repeatable; any matches)",
+    )
+    parser.add_argument(
+        "--where",
+        action="append",
+        metavar="KEY=VALUE",
+        type=wr.argument_type(_metadata_filter),
+        default=[],
+        help="Only list documents whose metadata KEY equals VALUE (repeatable; all must match; values parse as JSON when possible)",
+    )
+    parser.add_argument(
+        "--workload",
+        action="append",
+        metavar="NAME",
+        default=[],
+        help="Only list documents for this workload name (repeatable)",
+    )
+    parser.add_argument(
+        "--status",
+        action="append",
+        metavar="STATUS",
+        choices=wr.STATUSES,
+        default=[],
+        help="Only list documents with this status (repeatable)",
+    )
+    parser.add_argument(
+        "--field",
+        action="append",
+        metavar="KEY",
+        type=wr.argument_type(wr.metadata_key),
+        default=[],
+        help="Show this metadata key as its own column instead of the combined metadata column (repeatable)",
+    )
+    parser.add_argument(
+        "--redact",
+        action="append",
+        metavar="KEY",
+        type=wr.argument_type(wr.metadata_key),
+        default=[],
+        help=f"Show {wr.REDACTED} instead of this metadata key's value (repeatable)",
+    )
+    parser.add_argument(
+        "--runs",
+        action="store_true",
+        help="Print one row per run with its labels and status",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json", "paths"),
+        default="text",
+        help="What to print on stdout (default: text)",
+    )
     return parser
 
 
@@ -176,9 +290,13 @@ def main(argv: list[str] | None = None) -> int:
         redact=args.redact,
     )
     if args.format == "json":
-        sys.stdout.write(json.dumps(listing, indent=2, sort_keys=True, allow_nan=False) + "\n")
+        sys.stdout.write(
+            json.dumps(listing, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        )
     elif args.format == "paths":
-        sys.stdout.write("".join(f"{row['path']}\n" for row in listing["results"] if row["valid"]))
+        sys.stdout.write(
+            "".join(f"{row['path']}\n" for row in listing["results"] if row["valid"])
+        )
     else:
         sys.stdout.write(format_listing(listing, fields=args.field, runs=args.runs))
     sys.stdout.flush()

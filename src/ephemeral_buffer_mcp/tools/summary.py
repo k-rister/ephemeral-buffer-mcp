@@ -18,11 +18,14 @@ def summary_json(
     capture: Optional[Any] = None,
 ) -> str:
     """Return a compact JSON summary suitable for an agent response."""
-    return summary_response(
-        capture_id,
-        include_previews=include_previews,
-        capture=capture,
-    ).text or ""
+    return (
+        summary_response(
+            capture_id,
+            include_previews=include_previews,
+            capture=capture,
+        ).text
+        or ""
+    )
 
 
 def summary_response(
@@ -32,9 +35,13 @@ def summary_response(
 ) -> ToolResponseEnvelope:
     """Build a typed summary response while preserving engine error codes."""
     if capture is None:
-        summary = active_engine().get_summary(capture_id, include_previews=include_previews)
+        summary = active_engine().get_summary(
+            capture_id, include_previews=include_previews
+        )
     else:
-        summary = active_engine().get_summary_for_capture(capture, include_previews=include_previews)
+        summary = active_engine().get_summary_for_capture(
+            capture, include_previews=include_previews
+        )
     if summary.get("status") == "error":
         message, _ = bounded_summary_text(
             str(summary.get("message", "capture summary unavailable")),

@@ -38,20 +38,27 @@ class TestToolInstrumentation(unittest.TestCase):
             async with Client(app) as client:
                 return await client.call_tool("list_captures", {"limit": 1})
 
-        with patch.object(instrumentation, "active_metrics", return_value=_Metrics()), patch.object(
-            instrumentation, "write_metrics_snapshot"
-        ), patch.object(
-            retrieval,
-            "_active_engine",
-            return_value=SimpleNamespace(list_captures_page=lambda **_kwargs: {
-                "status": "error",
-                "message": "private listing failure",
-                "error_code": "listing_failed",
-            }),
-        ), patch.object(
-            instrumentation,
-            "log_event",
-            side_effect=lambda _logger, level, event, **fields: events.append((event, fields)),
+        with (
+            patch.object(instrumentation, "active_metrics", return_value=_Metrics()),
+            patch.object(instrumentation, "write_metrics_snapshot"),
+            patch.object(
+                retrieval,
+                "_active_engine",
+                return_value=SimpleNamespace(
+                    list_captures_page=lambda **_kwargs: {
+                        "status": "error",
+                        "message": "private listing failure",
+                        "error_code": "listing_failed",
+                    }
+                ),
+            ),
+            patch.object(
+                instrumentation,
+                "log_event",
+                side_effect=lambda _logger, level, event, **fields: events.append(
+                    (event, fields)
+                ),
+            ),
         ):
             search_result = asyncio.run(
                 app.call_tool("search_capture", {"query": oversized_query})
@@ -61,11 +68,13 @@ class TestToolInstrumentation(unittest.TestCase):
         self.assertTrue(search_result.is_error)
         self.assertTrue(list_result.is_error)
         search_failure = next(
-            fields for event, fields in events
+            fields
+            for event, fields in events
             if event == "mcp_tool_result_failed" and fields["tool"] == "search_capture"
         )
         list_failure = next(
-            fields for event, fields in events
+            fields
+            for event, fields in events
             if event == "mcp_tool_result_failed" and fields["tool"] == "list_captures"
         )
         self.assertEqual(search_failure["request_shape"], {"query": "string"})
@@ -87,25 +96,36 @@ class TestToolInstrumentation(unittest.TestCase):
             )
 
         events = []
-        with patch.object(instrumentation, "active_metrics", return_value=_Metrics()), patch.object(
-            instrumentation, "write_metrics_snapshot"
-        ), patch.object(
-            instrumentation,
-            "log_event",
-            side_effect=lambda _logger, level, event, **fields: events.append((event, fields)),
+        with (
+            patch.object(instrumentation, "active_metrics", return_value=_Metrics()),
+            patch.object(instrumentation, "write_metrics_snapshot"),
+            patch.object(
+                instrumentation,
+                "log_event",
+                side_effect=lambda _logger, level, event, **fields: events.append(
+                    (event, fields)
+                ),
+            ),
         ):
-            result = search("private query", capture_id="capture-secret", cursor="cursor-secret")
+            result = search(
+                "private query", capture_id="capture-secret", cursor="cursor-secret"
+            )
 
         self.assertEqual(result.error.code, "invalid_query")
-        failure = next(fields for event, fields in events if event == "mcp_tool_result_failed")
+        failure = next(
+            fields for event, fields in events if event == "mcp_tool_result_failed"
+        )
         self.assertEqual(failure["error_code"], "invalid_query")
         self.assertEqual(failure["failure_kind"], "result")
         self.assertEqual(failure["result_status"], "error")
-        self.assertEqual(failure["request_shape"], {
-            "query": "string",
-            "capture_id": "string",
-            "cursor": "string",
-        })
+        self.assertEqual(
+            failure["request_shape"],
+            {
+                "query": "string",
+                "capture_id": "string",
+                "cursor": "string",
+            },
+        )
         self.assertTrue(failure["capture_id_supplied"])
         self.assertTrue(failure["cursor_supplied"])
         self.assertNotIn("private query", str(events))
@@ -118,12 +138,16 @@ class TestToolInstrumentation(unittest.TestCase):
             raise ValueError("private failure")
 
         events = []
-        with patch.object(instrumentation, "active_metrics", return_value=_Metrics()), patch.object(
-            instrumentation, "write_metrics_snapshot"
-        ), patch.object(
-            instrumentation,
-            "log_event",
-            side_effect=lambda _logger, level, event, **fields: events.append((event, fields)),
+        with (
+            patch.object(instrumentation, "active_metrics", return_value=_Metrics()),
+            patch.object(instrumentation, "write_metrics_snapshot"),
+            patch.object(
+                instrumentation,
+                "log_event",
+                side_effect=lambda _logger, level, event, **fields: events.append(
+                    (event, fields)
+                ),
+            ),
         ):
             with self.assertRaises(TypeError):
                 slice_tool(1, 2)
@@ -150,12 +174,18 @@ class TestToolInstrumentation(unittest.TestCase):
 
         def run(tool, *args):
             events = []
-            with patch.object(
-                instrumentation, "active_metrics", return_value=_Metrics()
-            ), patch.object(instrumentation, "write_metrics_snapshot"), patch.object(
-                instrumentation,
-                "log_event",
-                side_effect=lambda _logger, level, event, **fields: events.append((event, fields)),
+            with (
+                patch.object(
+                    instrumentation, "active_metrics", return_value=_Metrics()
+                ),
+                patch.object(instrumentation, "write_metrics_snapshot"),
+                patch.object(
+                    instrumentation,
+                    "log_event",
+                    side_effect=lambda _logger, level, event, **fields: events.append(
+                        (event, fields)
+                    ),
+                ),
             ):
                 result = tool(*args)
             return result, events
@@ -165,10 +195,16 @@ class TestToolInstrumentation(unittest.TestCase):
         text_result, text_events = run(text_error, "/private/path")
 
         self.assertEqual(successful_result.status, "ok")
-        self.assertNotIn("mcp_tool_result_failed", [event for event, _ in successful_events])
+        self.assertNotIn(
+            "mcp_tool_result_failed", [event for event, _ in successful_events]
+        )
         self.assertEqual(unstructured_result, "not json")
-        self.assertNotIn("mcp_tool_result_failed", [event for event, _ in unstructured_events])
-        failure = next(fields for event, fields in text_events if event == "mcp_tool_result_failed")
+        self.assertNotIn(
+            "mcp_tool_result_failed", [event for event, _ in unstructured_events]
+        )
+        failure = next(
+            fields for event, fields in text_events if event == "mcp_tool_result_failed"
+        )
         self.assertEqual(failure["error_code"], "operation_failed")
         self.assertEqual(failure["result_status"], "text_error")
         self.assertEqual(failure["request_shape"], {"path": "string"})
@@ -185,16 +221,22 @@ class TestToolInstrumentation(unittest.TestCase):
             return '{"status":"error","error":{"code":"operation_failed","message":"private"}}'
 
         events = []
-        with patch.object(instrumentation, "active_metrics", return_value=_Metrics()), patch.object(
-            instrumentation, "write_metrics_snapshot"
-        ), patch.object(
-            instrumentation,
-            "log_event",
-            side_effect=lambda _logger, level, event, **fields: events.append((event, fields)),
+        with (
+            patch.object(instrumentation, "active_metrics", return_value=_Metrics()),
+            patch.object(instrumentation, "write_metrics_snapshot"),
+            patch.object(
+                instrumentation,
+                "log_event",
+                side_effect=lambda _logger, level, event, **fields: events.append(
+                    (event, fields)
+                ),
+            ),
         ):
             execute("private command")
 
-        failure = next(fields for event, fields in events if event == "mcp_tool_result_failed")
+        failure = next(
+            fields for event, fields in events if event == "mcp_tool_result_failed"
+        )
         self.assertEqual(failure["error_code"], "operation_failed")
         self.assertEqual(failure["request_shape"], {"command": "string"})
         self.assertNotIn("private command", str(events))

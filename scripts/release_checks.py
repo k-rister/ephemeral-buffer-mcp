@@ -21,7 +21,9 @@ SEMVER_TAG = re.compile(
     r"^v(?P<version>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
     r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$"
 )
-CHANGELOG_HEADING = re.compile(r"^##\s+(?:\[(?P<bracketed>[^\]]+)\]|(?P<plain>\S+))(?:\s+-\s+(?P<label>.*))?\s*$")
+CHANGELOG_HEADING = re.compile(
+    r"^##\s+(?:\[(?P<bracketed>[^\]]+)\]|(?P<plain>\S+))(?:\s+-\s+(?P<label>.*))?\s*$"
+)
 CHANGELOG_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -41,7 +43,9 @@ def package_version(path: Path) -> str:
         with path.open("rb") as stream:
             return tomllib.load(stream)["project"]["version"]
     except (OSError, KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
-        raise ReleaseCheckError(f"unable to read project version from {path}: {exc}") from exc
+        raise ReleaseCheckError(
+            f"unable to read project version from {path}: {exc}"
+        ) from exc
 
 
 def _project_metadata(path: Path) -> dict:
@@ -50,7 +54,9 @@ def _project_metadata(path: Path) -> dict:
         with path.open("rb") as stream:
             return tomllib.load(stream)["project"]
     except (OSError, KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
-        raise ReleaseCheckError(f"unable to read project metadata from {path}: {exc}") from exc
+        raise ReleaseCheckError(
+            f"unable to read project metadata from {path}: {exc}"
+        ) from exc
 
 
 def validate_distribution_metadata(
@@ -91,7 +97,9 @@ def validate_distribution_metadata(
     core_dependency = f"ephemeral-buffer-mcp-core=={version}"
     semantic_core_dependency = f"ephemeral-buffer-mcp-core[semantic]=={version}"
     if core.get("dependencies") != ["mcp>=2.3.0,<3", "urllib3>=2.8.0"]:
-        raise ReleaseCheckError("core distribution must contain only the base runtime dependencies")
+        raise ReleaseCheckError(
+            "core distribution must contain only the base runtime dependencies"
+        )
     semantic_extra = core.get("optional-dependencies", {}).get("semantic", [])
     expected_semantic_extra = {
         "filelock>=4.2.1,<5",
@@ -101,11 +109,17 @@ def validate_distribution_metadata(
         "tokenizers>=0.15,<1",
     }
     if set(semantic_extra) != expected_semantic_extra:
-        raise ReleaseCheckError("core semantic extra must declare the supported ONNX runtime stack")
+        raise ReleaseCheckError(
+            "core semantic extra must declare the supported ONNX runtime stack"
+        )
     if full.get("dependencies") != [semantic_core_dependency]:
-        raise ReleaseCheckError("full distribution must depend on the matching semantic core")
+        raise ReleaseCheckError(
+            "full distribution must depend on the matching semantic core"
+        )
     if lexical.get("dependencies") != [core_dependency]:
-        raise ReleaseCheckError("lexical distribution must depend on the matching base core")
+        raise ReleaseCheckError(
+            "lexical distribution must depend on the matching base core"
+        )
 
 
 def changelog_version(changelog: str, version: str) -> None:
@@ -136,8 +150,11 @@ def extract_changelog_notes(changelog: str, version: str) -> str:
                 f"CHANGELOG.md section for {version} has invalid release date {label!r}"
             ) from exc
         end = next(
-            (candidate for candidate in range(index + 1, len(lines))
-             if lines[candidate].startswith("## ")),
+            (
+                candidate
+                for candidate in range(index + 1, len(lines))
+                if lines[candidate].startswith("## ")
+            ),
             len(lines),
         )
         return "\n".join(lines[index:end]).strip()
@@ -158,7 +175,9 @@ def validate_metadata(tag: str, project_version: str, changelog: str) -> None:
     changelog_version(changelog, version)
 
 
-def validate_source_state(tag_commit: str, main_commit: str, is_on_main: bool, status: str) -> None:
+def validate_source_state(
+    tag_commit: str, main_commit: str, is_on_main: bool, status: str
+) -> None:
     """Validate that the tagged source is clean and belongs to the default branch."""
     if status:
         raise ReleaseCheckError(
@@ -189,18 +208,23 @@ def git(*args: str) -> str:
 
 def is_ancestor(ancestor: str, descendant: str) -> bool:
     """Return whether ``ancestor`` is reachable from ``descendant``."""
-    return subprocess.run(
-        ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-        capture_output=True,
-        cwd=REPOSITORY_ROOT,
-    ).returncode == 0
+    return (
+        subprocess.run(
+            ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+            capture_output=True,
+            cwd=REPOSITORY_ROOT,
+        ).returncode
+        == 0
+    )
 
 
 def run(argv: list[str] | None = None) -> int:
     """Validate release metadata and source-state guardrails from CLI options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True, help="Release tag, for example v0.1.1")
-    parser.add_argument("--main-ref", default="origin/main", help="Fetched default-branch ref")
+    parser.add_argument(
+        "--main-ref", default="origin/main", help="Fetched default-branch ref"
+    )
     parser.add_argument("--pyproject", type=Path, default=Path("pyproject.toml"))
     parser.add_argument("--changelog", type=Path, default=Path("CHANGELOG.md"))
     args = parser.parse_args(argv)
@@ -219,7 +243,9 @@ def run(argv: list[str] | None = None) -> int:
         tag_commit = git("rev-parse", "--verify", f"{args.tag}^{{commit}}")
         main_commit = git("rev-parse", "--verify", args.main_ref)
         status = git("status", "--porcelain=v1", "--untracked-files=all")
-        validate_source_state(tag_commit, main_commit, is_ancestor(tag_commit, main_commit), status)
+        validate_source_state(
+            tag_commit, main_commit, is_ancestor(tag_commit, main_commit), status
+        )
     except (OSError, ReleaseCheckError) as exc:
         print(f"release guardrail failed: {exc}", file=sys.stderr)
         return 1

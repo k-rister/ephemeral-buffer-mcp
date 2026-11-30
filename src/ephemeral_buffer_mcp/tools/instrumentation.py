@@ -68,7 +68,11 @@ def _request_shape(function, args, kwargs, supplied_names=None) -> dict[str, str
 
 
 def _safe_error_code(value: Any, fallback: str) -> str:
-    return value if isinstance(value, str) and _SAFE_ERROR_CODE.fullmatch(value) else fallback
+    return (
+        value
+        if isinstance(value, str) and _SAFE_ERROR_CODE.fullmatch(value)
+        else fallback
+    )
 
 
 def _classify_failure_text(text: str) -> str:
@@ -76,36 +80,45 @@ def _classify_failure_text(text: str) -> str:
     normalized = text.lower()
     if any(marker in normalized for marker in ("timeout", "timed out", "deadline")):
         return "timeout"
-    if any(marker in normalized for marker in (
-        "socket",
-        "connection refused",
-        "connection reset",
-        "connection aborted",
-        "broken pipe",
-        "econn",
-    )):
+    if any(
+        marker in normalized
+        for marker in (
+            "socket",
+            "connection refused",
+            "connection reset",
+            "connection aborted",
+            "broken pipe",
+            "econn",
+        )
+    ):
         return "socket"
-    if any(marker in normalized for marker in (
-        "embedding",
-        "semantic index",
-        "fastembed",
-        "onnx",
-    )):
+    if any(
+        marker in normalized
+        for marker in (
+            "embedding",
+            "semantic index",
+            "fastembed",
+            "onnx",
+        )
+    ):
         return "embedding"
     if any(marker in normalized for marker in ("evict", "eviction")):
         return "eviction"
-    if any(marker in normalized for marker in (
-        "invalid",
-        "must ",
-        "unsupported",
-        "not found",
-        "does not exist",
-        "exceeds",
-        "at least",
-        "disabled",
-        "cannot ",
-        "no capture",
-    )):
+    if any(
+        marker in normalized
+        for marker in (
+            "invalid",
+            "must ",
+            "unsupported",
+            "not found",
+            "does not exist",
+            "exceeds",
+            "at least",
+            "disabled",
+            "cannot ",
+            "no capture",
+        )
+    ):
         return "validation"
     return "other"
 
@@ -116,15 +129,21 @@ def _classify_tool_exception(tool: str, exc: Exception, kwargs: dict) -> str:
         return "eviction"
     if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)):
         return "timeout"
-    if isinstance(exc, (
-        ConnectionError,
-        BrokenPipeError,
-        ConnectionAbortedError,
-        ConnectionRefusedError,
-        ConnectionResetError,
-    )):
+    if isinstance(
+        exc,
+        (
+            ConnectionError,
+            BrokenPipeError,
+            ConnectionAbortedError,
+            ConnectionRefusedError,
+            ConnectionResetError,
+        ),
+    ):
         return "socket"
-    if tool == "search_capture" and kwargs.get("mode", "hybrid") in {"hybrid", "semantic"}:
+    if tool == "search_capture" and kwargs.get("mode", "hybrid") in {
+        "hybrid",
+        "semantic",
+    }:
         return "embedding"
     if isinstance(exc, (ValueError, TypeError)):
         return "validation"
@@ -162,7 +181,8 @@ def _tool_result_diagnostics(tool: str, result) -> tuple[str, str, str] | None:
                             isinstance(phase.get("result"), dict)
                             and (
                                 phase["result"].get("timed_out") is True
-                                or phase["result"].get("status") in {"timed_out", "timeout"}
+                                or phase["result"].get("status")
+                                in {"timed_out", "timeout"}
                             )
                         )
                     )
@@ -192,6 +212,7 @@ def _tool_result_diagnostics(tool: str, result) -> tuple[str, str, str] | None:
 
 def _instrument_tool(name):
     """Decorate a tool with opt-in content-free call metrics and timing logs."""
+
     def decorator(function):
         @wraps(function)
         def wrapper(*args, **kwargs):
@@ -200,7 +221,11 @@ def _instrument_tool(name):
             persist_snapshot = invocation_mode != "mcp"
             if "__invocation_mode" in inspect.signature(function).parameters:
                 kwargs["__invocation_mode"] = invocation_mode
-            call_id = supplied_call_id if supplied_call_id is not None else next(_TOOL_CALL_IDS)
+            call_id = (
+                supplied_call_id
+                if supplied_call_id is not None
+                else next(_TOOL_CALL_IDS)
+            )
             supplied_names = (
                 current_mcp_supplied_arguments() if invocation_mode == "mcp" else None
             )
@@ -212,7 +237,9 @@ def _instrument_tool(name):
             error_code = None
             failure_kind = None
             result_status = None
-            log_event(LOGGER, logging.INFO, "mcp_tool_started", call_id=call_id, tool=name)
+            log_event(
+                LOGGER, logging.INFO, "mcp_tool_started", call_id=call_id, tool=name
+            )
             try:
                 metrics = active_metrics()
                 with metrics.measure(name) as state:
@@ -225,14 +252,22 @@ def _instrument_tool(name):
                         result_status = "exception"
                         state["failure_category"] = failure_category
                         raise
-                    response_text = result.text if isinstance(result, ToolResponseEnvelope) else result
+                    response_text = (
+                        result.text
+                        if isinstance(result, ToolResponseEnvelope)
+                        else result
+                    )
                     if invocation_mode != "mcp" and isinstance(response_text, str):
                         response_bytes = len(response_text.encode("utf-8"))
                         metrics.record_bytes("tool_response_bytes", response_bytes)
                         if name == "search_capture":
-                            metrics.record_bytes("search_response_bytes", response_bytes)
+                            metrics.record_bytes(
+                                "search_response_bytes", response_bytes
+                            )
                         elif name in {"get_capture_slice", "get_capture_summary"}:
-                            metrics.record_bytes("retrieval_response_bytes", response_bytes)
+                            metrics.record_bytes(
+                                "retrieval_response_bytes", response_bytes
+                            )
                     result_diagnostics = _tool_result_diagnostics(name, result)
                     if result_diagnostics is not None:
                         failure_category, error_code, result_status = result_diagnostics
@@ -295,7 +330,9 @@ def _instrument_tool(name):
                     # MCP adapters persist successful calls after response fitting.
                     # Direct calls and worker failures persist here.
                     write_metrics_snapshot()
+
         wrapper._supports_invocation_mode = True
         wrapper._supports_call_id = True
         return wrapper
+
     return decorator

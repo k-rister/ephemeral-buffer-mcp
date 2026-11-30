@@ -36,31 +36,42 @@ class TestMCPServerAdapter(TestCase):
         adapter._INSTRUCTION_REFRESH_LIMITATION = self._instruction_limitation
 
     def test_supplied_argument_context_nests_and_resets(self):
-        capture_mcp_supplied_arguments({
-            "query": "private value",
-            "_private": "private value",
-            3: "private value",
-        })
+        capture_mcp_supplied_arguments(
+            {
+                "query": "private value",
+                "_private": "private value",
+                3: "private value",
+            }
+        )
         self.assertEqual(current_mcp_supplied_arguments(), frozenset({"query"}))
         self.assertEqual(current_mcp_request_shape(), {"query": "string"})
 
         capture_mcp_supplied_arguments({"limit": 4, "cursor": None})
-        self.assertEqual(current_mcp_supplied_arguments(), frozenset({"limit", "cursor"}))
-        self.assertEqual(current_mcp_request_shape(), {"limit": "integer", "cursor": "null"})
-        capture_mcp_supplied_arguments({
-            "number": 1.5,
-            "bytes": b"private value",
-            "array": ["private value"],
-            "object": {"private": "value"},
-            "other": object(),
-        })
-        self.assertEqual(current_mcp_request_shape(), {
-            "number": "number",
-            "bytes": "bytes",
-            "array": "array",
-            "object": "object",
-            "other": "other",
-        })
+        self.assertEqual(
+            current_mcp_supplied_arguments(), frozenset({"limit", "cursor"})
+        )
+        self.assertEqual(
+            current_mcp_request_shape(), {"limit": "integer", "cursor": "null"}
+        )
+        capture_mcp_supplied_arguments(
+            {
+                "number": 1.5,
+                "bytes": b"private value",
+                "array": ["private value"],
+                "object": {"private": "value"},
+                "other": object(),
+            }
+        )
+        self.assertEqual(
+            current_mcp_request_shape(),
+            {
+                "number": "number",
+                "bytes": "bytes",
+                "array": "array",
+                "object": "object",
+                "other": "other",
+            },
+        )
         reset_mcp_supplied_arguments()
         reset_mcp_supplied_arguments()
         self.assertEqual(current_mcp_supplied_arguments(), frozenset({"query"}))
@@ -127,7 +138,9 @@ class TestMCPServerAdapter(TestCase):
             validation_observer=lambda: None,
         )
 
-        tool = {tool.name: tool for tool in asyncio.run(app.list_tools())}["schema_probe"]
+        tool = {tool.name: tool for tool in asyncio.run(app.list_tools())}[
+            "schema_probe"
+        ]
         metadata = app._tool_manager._tools["schema_probe"].fn_metadata
         self.assertEqual(tool.output_schema, output_schema)
         self.assertIsNone(metadata.output_model)
@@ -143,7 +156,9 @@ class TestMCPServerAdapter(TestCase):
             def add_tool(self, _fn, name=None, structured_output=None):
                 return None
 
-        with self.assertRaisesRegex(RuntimeError, "output schema could not be installed"):
+        with self.assertRaisesRegex(
+            RuntimeError, "output schema could not be installed"
+        ):
             adapter.register_tool(
                 IncompatibleApp(),
                 lambda: None,
@@ -265,7 +280,9 @@ class TestMCPServerAdapter(TestCase):
             "signature",
             return_value=SimpleNamespace(parameters={}),
         ):
-            with self.assertRaisesRegex(RuntimeError, "unsupported argument-validation"):
+            with self.assertRaisesRegex(
+                RuntimeError, "unsupported argument-validation"
+            ):
                 adapter._check_supported_validation_hook()
 
     def test_instruction_refresh_uses_public_setter_when_available(self):

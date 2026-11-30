@@ -32,11 +32,15 @@ class TestAdmissionBenchmarkOutput(unittest.TestCase):
         async def fake_run_benchmark(_args):
             return record
 
-        with patch.object(benchmark_admission, "run_benchmark", fake_run_benchmark), patch.object(
-            benchmark_admission, "_workload_result", return_value=result_document
-        ), patch("sys.argv", ["benchmark_admission.py", "--result", "-"]), patch(
-            "sys.stdout", new_callable=io.StringIO
-        ) as stdout, patch("sys.stderr", new_callable=io.StringIO) as stderr:
+        with (
+            patch.object(benchmark_admission, "run_benchmark", fake_run_benchmark),
+            patch.object(
+                benchmark_admission, "_workload_result", return_value=result_document
+            ),
+            patch("sys.argv", ["benchmark_admission.py", "--result", "-"]),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             benchmark_admission.main()
 
         parsed = wr.validate_result(json.loads(stdout.getvalue()))

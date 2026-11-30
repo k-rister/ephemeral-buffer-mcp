@@ -91,10 +91,16 @@ def validate_codex_profile_and_mcp_servers(
     home = Path(codex_home).expanduser()
     if not home.is_dir() or not os.access(home, os.W_OK):
         raise ValueError("CODEX_HOME must point to a writable Codex home")
-    if not isinstance(profile_name, str) or not _PROFILE_NAME_RE.fullmatch(profile_name):
+    if not isinstance(profile_name, str) or not _PROFILE_NAME_RE.fullmatch(
+        profile_name
+    ):
         raise ValueError("AGENT_AB_CODEX_PROFILE must be a valid profile name")
-    if not isinstance(api_key_env, str) or not _ENVIRONMENT_NAME_RE.fullmatch(api_key_env):
-        raise ValueError("AGENT_AB_CODEX_API_KEY_ENV must be a valid environment-variable name")
+    if not isinstance(api_key_env, str) or not _ENVIRONMENT_NAME_RE.fullmatch(
+        api_key_env
+    ):
+        raise ValueError(
+            "AGENT_AB_CODEX_API_KEY_ENV must be a valid environment-variable name"
+        )
     _validate_key_file(api_key_file)
 
     base, base_bytes = _read_config(home / "config.toml", required=False)
@@ -105,14 +111,19 @@ def validate_codex_profile_and_mcp_servers(
     effective = _merge_tables(base, profile)
     configured_mcp_servers = effective.get("mcp_servers", {})
     if not isinstance(configured_mcp_servers, dict) or any(
-        not isinstance(name, str) or not name
-        for name in configured_mcp_servers
+        not isinstance(name, str) or not name for name in configured_mcp_servers
     ):
-        raise ValueError("Codex mcp_servers configuration must be a table with named servers")
+        raise ValueError(
+            "Codex mcp_servers configuration must be a table with named servers"
+        )
 
     model_id = effective.get("model")
     provider_id = effective.get("model_provider")
-    if not isinstance(model_id, str) or not model_id or not _MODEL_ID_RE.fullmatch(model_id):
+    if (
+        not isinstance(model_id, str)
+        or not model_id
+        or not _MODEL_ID_RE.fullmatch(model_id)
+    ):
         raise ValueError("Codex profile must select a model")
     if not isinstance(provider_id, str) or not _PROVIDER_ID_RE.fullmatch(provider_id):
         raise ValueError("Codex profile must select a model provider")
@@ -121,7 +132,9 @@ def validate_codex_profile_and_mcp_servers(
     if not isinstance(provider, dict):
         raise ValueError("Codex profile model provider is not configured")
     if provider.get("env_key") != api_key_env:
-        raise ValueError("Codex profile provider env_key does not match AGENT_AB_CODEX_API_KEY_ENV")
+        raise ValueError(
+            "Codex profile provider env_key does not match AGENT_AB_CODEX_API_KEY_ENV"
+        )
     if provider.get("requires_openai_auth") is True:
         raise ValueError(
             "Codex profile provider requires OpenAI account authentication instead of env_key"
@@ -187,9 +200,17 @@ def main() -> None:
     if args.format == "json":
         print(json.dumps(identity, sort_keys=True))
     else:
-        print("\t".join(identity[field] for field in (
-            "name", "model_id", "provider_id", "config_sha256",
-        )))
+        print(
+            "\t".join(
+                identity[field]
+                for field in (
+                    "name",
+                    "model_id",
+                    "provider_id",
+                    "config_sha256",
+                )
+            )
+        )
 
 
 if __name__ == "__main__":

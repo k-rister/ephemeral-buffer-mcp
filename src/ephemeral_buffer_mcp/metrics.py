@@ -79,6 +79,7 @@ SEMANTIC_SEARCH_OUTCOMES = ("pending_hybrid_responses", "semantic_fallbacks")
 MAX_SNAPSHOT_TOKENS = 128
 MAX_SCOPE_STATES = 128
 
+
 def metrics_enabled() -> bool:
     """Return whether local metrics were explicitly enabled."""
     from .config import boolean_env
@@ -300,7 +301,9 @@ class LocalMetrics:
                 outcome: int(source_state.get(outcome, 0))
                 for outcome in SEMANTIC_INDEX_OUTCOMES
             }
-            copied[source]["indexed_chunks"] = int(source_state.get("indexed_chunks", 0))
+            copied[source]["indexed_chunks"] = int(
+                source_state.get("indexed_chunks", 0)
+            )
             for duration_name in ("queue_wait_ms", "indexing_duration_ms"):
                 duration = source_state.get(duration_name, {})
                 copied[source][duration_name] = {
@@ -310,8 +313,7 @@ class LocalMetrics:
                 }
         search = state.get("search", {})
         copied["search"] = {
-            outcome: int(search.get(outcome, 0))
-            for outcome in SEMANTIC_SEARCH_OUTCOMES
+            outcome: int(search.get(outcome, 0)) for outcome in SEMANTIC_SEARCH_OUTCOMES
         }
         return copied
 
@@ -433,7 +435,8 @@ class LocalMetrics:
                     "count": counts[index],
                 }
                 for index, upper_bound in enumerate(LATENCY_BUCKET_UPPER_BOUNDS_MS)
-            ] + [{"upper_bound_ms": None, "count": counts[-1]}],
+            ]
+            + [{"upper_bound_ms": None, "count": counts[-1]}],
             "overflow_count": counts[-1],
         }
 
@@ -473,16 +476,13 @@ class LocalMetrics:
         measurement = {
             "tool": tool,
             "events_by_scope": {
-                target["scope_key"]: defaultdict(int)
-                for target in target_states
+                target["scope_key"]: defaultdict(int) for target in target_states
             },
             "capture_removals_by_scope": {
-                target["scope_key"]: defaultdict(int)
-                for target in target_states
+                target["scope_key"]: defaultdict(int) for target in target_states
             },
             "capture_rejections_by_scope": {
-                target["scope_key"]: defaultdict(int)
-                for target in target_states
+                target["scope_key"]: defaultdict(int) for target in target_states
             },
             "bytes": defaultdict(int),
             "semantic_index": self._new_semantic_state(),
@@ -520,8 +520,12 @@ class LocalMetrics:
                                     category = "other"
                                 stats["failure_categories"][category] += 1
                             stats["total_duration_ms"] += duration_ms
-                            stats["max_duration_ms"] = max(stats["max_duration_ms"], duration_ms)
-                            stats["latency_buckets"][self._latency_bucket_index(duration_ms)] += 1
+                            stats["max_duration_ms"] = max(
+                                stats["max_duration_ms"], duration_ms
+                            )
+                            stats["latency_buckets"][
+                                self._latency_bucket_index(duration_ms)
+                            ] += 1
                             if (
                                 state["result_count"] is not None
                                 and not measurement["result_count_recorded"]
@@ -684,7 +688,9 @@ class LocalMetrics:
                     target["events"]["captures"] += 1
                 if measurement is not None:
                     for target in targets:
-                        measurement["events_by_scope"][target["scope_key"]]["captures"] += 1
+                        measurement["events_by_scope"][target["scope_key"]][
+                            "captures"
+                        ] += 1
 
     def record_search(self, capture_id: str, match_count: int) -> None:
         """Record a search and update capture-to-search funnel counters."""
@@ -704,7 +710,9 @@ class LocalMetrics:
                     target["events"]["empty_searches"] += int(match_count == 0)
                 if measurement is not None:
                     for target in targets:
-                        target_events = measurement["events_by_scope"][target["scope_key"]]
+                        target_events = measurement["events_by_scope"][
+                            target["scope_key"]
+                        ]
                         target_events["searches"] += 1
                         target_events["empty_searches"] += int(match_count == 0)
 
@@ -724,7 +732,9 @@ class LocalMetrics:
                     target["events"]["retrievals"] += 1
                 if measurement is not None:
                     for target in targets:
-                        measurement["events_by_scope"][target["scope_key"]]["retrievals"] += 1
+                        measurement["events_by_scope"][target["scope_key"]][
+                            "retrievals"
+                        ] += 1
 
     def forget_capture(self, capture_id: str) -> None:
         """Remove a capture from the active funnel-correlation state."""
@@ -736,9 +746,11 @@ class LocalMetrics:
 
     @staticmethod
     def _format_timestamp(timestamp: float) -> str:
-        return datetime.fromtimestamp(
-            timestamp, tz=timezone.utc
-        ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return (
+            datetime.fromtimestamp(timestamp, tz=timezone.utc)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        )
 
     def _current_state(
         self,
@@ -755,10 +767,7 @@ class LocalMetrics:
             copied_stats["latency_buckets"] = list(stats["latency_buckets"])
             copied_stats["failure_categories"] = dict(stats["failure_categories"])
             tools[name] = copied_stats
-        events = {
-            name: runtime_state["events"][name]
-            for name in EVENT_NAMES
-        }
+        events = {name: runtime_state["events"][name] for name in EVENT_NAMES}
         capture_removals_by_reason = {
             name: runtime_state["capture_removals_by_reason"][name]
             for name in CAPTURE_REMOVAL_REASONS
@@ -768,8 +777,7 @@ class LocalMetrics:
             for name in CAPTURE_REJECTION_REASONS
         }
         bytes_snapshot = {
-            name: runtime_state["bytes"][name]
-            for name in BYTE_COUNTER_NAMES
+            name: runtime_state["bytes"][name] for name in BYTE_COUNTER_NAMES
         }
         semantic_index = self._copy_semantic_state(runtime_state["semantic_index"])
         if exclude_in_flight:
@@ -781,21 +789,27 @@ class LocalMetrics:
                         0,
                         tool_stats["result_count"] - measurement["result_count"],
                     )
-                for name, amount in measurement["events_by_scope"].get(
-                    runtime_state["scope_key"], {}
-                ).items():
+                for name, amount in (
+                    measurement["events_by_scope"]
+                    .get(runtime_state["scope_key"], {})
+                    .items()
+                ):
                     if name in events:
                         events[name] = max(0, events[name] - amount)
-                for name, amount in measurement["capture_removals_by_scope"].get(
-                    runtime_state["scope_key"], {}
-                ).items():
+                for name, amount in (
+                    measurement["capture_removals_by_scope"]
+                    .get(runtime_state["scope_key"], {})
+                    .items()
+                ):
                     if name in capture_removals_by_reason:
                         capture_removals_by_reason[name] = max(
                             0, capture_removals_by_reason[name] - amount
                         )
-                for name, amount in measurement["capture_rejections_by_scope"].get(
-                    runtime_state["scope_key"], {}
-                ).items():
+                for name, amount in (
+                    measurement["capture_rejections_by_scope"]
+                    .get(runtime_state["scope_key"], {})
+                    .items()
+                ):
                     if name in capture_rejections_by_reason:
                         capture_rejections_by_reason[name] = max(
                             0, capture_rejections_by_reason[name] - amount
@@ -827,7 +841,9 @@ class LocalMetrics:
 
     @staticmethod
     def _public_scope_name(runtime_state: Mapping[str, Any]) -> str:
-        return "process" if runtime_state.get("scope_key") == "process" else "mcp_session"
+        return (
+            "process" if runtime_state.get("scope_key") == "process" else "mcp_session"
+        )
 
     @staticmethod
     def _delta_value(current: Any, baseline: Any) -> Any:
@@ -956,14 +972,20 @@ class LocalMetrics:
         }
 
     @staticmethod
-    def _throughput_metric(indexed_chunks: int, indexing_duration_ms: float) -> dict[str, Any]:
+    def _throughput_metric(
+        indexed_chunks: int, indexing_duration_ms: float
+    ) -> dict[str, Any]:
         metric = {
-            "status": "ok" if indexed_chunks and indexing_duration_ms else "unavailable",
+            "status": "ok"
+            if indexed_chunks and indexing_duration_ms
+            else "unavailable",
             "indexed_chunks": indexed_chunks,
             "indexing_duration_ms": round(indexing_duration_ms, 3),
             "chunks_per_second": round(
                 indexed_chunks / (indexing_duration_ms / 1000), 3
-            ) if indexed_chunks and indexing_duration_ms else None,
+            )
+            if indexed_chunks and indexing_duration_ms
+            else None,
         }
         if not indexed_chunks:
             metric["reason"] = "zero_indexed_chunks"
@@ -980,7 +1002,9 @@ class LocalMetrics:
                 outcome: int(source_state.get(outcome, 0))
                 for outcome in SEMANTIC_INDEX_OUTCOMES
             }
-            result[source]["indexed_chunks"] = int(source_state.get("indexed_chunks", 0))
+            result[source]["indexed_chunks"] = int(
+                source_state.get("indexed_chunks", 0)
+            )
             result[source]["queue_wait_ms"] = cls._public_duration_stats(
                 source_state.get("queue_wait_ms", {})
             )
@@ -990,9 +1014,7 @@ class LocalMetrics:
             result[source]["throughput"] = cls._throughput_metric(
                 int(source_state.get("indexed_chunks", 0)),
                 float(
-                    source_state.get("indexing_duration_ms", {}).get(
-                        "total_ms", 0.0
-                    )
+                    source_state.get("indexing_duration_ms", {}).get("total_ms", 0.0)
                 ),
             )
         result["search"] = {
@@ -1051,7 +1073,9 @@ class LocalMetrics:
             "operation_count": operation_count,
             "percentage": round(
                 (baseline_bytes - response_bytes) / baseline_bytes * 100, 1
-            ) if baseline_bytes and operation_count else None,
+            )
+            if baseline_bytes and operation_count
+            else None,
         }
         if not baseline_bytes:
             metric["reason"] = "zero_denominator"
@@ -1150,7 +1174,10 @@ class LocalMetrics:
                 if since_snapshot is not None
                 else None
             )
-            if baseline is not None and baseline.get("scope_key") != runtime_state["scope_key"]:
+            if (
+                baseline is not None
+                and baseline.get("scope_key") != runtime_state["scope_key"]
+            ):
                 baseline = None
             return_token = include_snapshot_token or since_snapshot is not None
             snapshot_token = (
@@ -1229,8 +1256,12 @@ class LocalMetrics:
             )
             available_tool_names = tuple(dict.fromkeys(available_tools))
             used_tool_names = set(state["tools"])
-            used_tools = [name for name in available_tool_names if name in used_tool_names]
-            unused_tools = [name for name in available_tool_names if name not in used_tool_names]
+            used_tools = [
+                name for name in available_tool_names if name in used_tool_names
+            ]
+            unused_tools = [
+                name for name in available_tool_names if name not in used_tool_names
+            ]
             available_tool_count = len(available_tool_names)
             category_coverage: dict[str, dict[str, Any]] = {}
             if tool_categories is not None:
@@ -1240,15 +1271,21 @@ class LocalMetrics:
                     tools_by_category[category].append(name)
                 for category in sorted(tools_by_category):
                     category_tools = tools_by_category[category]
-                    category_used = [name for name in category_tools if name in used_tool_names]
-                    category_unused = [name for name in category_tools if name not in used_tool_names]
+                    category_used = [
+                        name for name in category_tools if name in used_tool_names
+                    ]
+                    category_unused = [
+                        name for name in category_tools if name not in used_tool_names
+                    ]
                     category_available = len(category_tools)
                     category_coverage[category] = {
                         "used": len(category_used),
                         "available": category_available,
                         "percentage": round(
                             len(category_used) / category_available * 100, 1
-                        ) if category_available else 0.0,
+                        )
+                        if category_available
+                        else 0.0,
                         "unused_tools": category_unused,
                     }
             response = {
