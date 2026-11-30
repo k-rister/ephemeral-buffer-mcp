@@ -14,7 +14,7 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 - Preflight Linux pipe resizing in the enlarged-pipe test so only actual
   `PermissionError` restrictions skip that environment-specific test on Linux.
 - Audit the exact installed Python 3.11 CI environment with `pip-audit --local`,
-  accept skipped editable dependency records, upgrade the lane's vulnerable
+  accept only pip-audit's exact editable skip records, upgrade the lane's vulnerable
   preinstalled setuptools, and retain the Python 3.12 hashed-lock audit.
 - Resolve symlinked source-checkout launchers, the sourced session helper, and
   the release benchmark collector to their physical repository paths.

@@ -12,6 +12,7 @@ from typing import Any
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EXCEPTIONS = REPOSITORY_ROOT / ".github" / "dependency-audit-exceptions.json"
+EDITABLE_SKIP_REASON = "distribution marked as editable"
 
 
 def _normalize_python_version(python_version: str) -> str:
@@ -120,10 +121,10 @@ def validate_report(
         name = dependency.get("name")
         version = dependency.get("version")
         vulnerabilities = dependency.get("vulns")
-        skip_reason = dependency.get("skip_reason")
-        if isinstance(skip_reason, str) and skip_reason:
-            if not isinstance(name, str) or not name:
-                errors.append("pip-audit returned a skipped dependency without a name")
+        if "skip_reason" in dependency:
+            if dependency["skip_reason"] == EDITABLE_SKIP_REASON and isinstance(name, str) and name:
+                continue
+            errors.append("pip-audit returned an unapproved skipped dependency record")
             continue
         if not isinstance(name, str) or not isinstance(version, str):
             errors.append("pip-audit returned a dependency without a name and version")

@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 
 from scripts.dependency_audit import (
     DEFAULT_EXCEPTIONS,
+    EDITABLE_SKIP_REASON,
     exceptions_for_python,
     load_exceptions,
     main,
@@ -64,7 +65,7 @@ class TestDependencyAudit(unittest.TestCase):
             "dependencies": [
                 {
                     "name": "ephemeral-buffer-mcp-core",
-                    "skip_reason": "distribution marked as editable",
+                    "skip_reason": EDITABLE_SKIP_REASON,
                 }
             ]
         }
@@ -72,6 +73,43 @@ class TestDependencyAudit(unittest.TestCase):
         errors, matched = validate_report(report, [])
 
         self.assertEqual(errors, [])
+        self.assertEqual(matched, [])
+
+    def test_non_editable_skip_reasons_fail_closed(self):
+        skip_reasons = [
+            "could not deduce package version from URL requirement",
+            "Package has invalid version and could not be audited: example (invalid)",
+            "some future pip-audit skip reason",
+        ]
+        for skip_reason in skip_reasons:
+            with self.subTest(skip_reason=skip_reason):
+                report = {
+                    "dependencies": [
+                        {"name": "example-package", "skip_reason": skip_reason}
+                    ]
+                }
+
+                errors, matched = validate_report(report, [])
+
+                self.assertEqual(
+                    errors,
+                    ["pip-audit returned an unapproved skipped dependency record"],
+                )
+                self.assertEqual(matched, [])
+
+    def test_editable_skip_reason_requires_a_valid_name(self):
+        report = {
+            "dependencies": [
+                {"name": "", "skip_reason": EDITABLE_SKIP_REASON}
+            ]
+        }
+
+        errors, matched = validate_report(report, [])
+
+        self.assertEqual(
+            errors,
+            ["pip-audit returned an unapproved skipped dependency record"],
+        )
         self.assertEqual(matched, [])
 
     def test_exact_explicit_exception_still_matches(self):
