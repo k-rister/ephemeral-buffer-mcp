@@ -15,6 +15,8 @@ from ..mcp_response import (
     COMPACT_SLICE_CONTENT_MAX_BYTES,
     ToolErrorEnvelope,
     ToolResponseEnvelope,
+)
+from ..mcp_response import (
     call_tool_result_bytes as _call_tool_result_bytes,
 )
 from ..response_limits import (
@@ -25,14 +27,18 @@ from ..response_limits import (
 )
 from ._context import (
     active_engine as _active_engine,
+)
+from ._context import (
     compact_results_enabled as _compact_tool_results_enabled_for_mcp,
 )
 from .formatting import bounded_json_text
 from .instrumentation import _instrument_tool
-from .registry import register_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
+from .registry import register_tool
 from .summary import (
     summary_json as _summary_json,
+)
+from .summary import (
     summary_response as _summary_response,
 )
 

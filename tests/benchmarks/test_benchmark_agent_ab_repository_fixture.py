@@ -100,6 +100,13 @@ class TestRepositoryFixture(unittest.TestCase):
             with self.assertRaises(ValueError):
                 create_fixture(destination)
 
+    def test_fixture_rejects_file_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "fixture"
+            destination.write_text("not a directory", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                create_fixture(destination)
+
     def test_command_line_writes_fixture_and_versioned_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory) / "fixture"

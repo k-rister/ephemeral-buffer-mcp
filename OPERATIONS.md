@@ -208,7 +208,7 @@ Each capture has a 4 MiB semantic-input budget by default
 lengths of the semantic-window text sent for inference, counting text repeated
 by overlap again. Above the budget, embedding inference is skipped and semantic
 coverage is `unavailable`; hybrid and semantic searches return BM25 results
-with `semantic_fallback: SemanticIndexBudgetExceeded`. The captured content
+with `semantic_fallback: SemanticIndexBudgetExceededError`. The captured content
 remains available to BM25 and slice tools. This limits semantic inference work;
 it is not a hard process RSS cap. Buffer stats and runtime diagnostics report
 the effective limits and the number of over-budget captures.

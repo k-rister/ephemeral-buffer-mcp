@@ -3,38 +3,45 @@ Core search and indexing engine for ephemeral command output buffer.
 Provides hybrid search (BM25 lexical + dense semantic embeddings) with RRF ranking.
 """
 
-import copy
-import os
-import sys
-import time
-import logging
-import re
-import math
-import hashlib
-import hmac
-import sqlite3
-import threading
-import json
-import uuid
-import unicodedata
 import base64
 import binascii
+import copy
+import hashlib
+import hmac
+import json
+import logging
+import math
+import os
+import re
 import secrets
-from types import MappingProxyType
+import sqlite3
+import sys
+import threading
+import time
+import unicodedata
+import uuid
 from collections import Counter, OrderedDict
-from typing import (
-    Callable,
-    ContextManager,
-    List,
-    Dict,
-    Any,
-    Optional,
-    Tuple,
-    Mapping,
-    cast,
-)
 from dataclasses import dataclass, field
 from functools import wraps
+from types import MappingProxyType
+from typing import (
+    Any,
+    Callable,
+    ContextManager,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+    cast,
+)
+
+from . import semantic_index
+from .admission import admission_snapshot
+from .config import (
+    SettingsSnapshot,
+    load_settings,
+)
 from .logging_utils import get_logger, log_event
 from .metrics import (
     CAPTURE_REJECTION_REASONS,
@@ -45,22 +52,15 @@ from .schema_versions import (
     CAPTURE_SUMMARY_SCHEMA_VERSION,
     CONSOLIDATED_CAPTURE_SCHEMA_VERSION,
 )
-from .config import (
-    SettingsSnapshot,
-    load_settings,
-)
-from .admission import admission_snapshot
-from . import semantic_index
 from .semantic_index import (
     Chunk,
-    SemanticBackendUnavailable,
+    SemanticBackendUnavailableError,
     SemanticCaptureLease,
-    SemanticIndexBudgetExceeded,
+    SemanticIndexBudgetExceededError,
     SemanticIndexConfig,
     SemanticIndexCoordinator,
     _embedding_nbytes,
 )
-
 
 LOGGER = get_logger("engine")
 SEARCH_MODES = ("hybrid", "bm25", "semantic")
@@ -1728,7 +1728,7 @@ class EphemeralEngine:
                 return "ready"
             try:
                 self._semantic_index.ensure_embeddings(capture)
-            except SemanticIndexBudgetExceeded:
+            except SemanticIndexBudgetExceededError:
                 return "budget_exceeded"
             return (
                 "ready"
@@ -2055,7 +2055,7 @@ class EphemeralEngine:
                         line_count=capture.line_count,
                         wait_seconds=self._semantic_index.config.semantic_wait_seconds,
                     )
-            except SemanticIndexBudgetExceeded as exc:
+            except SemanticIndexBudgetExceededError as exc:
                 semantic_fallback = type(exc).__name__
                 semantic_coverage = "unavailable"
                 self.metrics.record_semantic_search("semantic_fallbacks")
@@ -2068,7 +2068,7 @@ class EphemeralEngine:
                     capture_id=capture.capture_id,
                     error_type=semantic_fallback,
                 )
-            except SemanticBackendUnavailable:
+            except SemanticBackendUnavailableError:
                 self._semantic_index.semantic_backend_available = False
                 return {
                     "status": "error",

@@ -6,9 +6,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from mcp.types import CallToolResult, TextContent
+
 import benchmarks.benchmark_effectiveness as benchmark_effectiveness
 import benchmarks.workload_results as wr
-from mcp.types import CallToolResult, TextContent
 from benchmarks.benchmark_effectiveness import (
     run_ab_evaluation,
     run_baseline,
@@ -20,9 +21,9 @@ from benchmarks.benchmark_effectiveness import (
     workload_result,
     write_results,
 )
-from ephemeral_buffer_mcp.engine import EphemeralEngine
 from ephemeral_buffer_mcp import create_service_context
 from ephemeral_buffer_mcp.config import DEFAULT_SHUTDOWN_GRACE_SECONDS
+from ephemeral_buffer_mcp.engine import EphemeralEngine
 
 
 class TestEffectivenessBenchmark(unittest.TestCase):
@@ -412,6 +413,12 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         result = wr.validate_result(json.loads(stdout.getvalue()))
         self.assertEqual(result["workload"]["parameters"]["mode"], "baseline")
         self.assertEqual(json.loads(stderr.getvalue())["mode"], "baseline")
+
+    def test_summary_and_ab_runs_are_mutually_exclusive(self):
+        argv = ["benchmark_effectiveness.py", "--summary", "--ab-runs", "1"]
+        with patch("sys.argv", argv):
+            with self.assertRaises(SystemExit):
+                benchmark_effectiveness.main()
 
 
 if __name__ == "__main__":

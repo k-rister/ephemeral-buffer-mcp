@@ -6,7 +6,6 @@ import yaml
 
 from tests.paths import REPOSITORY_ROOT
 
-
 DEPENDABOT_CONFIG = REPOSITORY_ROOT / ".github" / "dependabot.yml"
 
 

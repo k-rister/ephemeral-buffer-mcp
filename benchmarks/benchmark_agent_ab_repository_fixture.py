@@ -121,6 +121,8 @@ def build_manifest() -> dict[str, Any]:
 
 
 def create_fixture(destination: Path) -> None:
+    if destination.exists() and not destination.is_dir():
+        raise ValueError(f"fixture output must be a directory: {destination}")
     if destination.exists() and any(destination.iterdir()):
         raise ValueError(f"fixture output must be empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)

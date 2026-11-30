@@ -27,7 +27,6 @@ from typing import Any, Iterable
 
 import benchmarks.workload_results as wr
 
-
 FORMAT = "coding-agent-workload-listing"
 FORMAT_VERSION = 1
 

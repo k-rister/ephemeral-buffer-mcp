@@ -3,8 +3,8 @@
 
 import importlib.util
 
-from ephemeral_buffer_mcp.engine import EphemeralEngine
 import ephemeral_buffer_mcp.server  # noqa: F401
+from ephemeral_buffer_mcp.engine import EphemeralEngine
 
 
 def main() -> None:
