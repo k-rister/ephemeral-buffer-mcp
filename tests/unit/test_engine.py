@@ -3,7 +3,6 @@ Comprehensive unit & integration tests for EphemeralEngine and MCP Server tools.
 """
 
 import base64
-from dataclasses import replace
 import gc
 import hashlib
 import hmac
@@ -17,10 +16,13 @@ import threading
 import time
 import unittest
 import weakref
-import numpy as np
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import numpy as np
+
 import ephemeral_buffer_mcp.engine as engine_module
 import ephemeral_buffer_mcp.semantic_index as semantic_index
 from ephemeral_buffer_mcp.config import (
@@ -30,21 +32,21 @@ from ephemeral_buffer_mcp.config import (
     load_settings,
 )
 from ephemeral_buffer_mcp.engine import (
-    Chunk,
-    CaptureView,
     HYBRID_LEXICAL_WEIGHT,
-    SemanticIndexBudgetExceeded,
-    _CaptureState,
-    EphemeralEngine,
     MAX_CAPTURE_EVICTION_DETAILS,
+    MAX_SEARCH_CONTEXT_LINES,
     MAX_SEARCH_TOP_K,
     PREVIEW_MAX_BYTES,
-    SEARCH_SNIPPET_MAX_BYTES,
-    MAX_SEARCH_CONTEXT_LINES,
     SEARCH_MATCH_CONTEXT_MAX_BYTES,
     SEARCH_MATCH_SNIPPET_MAX_BYTES,
-    _bounded_preview,
+    SEARCH_SNIPPET_MAX_BYTES,
+    CaptureView,
+    Chunk,
+    EphemeralEngine,
+    SemanticIndexBudgetExceededError,
     _bounded_join_lines,
+    _bounded_preview,
+    _CaptureState,
     _decode_git_path,
     _parse_git_diff_paths,
     _parse_unified_file_path,
@@ -593,7 +595,7 @@ class TestEphemeralEngine(unittest.TestCase):
             ),
         ):
             with self.assertRaisesRegex(
-                engine_module.SemanticBackendUnavailable, "full distribution"
+                engine_module.SemanticBackendUnavailableError, "full distribution"
             ):
                 semantic_index._load_semantic_dependencies()
 
@@ -607,13 +609,17 @@ class TestEphemeralEngine(unittest.TestCase):
         ):
             engine = self._new_engine(embedding_warmup=False, semantic_prefetch=False)
         try:
-            unavailable = engine_module.SemanticBackendUnavailable("missing dependency")
+            unavailable = engine_module.SemanticBackendUnavailableError(
+                "missing dependency"
+            )
             with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "0"}):
                 with patch(
                     "ephemeral_buffer_mcp.semantic_index._load_semantic_dependencies",
                     side_effect=unavailable,
                 ):
-                    with self.assertRaises(engine_module.SemanticBackendUnavailable):
+                    with self.assertRaises(
+                        engine_module.SemanticBackendUnavailableError
+                    ):
                         engine._semantic_index._get_embedding_model()
             self.assertFalse(engine._semantic_index.semantic_backend_available)
 
@@ -4584,10 +4590,10 @@ class TestEmbeddingStartup(unittest.TestCase):
             # Ingest marks over-budget captures immediately; reset the state to
             # exercise the defensive byte-count check in the lazy path too.
             capture.semantic_index_state = "not-requested"
-            with self.assertRaises(SemanticIndexBudgetExceeded):
+            with self.assertRaises(SemanticIndexBudgetExceededError):
                 engine._semantic_index.ensure_embeddings(capture)
             self.assertEqual(capture.semantic_index_state, "budget-exceeded")
-            with self.assertRaises(SemanticIndexBudgetExceeded):
+            with self.assertRaises(SemanticIndexBudgetExceededError):
                 engine._semantic_index.ensure_embeddings(capture)
 
             capture.semantic_index_state = "not-requested"
@@ -4600,7 +4606,7 @@ class TestEmbeddingStartup(unittest.TestCase):
                     return False
 
             engine._semantic_index._embedding_lock = MarkBudgetLock()
-            with self.assertRaises(SemanticIndexBudgetExceeded):
+            with self.assertRaises(SemanticIndexBudgetExceededError):
                 engine._semantic_index.ensure_embeddings(capture)
         finally:
             engine.shutdown()
@@ -4666,7 +4672,9 @@ class TestEmbeddingStartup(unittest.TestCase):
                 "alpha", mode="hybrid", capture_id=capture.capture_id
             )
             self.assertEqual(hybrid["semantic_coverage"], "unavailable")
-            self.assertEqual(hybrid["semantic_fallback"], "SemanticIndexBudgetExceeded")
+            self.assertEqual(
+                hybrid["semantic_fallback"], "SemanticIndexBudgetExceededError"
+            )
             self.assertEqual(hybrid["matches"][0]["chunk_index"], "lexical")
             self.assertEqual(capture.semantic_index_state, "budget-exceeded")
             self.assertNotIn(capture.capture_id, engine._semantic_index._prefetch_queue)
@@ -4675,7 +4683,7 @@ class TestEmbeddingStartup(unittest.TestCase):
                 "alpha", mode="semantic", capture_id=capture.capture_id
             )
             self.assertEqual(
-                semantic["semantic_fallback"], "SemanticIndexBudgetExceeded"
+                semantic["semantic_fallback"], "SemanticIndexBudgetExceededError"
             )
             self.assertEqual(semantic["matches"][0]["chunk_index"], "lexical")
             self.assertEqual(embedding.calls, 0)
@@ -4712,7 +4720,9 @@ class TestEmbeddingStartup(unittest.TestCase):
             )
 
             self.assertEqual(result["semantic_coverage"], "unavailable")
-            self.assertEqual(result["semantic_fallback"], "SemanticIndexBudgetExceeded")
+            self.assertEqual(
+                result["semantic_fallback"], "SemanticIndexBudgetExceededError"
+            )
             self.assertEqual(result["matches"][0]["chunk_index"], "lexical")
             self.assertEqual(capture.semantic_index_state, "budget-exceeded")
         finally:

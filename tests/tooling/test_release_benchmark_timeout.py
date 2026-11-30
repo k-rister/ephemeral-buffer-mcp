@@ -4,8 +4,8 @@ import io
 import json
 import math
 import os
-import signal
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,7 +16,6 @@ from unittest.mock import Mock, patch
 
 import scripts.run_with_timeout as timeout_runner
 from tests.paths import REPOSITORY_ROOT
-
 
 TIMEOUT_RUNNER = REPOSITORY_ROOT / "scripts" / "run_with_timeout.py"
 RELEASE_BENCHMARK_SCRIPT = REPOSITORY_ROOT / "scripts" / "collect-release-benchmarks.sh"

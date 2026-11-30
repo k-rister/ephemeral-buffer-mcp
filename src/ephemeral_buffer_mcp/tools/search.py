@@ -8,6 +8,8 @@ from ..engine import MAX_SEARCH_CONTEXT_LINES, MAX_SEARCH_TOP_K
 from ..mcp_response import (
     ToolErrorEnvelope,
     ToolResponseEnvelope,
+)
+from ..mcp_response import (
     call_tool_result_bytes as _call_tool_result_bytes,
 )
 from ..response_limits import (
@@ -22,13 +24,17 @@ from ..response_limits import (
 )
 from ._context import (
     active_engine as _active_engine,
+)
+from ._context import (
     active_metrics as _active_metrics,
+)
+from ._context import (
     compact_results_enabled as _compact_tool_results_enabled_for_mcp,
 )
 from .formatting import bounded_summary_text
 from .instrumentation import _instrument_tool
-from .registry import register_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
+from .registry import register_tool
 
 
 def _render_search_text(

@@ -12,7 +12,6 @@ import subprocess
 import sys
 import time
 
-
 TERMINATION_GRACE_SECONDS = 5.0
 GROUP_POLL_INTERVAL_SECONDS = 0.05
 LEADER_REAP_TIMEOUT_SECONDS = 1.0
@@ -25,7 +24,7 @@ class _SignalOutcome(enum.Enum):
     PERMISSION_DENIED = enum.auto()
 
 
-class _RunnerInterrupted(Exception):
+class _RunnerInterruptedError(Exception):
     """Raised when the runner receives a cancellation signal."""
 
     def __init__(self, signal_number: int) -> None:
@@ -186,7 +185,7 @@ def run(command: list[str], timeout_seconds: float) -> int:
         if interrupted_signal is None:
             interrupted_signal = signal_number
         if not launching:
-            raise _RunnerInterrupted(signal_number)
+            raise _RunnerInterruptedError(signal_number)
 
     try:
         try:
@@ -241,7 +240,7 @@ def run(command: list[str], timeout_seconds: float) -> int:
                 f"command timed out after {timeout_seconds:g} seconds",
             )
             return 124 if cleanup_confirmed else CLEANUP_FAILURE_EXIT_CODE
-        except _RunnerInterrupted as interrupted:
+        except _RunnerInterruptedError as interrupted:
             signal_name = signal.Signals(interrupted.signal_number).name
             if process is not None:
                 cleanup_confirmed = _terminate_process_group(

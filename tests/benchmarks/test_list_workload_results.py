@@ -12,7 +12,6 @@ from unittest.mock import patch
 import benchmarks.list_workload_results as lw
 import benchmarks.workload_results as wr
 
-
 ENVIRONMENT = {
     "python_version": "3.12.14",
     "platform": "Linux-6.1-x86_64",

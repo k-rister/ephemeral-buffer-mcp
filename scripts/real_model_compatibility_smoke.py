@@ -17,7 +17,6 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-
 MODEL_NAME = "BAAI/bge-small-en-v1.5-fp32"
 MODEL_ID = "BAAI/bge-small-en-v1.5"
 MODEL_REVISION = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"

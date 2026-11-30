@@ -5,7 +5,6 @@ import math
 import struct
 from typing import Any, Literal, TypedDict, cast
 
-
 FRAME_MAGIC = b"EBUF"
 # This version identifies both the frame format and its JSON payload schemas.
 # Incompatible payload changes must increment it.

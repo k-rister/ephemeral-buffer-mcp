@@ -11,13 +11,12 @@ import tempfile
 import unittest
 
 import ephemeral_buffer_mcp.server as server
-
 from tests.paths import REPOSITORY_ROOT
-
 
 CI_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "release.yml"
 RELEASE_BENCHMARK_SCRIPT = REPOSITORY_ROOT / "scripts" / "collect-release-benchmarks.sh"
+AGENT_AB_RUNNER = REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh"
 AGENT_AB_REPORTER = REPOSITORY_ROOT / "benchmarks" / "render_agent_ab_report.py"
 TOOL_REFERENCE = REPOSITORY_ROOT / "docs" / "tool-reference.md"
 
@@ -223,6 +222,14 @@ class TestCiWorkflow(unittest.TestCase):
 
         self.assertTrue(AGENT_AB_REPORTER.is_file())
         self.assertIn('"$repo_dir/benchmarks/render_agent_ab_report.py"', source)
+
+    def test_agent_ab_runner_defaults_to_v2_fixture(self):
+        source = AGENT_AB_RUNNER.read_text()
+
+        self.assertIn(
+            'fixture_profile="${AGENT_AB_FIXTURE_PROFILE:-synthetic-eb-heavy-v2}"',
+            source,
+        )
 
     def test_release_benchmark_runner_skips_missing_baselines_and_runs_present_assets(
         self,

@@ -12,8 +12,8 @@ import sys
 import threading
 import time
 from collections import OrderedDict
-from contextlib import contextmanager
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import (
     Any,
@@ -35,11 +35,11 @@ TextEmbedding = None
 EMBEDDING_MODEL_LOAD_RETRY_SECONDS = 60.0
 
 
-class SemanticIndexBudgetExceeded(RuntimeError):
+class SemanticIndexBudgetExceededError(RuntimeError):
     """Raised when semantic indexing would exceed its configured work envelope."""
 
 
-class SemanticBackendUnavailable(RuntimeError):
+class SemanticBackendUnavailableError(RuntimeError):
     """Raised when optional semantic-search dependencies are not installed."""
 
 
@@ -67,11 +67,9 @@ def _load_semantic_dependencies() -> None:
 
             np = numpy
         if TextEmbedding is None:
-            from .embedding_backend import TextEmbedding as text_embedding
-
-            TextEmbedding = text_embedding
+            from .embedding_backend import TextEmbedding
     except ImportError as exc:
-        raise SemanticBackendUnavailable(_SEMANTIC_INSTALL_GUIDANCE) from exc
+        raise SemanticBackendUnavailableError(_SEMANTIC_INSTALL_GUIDANCE) from exc
 
 
 def _embedding_nbytes(embeddings: Any) -> int:
@@ -418,7 +416,7 @@ class SemanticIndexCoordinator:
                 return self.embedding_model
             try:
                 _load_semantic_dependencies()
-            except SemanticBackendUnavailable:
+            except SemanticBackendUnavailableError:
                 self.semantic_backend_available = False
                 raise
             load_failure = self._embedding_model_load_failure
@@ -701,7 +699,7 @@ class SemanticIndexCoordinator:
                 metadata["started_at"] = time.perf_counter()
             try:
                 self.ensure_embeddings(capture)
-            except SemanticIndexBudgetExceeded:
+            except SemanticIndexBudgetExceededError:
                 capture.semantic_index_state = "budget-exceeded"
                 log_event(
                     LOGGER,
@@ -744,7 +742,7 @@ class SemanticIndexCoordinator:
         try:
             with self._lock:
                 if getattr(capture, "semantic_index_state", None) == "budget-exceeded":
-                    raise SemanticIndexBudgetExceeded(
+                    raise SemanticIndexBudgetExceededError(
                         "Semantic indexing previously exceeded its configured work budget."
                     )
                 if capture.embeddings is not None:
@@ -798,7 +796,7 @@ class SemanticIndexCoordinator:
             self.ensure_embeddings(capture)
         except Exception as exc:
             job.error = exc
-            if isinstance(exc, SemanticIndexBudgetExceeded):
+            if isinstance(exc, SemanticIndexBudgetExceededError):
                 capture.semantic_index_state = "budget-exceeded"
                 log_event(
                     LOGGER,
@@ -1017,7 +1015,7 @@ class SemanticIndexCoordinator:
                 token_length = len(text.encode("utf-8", errors="replace"))
             token_length = max(1, token_length)
             if token_length > self.config.embedding_max_batch_tokens:
-                raise SemanticIndexBudgetExceeded(
+                raise SemanticIndexBudgetExceededError(
                     "A semantic chunk exceeds the configured padded-token batch limit."
                 )
             indexed_texts.append((token_length, index, text))
@@ -1059,7 +1057,7 @@ class SemanticIndexCoordinator:
             if capture.embeddings is not None:
                 return
             if getattr(capture, "semantic_index_state", None) == "budget-exceeded":
-                raise SemanticIndexBudgetExceeded(
+                raise SemanticIndexBudgetExceededError(
                     "Semantic indexing previously exceeded its configured work budget."
                 )
             # A search reader may outlive LRU admission.  Its lease keeps the
@@ -1079,14 +1077,14 @@ class SemanticIndexCoordinator:
                 ) is not capture and not getattr(capture, "active_readers", 0):
                     return
                 if getattr(capture, "semantic_index_state", None) == "budget-exceeded":
-                    raise SemanticIndexBudgetExceeded(
+                    raise SemanticIndexBudgetExceededError(
                         "Semantic indexing previously exceeded its configured work budget."
                     )
             input_bytes = self._semantic_input_byte_count(capture)
             if input_bytes > self.config.semantic_max_index_input_bytes:
                 with self._lock:
                     capture.semantic_index_state = "budget-exceeded"
-                raise SemanticIndexBudgetExceeded(
+                raise SemanticIndexBudgetExceededError(
                     "Semantic indexing input exceeds the configured per-capture byte budget."
                 )
 

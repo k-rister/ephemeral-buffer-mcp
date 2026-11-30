@@ -68,7 +68,6 @@ from importlib import metadata as _metadata
 from pathlib import Path
 from typing import Any, Iterable, TextIO
 
-
 FORMAT = "coding-agent-workload-result"
 FORMAT_VERSION = 1
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "workload_result.schema.json"

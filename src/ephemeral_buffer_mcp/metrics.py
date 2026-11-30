@@ -11,7 +11,6 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Iterable, Iterator, Mapping
 
-
 EVENT_NAMES = (
     "captures",
     "searches",

@@ -17,7 +17,6 @@ from typing import Any, Iterable
 
 import benchmarks.workload_results as wr
 
-
 FORMAT = "agent-failure-analysis"
 FORMAT_VERSION = 1
 DEFAULT_INACTIVITY_THRESHOLD_SECONDS = 300.0

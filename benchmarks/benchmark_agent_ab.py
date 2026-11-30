@@ -15,13 +15,12 @@ from typing import Any
 import benchmarks.workload_results as wr
 from benchmarks.agent_ab_statistics import (
     bootstrap_discordance_upper,
-    exact_mcnemar_pvalue,
     estimate_pair_probabilities,
+    exact_mcnemar_pvalue,
     holm_adjust,
     newcombe_paired_score_interval,
     select_simulated_repetitions,
 )
-
 
 SCHEMA_VERSION = 2
 SUMMARY_SCHEMA_VERSION = 8

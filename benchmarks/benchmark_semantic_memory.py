@@ -13,10 +13,9 @@ import threading
 import time
 from typing import Any, Callable
 
+import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.config import DEFAULT_SEMANTIC_MAX_INDEX_INPUT_BYTES
 from ephemeral_buffer_mcp.engine import EphemeralEngine, process_rss_bytes
-import benchmarks.workload_results as wr
-
 
 DEFAULT_LINE_COUNT = 4096
 DEFAULT_LINE_BYTES = 63
@@ -312,7 +311,8 @@ def main() -> int:
                     }
                 checks_passed = all(
                     search["semantic_coverage"] == "unavailable"
-                    and search["semantic_fallback"] == "SemanticIndexBudgetExceeded"
+                    and search["semantic_fallback"]
+                    == "SemanticIndexBudgetExceededError"
                     and search["target_rank"] is not None
                     for search in searches.values()
                 )
