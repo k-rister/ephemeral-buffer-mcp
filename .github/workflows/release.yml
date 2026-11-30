@@ -117,7 +117,7 @@ jobs:
           cp dist/ephemeral_buffer_mcp-*.tar.gz dist/publish-full/
 
       - name: Publish full distribution to PyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1.14.2
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1.14.3
         with:
           packages-dir: dist/publish-full/
 
@@ -144,7 +144,7 @@ jobs:
           cp dist/ephemeral_buffer_mcp_core-*.tar.gz dist/publish-core/
 
       - name: Publish core distribution to PyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1.14.2
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1.14.3
         with:
           packages-dir: dist/publish-core/
 
@@ -171,7 +171,7 @@ jobs:
           cp dist/ephemeral_buffer_mcp_lexical-*.tar.gz dist/publish-lexical/
 
       - name: Publish lexical distribution to PyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1.14.2
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1.14.3
         with:
           packages-dir: dist/publish-lexical/
 
