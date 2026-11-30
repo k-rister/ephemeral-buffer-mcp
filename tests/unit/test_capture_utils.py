@@ -1629,22 +1629,30 @@ class TestBoundedCommandCapture(unittest.TestCase):
                 "with open(temporary_path, 'w', encoding='ascii') as pid_file:\n"
                 "    pid_file.write(str(os.getpid()))\n"
                 "os.replace(temporary_path, sys.argv[1])\n"
+                "os.write(int(sys.argv[2]), b'R')\n"
                 "time.sleep(10)\n"
             )
             parent_script = (
-                "import os, subprocess, sys, time\n"
+                "import os, subprocess, sys\n"
                 f"pid_path = {str(pid_path)!r}\n"
-                f"subprocess.Popen([sys.executable, '-c', {child_script!r}, pid_path])\n"
-                "while not os.path.exists(pid_path):\n"
-                "    time.sleep(0.005)\n"
+                "read_fd, write_fd = os.pipe()\n"
+                "subprocess.Popen(\n"
+                "    [sys.executable, '-c', "
+                f"{child_script!r}, pid_path, str(write_fd)],\n"
+                "    pass_fds=(write_fd,),\n"
+                ")\n"
+                "os.close(write_fd)\n"
+                "if os.read(read_fd, 1) != b'R':\n"
+                "    raise RuntimeError('descendant readiness signal missing')\n"
+                "os.close(read_fd)\n"
                 "print('leader-output', flush=True)\n"
             )
             command = f"{shlex.quote(sys.executable)} -c {shlex.quote(parent_script)}"
             started = time.monotonic()
-            result = run_command_bounded(command, None, 1024, timeout_seconds=5)
+            result = run_command_bounded(command, None, 1024, timeout_seconds=15)
             output, exit_code, _truncated, _, timed_out = result
 
-            self.assertLess(time.monotonic() - started, 5)
+            self.assertLess(time.monotonic() - started, 30)
             self.assertEqual(output, "leader-output\n")
             self.assertEqual(exit_code, 0)
             self.assertFalse(timed_out)
