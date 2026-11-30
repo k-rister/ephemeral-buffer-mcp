@@ -919,10 +919,12 @@ Override `AGENT_AB_RUN_DIR`, `AGENT_AB_REPETITIONS`,
 repeat a different experiment. The script also writes
 `records.result.json` and `summary.result.json` in the common workload result
 format; set `AGENT_AB_EXPERIMENT` and `AGENT_AB_VARIANT` to assign them to an
-experiment group (see "Organizing experiments"). The test embedding setting defaults to `1` for
-deterministic, offline runs; set it to `0` to exercise the configured ONNX
-model and measure real model startup and first-query behavior. Keep the model,
-embedding cache, and other environment settings identical across paired runs.
+experiment group (see
+[Organizing experiments](workload-results.md#organizing-experiments)).
+The test embedding setting defaults to `1` for deterministic, offline runs;
+set it to `0` to exercise the configured ONNX model and measure real model
+startup and first-query behavior. Keep the model, embedding cache, and other
+environment settings identical across paired runs.
 To seed the design from current records, set `AGENT_AB_PILOT_RECORDS` and
 optionally `AGENT_AB_PILOT_SCHEDULE`; records must use fixture version 5,
 rubric version 6, and the same model/configuration. Historical versions are

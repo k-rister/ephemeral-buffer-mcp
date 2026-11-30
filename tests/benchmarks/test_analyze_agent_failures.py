@@ -93,6 +93,19 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
         )
         self.assertEqual(analysis["timeout_classifications"][0]["repetition"], 41)
 
+    def test_explicit_timeout_source_with_zero_timeouts_is_authoritative(self):
+        source = records_payload([timeout_run(completed=True)])
+        replay = records_payload([timeout_run()])
+        analysis = build_analysis(
+            records_payload=replay,
+            lifecycle_dir=None,
+            failure_traces_dir=None,
+            timeout_source_payload=source,
+        )
+
+        self.assertEqual(analysis["summary"]["timeout_classifications"], 0)
+        self.assertEqual(analysis["summary"]["timeout_categories"], {})
+
     def test_pending_tool_call_is_blocked(self):
         analysis = build_analysis(
             records_payload=records_payload([
@@ -193,6 +206,55 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             analysis["summary"]["timeout_categories"], {"external-inactivity-suspected": 1}
         )
 
+    def test_initial_inactivity_gap_is_external_inactivity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lifecycle = root / "001-mcp.jsonl"
+            write_lifecycle(lifecycle, [
+                {
+                    "event": "embedding_model_ready",
+                    "timestamp": "2026-11-21T00:00:00Z",
+                },
+                {
+                    "event": "mcp_tool_started",
+                    "tool": "search_capture",
+                    "call_id": 1,
+                    "timestamp": "2026-11-21T00:06:00Z",
+                },
+                {
+                    "event": "mcp_tool_completed",
+                    "tool": "search_capture",
+                    "call_id": 1,
+                    "timestamp": "2026-11-21T00:06:01Z",
+                },
+            ])
+            write_trace(
+                root,
+                metadata={
+                    "schema_version": 2,
+                    "timing": {
+                        "started_at": "2026-11-21T00:00:00Z",
+                        "ended_at": "2026-11-21T00:10:00Z",
+                        "duration_seconds": 600,
+                        "timeout_seconds": 600,
+                    },
+                },
+                items=[
+                    (True, {"type": "mcp_tool_call", "id": 1, "tool": "one", "arguments": {}}),
+                ],
+            )
+            analysis = build_analysis(
+                records_payload=records_payload([timeout_run()]),
+                lifecycle_dir=root,
+                failure_traces_dir=root,
+                timeout_source_payload=None,
+                inactivity_threshold_seconds=300,
+            )
+
+        self.assertEqual(
+            analysis["summary"]["timeout_categories"], {"external-inactivity-suspected": 1}
+        )
+
     def test_distinct_recent_actions_are_budget_limited(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -214,9 +276,9 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                 metadata={
                     "schema_version": 2,
                     "timing": {
-                        "started_at": "2026-11-21T00:00:00Z",
+                        "started_at": "2026-11-21T00:14:30Z",
                         "ended_at": "2026-11-21T00:15:00Z",
-                        "duration_seconds": 900,
+                        "duration_seconds": 30,
                         "timeout_seconds": 900,
                     },
                 },

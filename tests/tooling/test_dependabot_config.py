@@ -25,6 +25,19 @@ class TestDependabotConfig(unittest.TestCase):
         self.assertEqual(pip_update["schedule"]["interval"], "weekly")
         self.assertNotIn("allow", pip_update)
 
+    def test_github_actions_updates_cover_workflow_dependencies_weekly(self):
+        config = yaml.safe_load(DEPENDABOT_CONFIG.read_text(encoding="utf-8"))
+        updates = [
+            update
+            for update in config["updates"]
+            if update["package-ecosystem"] == "github-actions"
+        ]
+
+        self.assertEqual(len(updates), 1)
+        github_actions_update = updates[0]
+        self.assertEqual(github_actions_update["directory"], "/")
+        self.assertEqual(github_actions_update["schedule"]["interval"], "weekly")
+
 
 if __name__ == "__main__":
     unittest.main()

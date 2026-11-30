@@ -35,6 +35,10 @@ jobs:
       - name: Run Ruff
         run: ruff check --no-cache .
 
+      - name: Check shell scripts
+        run: |
+          find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
+
   test:
     runs-on: ubuntu-latest
     env:

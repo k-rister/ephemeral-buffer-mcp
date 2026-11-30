@@ -23,11 +23,15 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install --no-deps -e .
 ```
 
-Run the pinned linter with:
+Run the pinned linter and shell syntax checks with:
 
 ```bash
 .venv/bin/ruff check --no-cache .
+find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
 ```
+
+Repository-wide `ruff format --check .` is intentionally not a required check
+yet; it will be enabled after the formatting migration tracked in issue #581.
 
 Runtime code lives in `src/ephemeral_buffer_mcp/`. The supported Python
 embedding API is the package-level `create_mcp_server` and
@@ -46,8 +50,10 @@ running the application test suite.
 1. Create a development branch from `main`.
 2. Keep each commit focused and explain behavior changes in its commit
    message.
-3. Update `README.md`, `OPERATIONS.md`, or `CHANGELOG.md` when behavior,
-   configuration, operations, or release content changes.
+3. Update the documentation that covers the changed area:
+   `README.md`, `docs/user-guide.md`, `docs/tool-reference.md`,
+   `docs/architecture.md`, `docs/benchmarks.md`, `docs/workload-results.md`,
+   `OPERATIONS.md`, `CONTRIBUTING.md`, or `CHANGELOG.md`, as applicable.
 4. Describe the problem, the solution, and the validation performed in the
    pull request.
 5. Wait for the required CI checks to pass before merging.
