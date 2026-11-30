@@ -463,6 +463,64 @@ class TestCompare(ResultFiles):
         empty = self.compare(agent_result(), agent_result(), label_filters=[("mode", "other")])
         self.assertEqual(empty["comparisons"][0]["runs"], [])
 
+    def test_check_fails_when_label_filters_leave_no_comparable_run_pairs(self):
+        baseline = agent_result()
+        baseline_run = baseline["runs"][1]
+        baseline_run["labels"]["variant"] = "mixed"
+        baseline["runs"] = [baseline_run]
+        candidate = agent_result()
+        candidate_run = candidate["runs"][0]
+        candidate_run["labels"]["variant"] = "mixed"
+        candidate["runs"] = [candidate_run]
+
+        comparison = self.compare(baseline, candidate, label_filters=[("variant", "mixed")])
+
+        self.assertEqual(comparison["summary"]["regressions"], 0)
+        self.assertTrue(comparison["summary"]["all_succeeded"])
+        self.assertTrue(comparison["comparisons"][0]["runs"])
+        self.assertTrue(all(
+            run["outcome"] == "missing"
+            for run in comparison["comparisons"][0]["runs"]
+        ))
+        self.assertFalse(cw.check_passes(comparison))
+        self.assertEqual(
+            cw.check_selection_failure(comparison),
+            "label filters selected no comparable run pairs",
+        )
+
+    def test_check_fails_when_any_candidate_has_no_comparable_run_pairs(self):
+        baseline = agent_result()
+        for run, run_id in zip(baseline["runs"], ("shared", "baseline-only")):
+            run["id"] = run_id
+            run["labels"]["variant"] = "mixed"
+
+        def candidate(run_id):
+            result = agent_result()
+            run = result["runs"][0]
+            run["id"] = run_id
+            run["labels"]["variant"] = "mixed"
+            result["runs"] = [run]
+            return result
+
+        comparison = self.compare(
+            baseline,
+            candidate("shared"),
+            candidate("different"),
+            label_filters=[("variant", "mixed")],
+        )
+
+        self.assertEqual(
+            [item["summary"]["runs_compared"] for item in comparison["comparisons"]],
+            [1, 0],
+        )
+        self.assertEqual(comparison["summary"]["regressions"], 0)
+        self.assertTrue(comparison["summary"]["all_succeeded"])
+        self.assertFalse(cw.check_passes(comparison))
+        self.assertEqual(
+            cw.check_selection_failure(comparison),
+            "label filters selected no comparable run pairs",
+        )
+
     def test_group_references_expand_to_ordered_documents(self):
         sweep = self.directory / "sweep"
         later = self.write(
@@ -740,7 +798,7 @@ class TestMain(ResultFiles):
     def test_check_rejects_filters_with_empty_selections(self):
         path = self.write("ab.json", agent_result())
         filters = (
-            (("--select", "mode=missing"), "label filters selected no runs"),
+            (("--select", "mode=missing"), "label filters selected no comparable run pairs"),
             (("--metric", "missing_metric"), "requested metrics selected no measurements"),
         )
         for arguments, reason in filters:

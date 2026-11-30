@@ -15,7 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import ephemeral_buffer_mcp.capture_utils as capture_utils
 from ephemeral_buffer_mcp.capture_utils import (
@@ -27,6 +27,18 @@ from ephemeral_buffer_mcp.capture_utils import (
     read_file_bounded,
     run_command_bounded,
 )
+
+
+def _pipe_resize_is_supported(size):
+    read_fd, write_fd = os.pipe()
+    try:
+        fcntl.fcntl(write_fd, fcntl.F_SETPIPE_SZ, size)
+    except PermissionError:
+        return False
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+    return True
 
 
 class TestBoundedCommandCapture(unittest.TestCase):
@@ -1151,7 +1163,9 @@ class TestBoundedCommandCapture(unittest.TestCase):
             )
 
     @unittest.skipUnless(
-        sys.platform.startswith("linux") and hasattr(fcntl, "F_SETPIPE_SZ"),
+        sys.platform.startswith("linux")
+        and hasattr(fcntl, "F_SETPIPE_SZ")
+        and _pipe_resize_is_supported(262144),
         "Linux pipe resizing is required",
     )
     def test_leader_completion_drains_all_output_from_enlarged_pipe(self):
@@ -1176,6 +1190,21 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertEqual(original_size, 200000)
         self.assertEqual(output, "x" * 200000)
         self.assertTrue(result.cleanup_confirmed)
+
+    @unittest.skipUnless(
+        sys.platform.startswith("linux") and hasattr(fcntl, "F_SETPIPE_SZ"),
+        "Linux pipe resizing is required",
+    )
+    def test_pipe_resize_preflight_only_skips_permission_errors_and_closes_descriptors(self):
+        read_fd, write_fd = object(), object()
+
+        with patch.object(os, "pipe", return_value=(read_fd, write_fd)), patch(
+            "fcntl.fcntl", side_effect=PermissionError
+        ), patch.object(os, "close") as close:
+            supported = _pipe_resize_is_supported(262144)
+
+        self.assertFalse(supported)
+        self.assertEqual(close.call_args_list, [call(read_fd), call(write_fd)])
 
     def test_timeout_must_be_finite_and_positive(self):
         for timeout in (math.nan, math.inf, -math.inf, 0, -1):

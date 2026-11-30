@@ -206,12 +206,42 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertEqual(summary["statistical_adequacy"]["status"], "unknown")
 
     def test_default_schedule_is_five_exploratory_repetitions_in_one_look(self):
-        schedule = build_schedule(seed=20261031, design={"selected_repetitions": 12})
+        with patch("benchmarks.benchmark_agent_ab._default_power_design") as default_design:
+            schedule = build_schedule(seed=20261031)
+        default_design.assert_not_called()
         self.assertEqual(schedule["repetitions"], 5)
+        self.assertEqual(schedule["selected_design_repetitions"], 5)
         self.assertFalse(schedule["powered"])
         self.assertEqual(schedule["run_label"], "exploratory")
+        self.assertEqual(
+            schedule["statistical_design"],
+            {
+                "design_mode": "exploratory",
+                "selected_repetitions": 5,
+                "pilot_evidence_source": (
+                    "requested exploratory repetition count; powered design not computed"
+                ),
+                "pilot_required": False,
+            },
+        )
         self.assertEqual(len(schedule["schedule"]), 5 * len(benchmark_agent_ab.TASKS) * len(benchmark_agent_ab.MODES))
         self.assertEqual([item["repetitions"] for item in schedule["stage_schedule"]], [5])
+
+    def test_exploratory_schedule_preserves_an_explicit_design(self):
+        design = {"selected_repetitions": 12, "pilot_required": False}
+        schedule = build_schedule(seed=20261031, design=design)
+
+        self.assertIs(schedule["statistical_design"], design)
+        self.assertEqual(schedule["selected_design_repetitions"], 5)
+
+    def test_default_powered_schedule_computes_the_power_design(self):
+        design = {"selected_repetitions": 9, "pilot_required": False}
+        with patch("benchmarks.benchmark_agent_ab._default_power_design", return_value=design) as default_design:
+            schedule = build_schedule(seed=20261031, powered=True)
+
+        default_design.assert_called_once_with()
+        self.assertEqual(schedule["selected_design_repetitions"], 9)
+        self.assertIs(schedule["statistical_design"], design)
 
     def test_powered_schedule_uses_powered_design_and_three_looks(self):
         schedule = build_schedule(seed=20261031, powered=True)
@@ -969,6 +999,30 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertIn("| resolved | 10 pp | 80.0% | 90.0% (LB 82.0%) | 900 | 6.2 | 7200 | n/a | n/a | n/a |", report)
         self.assertIn("Provider token estimates remain unavailable", report)
 
+    def test_agent_ab_report_omits_powered_scenarios_for_exploratory_design(self):
+        summary = {
+            "statistical_design": {
+                "design_mode": "exploratory",
+                "selected_repetitions": 5,
+                "pilot_evidence_source": (
+                    "requested exploratory repetition count; powered design not computed"
+                ),
+                "pilot_required": False,
+            },
+            "statistical_adequacy": {"status": "exploratory"},
+        }
+
+        report = render_agent_ab_sections([("exploratory", summary)])
+
+        self.assertIn("No powered scenario matrix is available", report)
+        self.assertIn(
+            "| exploratory | exploratory | 5 | n/a | "
+            "requested exploratory repetition count; powered design not computed |",
+            report,
+        )
+        self.assertNotIn("Powered schedules report", report)
+        self.assertNotIn("Difference target", report)
+
     def test_legacy_design_power_is_not_rendered_as_validated(self):
         summary = {
             "statistical_design": {
@@ -1518,16 +1572,54 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
                 "benchmark_agent_ab.py",
                 "--schedule-output", str(output_path),
                 "--pilot-records", str(pilot_path),
+                "--powered",
             ]
             with patch("benchmarks.benchmark_agent_ab.build_power_design", return_value={
                 "selected_repetitions": 12,
                 "pilot_required": False,
-            }), patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO):
+            }) as build_design, patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO):
                 benchmark_agent_ab.main()
             generated = json.loads(output_path.read_text(encoding="utf-8"))
 
+        build_design.assert_called_once_with(payload, payload["schedule"])
         self.assertEqual(generated["model_config"], "test-model")
         self.assertEqual(generated["repository_fixture"], "synthetic-repo-v1")
+
+    def test_exploratory_pilot_records_do_not_compute_a_power_design(self):
+        _, payload = _scored_records_payload(repetitions=20)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pilot_path = root / "pilot.json"
+            output_path = root / "schedule.json"
+            pilot_path.write_text(json.dumps(payload), encoding="utf-8")
+            argv = [
+                "benchmark_agent_ab.py",
+                "--schedule-output", str(output_path),
+                "--pilot-records", str(pilot_path),
+            ]
+            with patch("benchmarks.benchmark_agent_ab.build_power_design") as build_design, patch(
+                "sys.argv", argv
+            ), patch("sys.stdout", new_callable=io.StringIO):
+                benchmark_agent_ab.main()
+            generated = json.loads(output_path.read_text(encoding="utf-8"))
+
+        build_design.assert_not_called()
+        self.assertEqual(generated["model_config"], "test-model")
+        self.assertEqual(generated["repository_fixture"], "synthetic-repo-v1")
+        self.assertFalse(generated["powered"])
+        self.assertEqual(generated["run_label"], "exploratory")
+        self.assertEqual(generated["selected_design_repetitions"], 5)
+        self.assertEqual(
+            generated["statistical_design"],
+            {
+                "design_mode": "exploratory",
+                "selected_repetitions": 5,
+                "pilot_evidence_source": (
+                    "requested exploratory repetition count; powered design not computed"
+                ),
+                "pilot_required": False,
+            },
+        )
 
     def test_schedule_cli_defaults_to_exploratory_and_requires_explicit_power_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1535,7 +1627,7 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             default_path = root / "default.json"
             powered_path = root / "powered.json"
             design = {"selected_repetitions": 9, "pilot_required": False}
-            with patch("benchmarks.benchmark_agent_ab._default_power_design", return_value=design):
+            with patch("benchmarks.benchmark_agent_ab._default_power_design", return_value=design) as default_design:
                 with patch("sys.argv", ["benchmark_agent_ab.py", "--schedule-output", str(default_path)]), patch(
                     "sys.stdout", new_callable=io.StringIO
                 ):
@@ -1544,6 +1636,7 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
                     "sys.stdout", new_callable=io.StringIO
                 ):
                     benchmark_agent_ab.main()
+            default_design.assert_called_once_with()
             default = json.loads(default_path.read_text(encoding="utf-8"))
             powered = json.loads(powered_path.read_text(encoding="utf-8"))
             self.assertEqual(default["repetitions"], 5)

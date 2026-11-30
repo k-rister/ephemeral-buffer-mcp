@@ -71,9 +71,10 @@ boundaries where relevant.
 
 CI covers Python 3.11 and 3.12, checks the supported MCP SDK range, enforces
 runtime coverage, audits dependencies, and builds and smoke-tests the package.
-The exact local validation commands are in [AGENTS.md](AGENTS.md); benchmark
-commands are in [the benchmark guide](docs/benchmarks.md). Follow
-[OPERATIONS.md](OPERATIONS.md) for release verification and publishing.
+The Python 3.11 lane audits the exact installed environment, while Python 3.12
+audits its hashed lock. The exact local validation commands are in
+[AGENTS.md](AGENTS.md); benchmark commands are in [the benchmark guide](docs/benchmarks.md).
+Follow [OPERATIONS.md](OPERATIONS.md) for release verification and publishing.
 
 ## Questions
 

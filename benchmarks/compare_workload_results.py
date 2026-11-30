@@ -621,8 +621,14 @@ def check_selection_failure(comparison: dict[str, Any]) -> str | None:
     """Explain when CLI filters leave a regression check with nothing to check."""
     options = comparison.get("options", {})
     comparisons = comparison.get("comparisons", [])
-    if options.get("label_filters") and not any(item["runs"] for item in comparisons):
-        return "label filters selected no runs"
+    if options.get("label_filters") and (
+        not comparisons
+        or not all(
+            any(run["outcome"] == "compared" for run in item["runs"])
+            for item in comparisons
+        )
+    ):
+        return "label filters selected no comparable run pairs"
     if options.get("metrics") is not None and not any(item["entries"] for item in comparisons):
         return "requested metrics selected no measurements"
     return None

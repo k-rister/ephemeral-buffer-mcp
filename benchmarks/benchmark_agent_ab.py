@@ -593,7 +593,9 @@ def build_schedule(
     if powered and repetitions is not None:
         raise ValueError("powered schedules cannot be combined with an explicit repetition count")
     is_explicit = repetitions is not None
-    power_design = design if design is not None else _default_power_design()
+    power_design = design
+    if powered and design is None:
+        power_design = _default_power_design()
     if powered:
         selected_repetitions = power_design["selected_repetitions"]
     elif repetitions is not None:
@@ -626,7 +628,11 @@ def build_schedule(
         "task_rubric_version": TASK_RUBRIC_VERSION,
         "seed": seed,
         "repetitions": selected_repetitions,
-        "selected_design_repetitions": power_design["selected_repetitions"],
+        "selected_design_repetitions": (
+            power_design["selected_repetitions"]
+            if powered
+            else selected_repetitions
+        ),
         "repetitions_explicit": is_explicit,
         "requested_repetitions": repetitions,
         "powered": powered,
@@ -644,7 +650,18 @@ def build_schedule(
         "model_config": model_config,
         "codex_profile": codex_profile,
         "repository_fixture": repository_fixture,
-        "statistical_design": power_design,
+        "statistical_design": (
+            power_design
+            if power_design is not None
+            else {
+                "design_mode": "exploratory",
+                "selected_repetitions": selected_repetitions,
+                "pilot_evidence_source": (
+                    "requested exploratory repetition count; powered design not computed"
+                ),
+                "pilot_required": False,
+            }
+        ),
         "modes": list(MODES),
         "tasks": list(TASKS),
         "schedule": schedule,
@@ -658,10 +675,12 @@ def schedule_is_powered(schedule: dict[str, Any]) -> bool:
         return schedule["powered"]
     planned = int(schedule.get("repetitions", 0))
     design = schedule.get("statistical_design")
-    target = int(schedule.get(
-        "selected_design_repetitions",
-        design.get("selected_repetitions", planned) if isinstance(design, dict) else planned,
-    ))
+    if isinstance(design, dict) and design.get("design_mode") == "exploratory":
+        return False
+    if isinstance(design, dict) and "selected_repetitions" in design:
+        target = int(design["selected_repetitions"])
+    else:
+        target = int(schedule.get("selected_design_repetitions", planned))
     # Before explicit opt-in was added, omitted counts selected the staged design;
     # shorter explicit counts were labeled exploratory.
     return not (bool(schedule.get("repetitions_explicit", False)) and planned < target)
@@ -1253,6 +1272,12 @@ def validate_schedule_extension(
     extended_schedule: dict[str, Any],
 ) -> None:
     """Require an extension to preserve the seed, rubric, and full old prefix."""
+    previous_staged = schedule_uses_staged_looks(previous_schedule)
+    if (
+        not previous_staged
+        and extended_schedule.get("repetitions", 0) > previous_schedule.get("repetitions", 0)
+    ):
+        raise ValueError("exploratory schedules cannot be extended; use a powered staged schedule")
     stable_fields = (
         "benchmark",
         "seed",
@@ -1270,12 +1295,6 @@ def validate_schedule_extension(
     for field in stable_fields:
         if previous_schedule.get(field) != extended_schedule.get(field):
             raise ValueError(f"schedule extension changed {field}")
-    previous_staged = schedule_uses_staged_looks(previous_schedule)
-    if (
-        not previous_staged
-        and extended_schedule.get("repetitions", 0) > previous_schedule.get("repetitions", 0)
-    ):
-        raise ValueError("exploratory schedules cannot be extended; use a powered staged schedule")
     if previous_schedule.get("stage_schedule") != extended_schedule.get("stage_schedule"):
         raise ValueError("schedule extension changed stage_schedule")
     previous_items = previous_schedule.get("schedule")
@@ -2113,11 +2132,14 @@ def main() -> None:
                 )
             except ValueError as exc:
                 parser.error(str(exc))
-        design = (
-            build_power_design(pilot_payload, pilot_schedule)
-            if pilot_payload is not None
-            else _default_power_design()
-        )
+        if args.powered:
+            design = (
+                build_power_design(pilot_payload, pilot_schedule)
+                if pilot_payload is not None
+                else _default_power_design()
+            )
+        else:
+            design = None
         schedule = build_schedule(
             args.repetitions,
             args.seed,
@@ -2134,7 +2156,7 @@ def main() -> None:
             "repetitions": schedule["repetitions"],
             "selected_design_repetitions": schedule["selected_design_repetitions"],
             "run_label": schedule["run_label"],
-            "pilot_required": design["pilot_required"],
+            "pilot_required": schedule["statistical_design"]["pilot_required"],
         }, sort_keys=True))
         return
 

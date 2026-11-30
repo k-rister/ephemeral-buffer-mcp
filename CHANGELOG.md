@@ -4,6 +4,18 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Generate lightweight design metadata for default and pilot-record-driven
+  exploratory agent A/B schedules instead of computing and embedding the powered
+  scenario matrix, and omit powered scenario projections from purely
+  exploratory reports.
+- Fail workload comparison checks when label filters select no comparable run
+  pairs for any candidate, including selections that leave runs on only one
+  side of a pair.
+- Preflight Linux pipe resizing in the enlarged-pipe test so only actual
+  `PermissionError` restrictions skip that environment-specific test on Linux.
+- Audit the exact installed Python 3.11 CI environment with `pip-audit --local`
+  while skipping the unpublished editable project and retaining the Python
+  3.12 hashed-lock audit.
 - Resolve symlinked source-checkout launchers, the sourced session helper, and
   the release benchmark collector to their physical repository paths.
 - Use SPDX license metadata and an explicit license-files list for the core

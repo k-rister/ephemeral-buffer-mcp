@@ -188,7 +188,12 @@ def validate_report(
     return errors, matched
 
 
-def run_audit(requirements: Path, exceptions_path: Path = DEFAULT_EXCEPTIONS) -> int:
+def run_audit(
+    requirements: Path | None,
+    exceptions_path: Path = DEFAULT_EXCEPTIONS,
+    *,
+    installed: bool = False,
+) -> int:
     """Run pip-audit, allowing only an exact and still-current exception baseline."""
     try:
         exceptions = load_exceptions(exceptions_path)
@@ -204,9 +209,13 @@ def run_audit(requirements: Path, exceptions_path: Path = DEFAULT_EXCEPTIONS) ->
         "--desc=off",
         "--aliases=off",
         "--progress-spinner=off",
-        "-r",
-        str(requirements),
     ]
+    if installed:
+        command.extend(("--local", "--skip-editable"))
+    else:
+        if requirements is None:
+            raise ValueError("requirements is required unless installed mode is enabled")
+        command.extend(("-r", str(requirements)))
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode not in (0, 1):
         print(f"pip-audit failed with exit code {result.returncode}", file=sys.stderr)
@@ -244,10 +253,12 @@ def run_audit(requirements: Path, exceptions_path: Path = DEFAULT_EXCEPTIONS) ->
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--requirements", required=True, type=Path)
+    audit_source = parser.add_mutually_exclusive_group(required=True)
+    audit_source.add_argument("--requirements", type=Path)
+    audit_source.add_argument("--installed", action="store_true")
     parser.add_argument("--exceptions", type=Path, default=DEFAULT_EXCEPTIONS)
     args = parser.parse_args()
-    return run_audit(args.requirements, args.exceptions)
+    return run_audit(args.requirements, args.exceptions, installed=args.installed)
 
 
 if __name__ == "__main__":
