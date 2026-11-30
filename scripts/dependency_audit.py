@@ -120,6 +120,11 @@ def validate_report(
         name = dependency.get("name")
         version = dependency.get("version")
         vulnerabilities = dependency.get("vulns")
+        skip_reason = dependency.get("skip_reason")
+        if isinstance(skip_reason, str) and skip_reason:
+            if not isinstance(name, str) or not name:
+                errors.append("pip-audit returned a skipped dependency without a name")
+            continue
         if not isinstance(name, str) or not isinstance(version, str):
             errors.append("pip-audit returned a dependency without a name and version")
             continue

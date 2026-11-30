@@ -124,7 +124,7 @@ class TestCiWorkflow(unittest.TestCase):
 
         self.assertIn("python -m pip install --require-hashes -r requirements-lock-py312.txt", job)
         self.assertIn(
-            "python -m pip install -r requirements.txt -c constraints.txt coverage build pip-audit twine",
+            "python -m pip install -r requirements.txt -c constraints.txt coverage build pip-audit twine setuptools==84.2.1",
             job,
         )
         self.assertRegex(

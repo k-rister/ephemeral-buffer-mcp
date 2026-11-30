@@ -59,6 +59,21 @@ class TestDependencyAudit(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(matched, [])
 
+    def test_skipped_editable_dependency_is_valid(self):
+        report = {
+            "dependencies": [
+                {
+                    "name": "ephemeral-buffer-mcp-core",
+                    "skip_reason": "distribution marked as editable",
+                }
+            ]
+        }
+
+        errors, matched = validate_report(report, [])
+
+        self.assertEqual(errors, [])
+        self.assertEqual(matched, [])
+
     def test_exact_explicit_exception_still_matches(self):
         exception = {
             "package": "example-package",
