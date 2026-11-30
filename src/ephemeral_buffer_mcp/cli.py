@@ -14,14 +14,15 @@ Usage:
   --type accepts: auto (default), diff, log, or text.
 """
 
-import sys
-import os
-import socket
-import json
 import argparse
-import shlex
-import time
+import json
+import os
 import selectors
+import shlex
+import socket
+import sys
+import time
+
 from .capture_utils import bound_chunks, run_command_bounded
 from .config import (
     startup_settings,

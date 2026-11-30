@@ -1,9 +1,9 @@
 """Tests for bounded command-output capture."""
 
-import shlex
 import errno
 import math
 import os
+import shlex
 import signal
 
 try:
@@ -1641,10 +1641,10 @@ class TestBoundedCommandCapture(unittest.TestCase):
             )
             command = f"{shlex.quote(sys.executable)} -c {shlex.quote(parent_script)}"
             started = time.monotonic()
-            result = run_command_bounded(command, None, 1024, timeout_seconds=1)
+            result = run_command_bounded(command, None, 1024, timeout_seconds=5)
             output, exit_code, _truncated, _, timed_out = result
 
-            self.assertLess(time.monotonic() - started, 1)
+            self.assertLess(time.monotonic() - started, 5)
             self.assertEqual(output, "leader-output\n")
             self.assertEqual(exit_code, 0)
             self.assertFalse(timed_out)

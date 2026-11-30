@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-
 SOURCES = ("search_capture", "get_capture_slice")
 RESPONSE_STATES = (
     "criterion_hit",

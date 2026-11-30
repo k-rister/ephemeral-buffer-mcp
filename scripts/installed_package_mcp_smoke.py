@@ -5,14 +5,13 @@ import asyncio
 import importlib.metadata
 import importlib.util
 import os
-from pathlib import Path
 import sys
 import tempfile
 import uuid
+from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 MODULES_FROM_DISTRIBUTION = (

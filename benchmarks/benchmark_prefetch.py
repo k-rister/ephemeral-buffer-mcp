@@ -12,7 +12,6 @@ from typing import Any
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
-
 SCHEMA_VERSION = 1
 
 

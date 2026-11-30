@@ -13,8 +13,8 @@ import json
 import math
 import os
 import re
-import signal
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,12 +25,12 @@ from pathlib import Path
 from typing import Any
 
 import benchmarks.workload_results as wr
-from .codex_profile import read_api_key, validate_codex_profile_and_mcp_servers
 from ephemeral_buffer_mcp.config import DEFAULT_EMBEDDING_MODEL
+
 from .benchmark_agent_ab import (
     DATA_PATH_BYTE_FIELDS,
-    MODES,
     MCP_FAILURE_CATEGORIES,
+    MODES,
     RECORDS_SCHEMA_VERSION,
     TASK_FIXTURE_VERSION,
     TASK_RUBRIC_VERSION,
@@ -42,7 +42,7 @@ from .benchmark_agent_ab import (
     validate_records,
     validate_schedule_extension,
 )
-
+from .codex_profile import read_api_key, validate_codex_profile_and_mcp_servers
 
 DEFAULT_TIMEOUT = 900
 MCP_TREATMENT_SERVER = "ephemeral-buffer"

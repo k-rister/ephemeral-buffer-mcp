@@ -13,7 +13,6 @@ from ephemeral_buffer_mcp.metrics import (
     metrics_enabled,
 )
 
-
 TEST_TOOL_NAMES = ("capture_file", "start_execution", "get_runtime_diagnostics")
 TEST_TOOL_CATEGORIES = {
     "capture_file": "capture",
