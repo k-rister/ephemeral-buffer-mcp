@@ -170,7 +170,7 @@ class TestProcessAdmissionArbiter(unittest.TestCase):
             return await gate.acquire(work_type)
 
         async def reject_extra(gate, work_type):
-            with self.assertRaises(admission.AdmissionBusy):
+            with self.assertRaises(admission.AdmissionBusyError):
                 await gate.acquire(work_type)
 
         async def acquire_diagnostics():
@@ -368,7 +368,7 @@ class TestBoundedAdmissionGate(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
 
         self.assertEqual(admission.admission_snapshot()["admission_queued"], 1)
-        with self.assertRaises(admission.AdmissionBusy):
+        with self.assertRaises(admission.AdmissionBusyError):
             await gate.acquire("get_capture_slice")
 
         active.release()

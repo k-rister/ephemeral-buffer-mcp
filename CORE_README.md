@@ -1,6 +1,6 @@
 # Ephemeral Buffer MCP Core
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or 3.12.
 
 This package contains the shared runtime used by the full-featured and
 lexical-only Ephemeral Buffer MCP distributions. Most users should install

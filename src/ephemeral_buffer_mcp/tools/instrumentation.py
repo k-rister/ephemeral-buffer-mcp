@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import inspect
 import itertools
+import json
 import logging
 import re
 import subprocess
@@ -20,7 +20,6 @@ from ._context import (
     write_metrics_snapshot,
 )
 from .request_context import current_mcp_supplied_arguments
-
 
 LOGGER = get_logger("server")
 _TOOL_CALL_IDS = itertools.count(1)

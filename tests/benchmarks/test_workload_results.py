@@ -26,7 +26,6 @@ from benchmarks.workload_results import (
 )
 from tests.paths import REPOSITORY_ROOT
 
-
 SCHEMA = json.loads(wr.SCHEMA_PATH.read_text(encoding="utf-8"))
 FROZEN_V1_CONSUMER_SCHEMA_PATH = (
     REPOSITORY_ROOT / "tests" / "fixtures" / "workload_result_v1_consumer.schema.json"
@@ -284,35 +283,41 @@ class TestBuildAndValidate(unittest.TestCase):
         ):
             self.assertIsNone(wr._source_revision())
 
-    def assertInvalid(self, result, message):
+    def assert_invalid_result(self, result, message):
         with self.assertRaisesRegex(WorkloadResultError, message):
             validate_result(result)
 
     def test_validation_rejects_envelope_problems(self):
-        self.assertInvalid([], "must be an object")
-        self.assertInvalid(sample_result(format="other"), "format must be")
-        self.assertInvalid(sample_result(format_version=2), "format_version must be")
+        self.assert_invalid_result([], "must be an object")
+        self.assert_invalid_result(sample_result(format="other"), "format must be")
+        self.assert_invalid_result(
+            sample_result(format_version=2), "format_version must be"
+        )
         broken = sample_result()
         del broken["runs"]
-        self.assertInvalid(broken, "missing runs")
-        self.assertInvalid(sample_result(extra=1), "unexpected fields extra")
-        self.assertInvalid(sample_result(status="unknown"), "status must be one of")
-        self.assertInvalid(
+        self.assert_invalid_result(broken, "missing runs")
+        self.assert_invalid_result(sample_result(extra=1), "unexpected fields extra")
+        self.assert_invalid_result(
+            sample_result(status="unknown"), "status must be one of"
+        )
+        self.assert_invalid_result(
             sample_result(errors=[1]), "errors must be a list of strings"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements=[]), "measurements must be an object"
         )
-        self.assertInvalid(sample_result(runs={}), "runs must be a list")
-        self.assertInvalid(sample_result(details=[]), "details must be an object")
-        self.assertInvalid(
+        self.assert_invalid_result(sample_result(runs={}), "runs must be a list")
+        self.assert_invalid_result(
+            sample_result(details=[]), "details must be an object"
+        )
+        self.assert_invalid_result(
             sample_result(environment=[]), "environment must be an object"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(environment={"python_version": "3", "platform": ""}),
             "environment.platform",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(details={"value": {1, 2}}), "not JSON-serializable"
         )
 
@@ -352,7 +357,7 @@ class TestBuildAndValidate(unittest.TestCase):
             ),
         ):
             with self.subTest(message=message):
-                self.assertInvalid(invalid, message)
+                self.assert_invalid_result(invalid, message)
 
     def test_validation_accepts_missing_and_nullable_optional_environment_fields(self):
         required_only = sample_result()
@@ -387,59 +392,67 @@ class TestBuildAndValidate(unittest.TestCase):
             result["workload"].update(changes)
             return result
 
-        self.assertInvalid(sample_result(workload="x"), "workload must be an object")
-        self.assertInvalid(with_workload(name=""), "workload.name")
-        self.assertInvalid(with_workload(kind="thing"), "workload.kind")
-        self.assertInvalid(with_workload(parameters=None), "workload.parameters")
-        self.assertInvalid(
+        self.assert_invalid_result(
+            sample_result(workload="x"), "workload must be an object"
+        )
+        self.assert_invalid_result(with_workload(name=""), "workload.name")
+        self.assert_invalid_result(with_workload(kind="thing"), "workload.kind")
+        self.assert_invalid_result(
+            with_workload(parameters=None), "workload.parameters"
+        )
+        self.assert_invalid_result(
             with_workload(fixture_version=-1), "workload.fixture_version"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_workload(producer_schema_version=True),
             "workload.producer_schema_version",
         )
-        self.assertInvalid(with_workload(description=""), "workload.description")
-        self.assertInvalid(with_workload(colour="blue"), "unexpected fields colour")
+        self.assert_invalid_result(
+            with_workload(description=""), "workload.description"
+        )
+        self.assert_invalid_result(
+            with_workload(colour="blue"), "unexpected fields colour"
+        )
 
     def test_validation_rejects_measurement_problems(self):
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements={"Bad Name": measurement("bytes", value=1)}),
             "must match",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements={"x": "fast"}),
             "measurements.x must be an object",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements={"x": {"unit": "furlongs", "value": 1}}),
             "measurements.x.unit",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements={"x": {"unit": "bytes"}}),
             "at least one statistic",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements={"x": {"unit": "bytes", "value": "1"}}),
             "finite number or null",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(
                 measurements={"x": {"unit": "bytes", "value": 1, "samples": 1.5}}
             ),
             "samples must be",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(measurements={"x": {"unit": "bytes", "value": 1, "note": 3}}),
             "note must be",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(
                 measurements={"x": {"unit": "bytes", "value": 1, "extra": 3}}
             ),
             "not a recognised",
         )
         # Canonical names pin their unit so consumers can compare across producers.
-        self.assertInvalid(
+        self.assert_invalid_result(
             sample_result(
                 measurements={"wall_time_seconds": measurement("bytes", value=1)}
             ),
@@ -454,33 +467,39 @@ class TestBuildAndValidate(unittest.TestCase):
             item.update(changes)
             return sample_result(runs=[item])
 
-        self.assertInvalid(sample_result(runs=["r"]), "runs\\[0\\] must be an object")
-        self.assertInvalid(with_run(extra=1), "exactly id, labels")
-        self.assertInvalid(with_run(id=""), "runs\\[0\\].id")
-        self.assertInvalid(with_run(labels=[]), "labels must be an object")
-        self.assertInvalid(with_run(labels={"Bad": 1}), "labels key")
-        self.assertInvalid(with_run(labels={"nested": {}}), "labels.nested must be")
-        self.assertInvalid(with_run(status="meh"), "runs\\[0\\].status")
-        self.assertInvalid(
+        self.assert_invalid_result(
+            sample_result(runs=["r"]), "runs\\[0\\] must be an object"
+        )
+        self.assert_invalid_result(with_run(extra=1), "exactly id, labels")
+        self.assert_invalid_result(with_run(id=""), "runs\\[0\\].id")
+        self.assert_invalid_result(with_run(labels=[]), "labels must be an object")
+        self.assert_invalid_result(with_run(labels={"Bad": 1}), "labels key")
+        self.assert_invalid_result(
+            with_run(labels={"nested": {}}), "labels.nested must be"
+        )
+        self.assert_invalid_result(with_run(status="meh"), "runs\\[0\\].status")
+        self.assert_invalid_result(
             with_run(measurements={"x": 1}), "runs\\[0\\].measurements.x"
         )
-        self.assertInvalid(with_run(phases={}), "phases must be a list")
-        self.assertInvalid(
+        self.assert_invalid_result(with_run(phases={}), "phases must be a list")
+        self.assert_invalid_result(
             with_run(phases=[{"unit": "seconds", "value": 1}]), "phases\\[0\\].name"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_run(phases=[phase("a", value=1), phase("a", value=2)]), "duplicated"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_run(phases=[{"name": "a", "unit": "seconds", "value": 1, "extra": 1}]),
             "not a recognised measurement field",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_run(phases=[{"name": "a", "unit": "bytes", "value": 1}]),
             "unit must be 'seconds'",
         )
-        self.assertInvalid(with_run(errors=[None]), "errors must be a list of strings")
-        self.assertInvalid(
+        self.assert_invalid_result(
+            with_run(errors=[None]), "errors must be a list of strings"
+        )
+        self.assert_invalid_result(
             sample_result(runs=[run("dup"), run("dup")]),
             "runs\\[1\\].id 'dup' is duplicated",
         )
@@ -489,46 +508,46 @@ class TestBuildAndValidate(unittest.TestCase):
         def with_experiment(block):
             return sample_result(experiment=block)
 
-        self.assertInvalid(with_experiment([]), "experiment must be an object")
-        self.assertInvalid(
+        self.assert_invalid_result(with_experiment([]), "experiment must be an object")
+        self.assert_invalid_result(
             with_experiment({"group": "g"}), "exactly group and metadata"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {}, "extra": True}),
             "exactly group and metadata",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "", "metadata": {}}),
             "experiment.group must be a non-empty string or null",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": 5, "metadata": {}}), "experiment.group must be"
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": None, "metadata": []}),
             "experiment.metadata must be an object",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {"Bad": 1}}),
             "experiment.metadata key 'Bad' must match",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {"nested": {}}}),
             "experiment.metadata.nested must be a string",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {"prompt": "x" * 257}}),
             "experiment.metadata.prompt must be at most 256",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {"api_key": "s3cret"}}),
             "experiment.metadata.api_key looks like a credential",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {"ratio": float("inf")}}),
             "experiment.metadata.ratio must be a finite number",
         )
-        self.assertInvalid(
+        self.assert_invalid_result(
             with_experiment({"group": "g", "metadata": {"started_at": "2026-09-18"}}),
             "experiment.metadata.started_at must be an ISO 8601",
         )

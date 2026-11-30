@@ -18,7 +18,6 @@ from typing import Any
 
 import benchmarks.workload_results as wr
 
-
 SCHEMA_VERSION = 1
 DEFAULT_HOLD_SECONDS = 1.0
 DEFAULT_OVERFLOW_REQUESTS = 4

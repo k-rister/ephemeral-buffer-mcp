@@ -20,7 +20,7 @@ MAX_QUEUED_SOCKET_CLIENTS = _SETTINGS.max_queued_socket_clients.value
 MAX_ACTIVE_DIAGNOSTIC_WORK = 1
 
 
-class AdmissionBusy(RuntimeError):
+class AdmissionBusyError(RuntimeError):
     """Raised when the per-loop wait queue is full."""
 
 
@@ -319,7 +319,7 @@ class BoundedAdmissionGate:
 
         if len(self._waiters) >= self.max_queued:
             ADMISSION_METRICS.change("rejected", work_type, 1)
-            raise AdmissionBusy(work_type)
+            raise AdmissionBusyError(work_type)
 
         waiter = _Waiter(self, work_type, loop.create_future())
         self._waiters.append(waiter)

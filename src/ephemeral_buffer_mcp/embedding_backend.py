@@ -19,7 +19,6 @@ from tokenizers import AddedToken, Tokenizer
 
 from .config import BGE_SMALL_HF_REPO, CATALOGUE_EMBEDDING_MODEL, FP32_EMBEDDING_MODEL
 
-
 _MODEL_FILES = (
     "config.json",
     "special_tokens_map.json",

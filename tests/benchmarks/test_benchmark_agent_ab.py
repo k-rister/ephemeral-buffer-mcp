@@ -10,10 +10,6 @@ from unittest.mock import patch
 
 import benchmarks.benchmark_agent_ab as benchmark_agent_ab
 import benchmarks.workload_results as wr
-from benchmarks.render_agent_ab_report import (
-    append_agent_ab_report,
-    render_agent_ab_sections,
-)
 from benchmarks.benchmark_agent_ab import (
     DATA_PATH_BYTE_FIELDS,
     RECORDS_SCHEMA_VERSION,
@@ -26,6 +22,10 @@ from benchmarks.benchmark_agent_ab import (
     summary_workload_result,
     validate_records,
     validate_schedule_extension,
+)
+from benchmarks.render_agent_ab_report import (
+    append_agent_ab_report,
+    render_agent_ab_sections,
 )
 
 

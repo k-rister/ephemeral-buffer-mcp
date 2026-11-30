@@ -3,21 +3,20 @@
 
 import argparse
 import asyncio
-from contextlib import contextmanager
 import json
 import math
 import platform
 import re
 import statistics
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List
+from typing import Any, Iterable, Iterator
 from unittest.mock import patch
 
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.engine import EphemeralEngine, process_rss_bytes
-
 
 SCHEMA_VERSION = 1
 CONTEXT_LINES = 2
@@ -64,14 +63,14 @@ class _IsolatedSummaryMcpServer:
         return False
 
 
-def _noise(prefix: str, count: int) -> List[str]:
+def _noise(prefix: str, count: int) -> list[str]:
     return [
         f"{prefix} line {index:03d}: synthetic output for benchmark"
         for index in range(1, count + 1)
     ]
 
 
-def scenarios() -> List[Dict[str, Any]]:
+def scenarios() -> list[dict[str, Any]]:
     """Return reproducible, content-free scenarios used by the benchmark."""
     large = _noise("compiler", 220)
     large.insert(180, "BUILD_RESULT=SUCCESS artifact=synthetic-package")
@@ -121,7 +120,7 @@ def scenarios() -> List[Dict[str, Any]]:
     ]
 
 
-def summary_scenarios() -> List[Dict[str, Any]]:
+def summary_scenarios() -> list[dict[str, Any]]:
     """Return representative coding-agent capture outcomes for summary measurement."""
     return [
         {
@@ -202,7 +201,7 @@ def summary_scenarios() -> List[Dict[str, Any]]:
 
 def _legacy_execute_response(
     command: str,
-    summary: Dict[str, Any],
+    summary: dict[str, Any],
     exit_code: int,
     timed_out: bool,
     timeout_seconds: float | None,
@@ -288,7 +287,7 @@ def _parse_tool_json_response(response: Any) -> Any:
     return json.loads(response)
 
 
-async def _call_mcp_tool(app, tool_name: str, arguments: Dict[str, Any]):
+async def _call_mcp_tool(app, tool_name: str, arguments: dict[str, Any]):
     """Call one tool through the isolated MCP server's registered tool surface."""
     call = asyncio.create_task(app.call_tool(tool_name, arguments))
     return await call
@@ -302,12 +301,12 @@ def _mcp_tool_result_bytes(result: Any) -> int:
     return len(serializer(by_alias=True).encode("utf-8"))
 
 
-def run_summary_benchmark() -> Dict[str, Any]:
+def run_summary_benchmark() -> dict[str, Any]:
     """Run the synchronous summary benchmark over the MCP tool-call surface."""
     return asyncio.run(_run_summary_benchmark())
 
 
-async def _run_summary_benchmark() -> Dict[str, Any]:
+async def _run_summary_benchmark() -> dict[str, Any]:
     """Measure public preview responses versus summary-first prompts.
 
     This is a deterministic prompt-size proxy. It does not invoke a model or
@@ -487,7 +486,7 @@ async def _run_summary_benchmark() -> Dict[str, Any]:
     return result
 
 
-def _record_base(scenario: Dict[str, Any], mode: str, started: float) -> Dict[str, Any]:
+def _record_base(scenario: dict[str, Any], mode: str, started: float) -> dict[str, Any]:
     text = "\n".join(scenario["lines"])
     return {
         "scenario": scenario["id"],
@@ -502,7 +501,7 @@ def _record_base(scenario: Dict[str, Any], mode: str, started: float) -> Dict[st
     }
 
 
-def run_baseline(scenario: Dict[str, Any]) -> Dict[str, Any]:
+def run_baseline(scenario: dict[str, Any]) -> dict[str, Any]:
     """Model an agent receiving and scanning the complete command output."""
     started = time.perf_counter()
     text = "\n".join(scenario["lines"])
@@ -527,7 +526,7 @@ def _matched_range(value: str) -> tuple[int, int] | None:
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
-def run_mcp(scenario: Dict[str, Any], engine: EphemeralEngine) -> Dict[str, Any]:
+def run_mcp(scenario: dict[str, Any], engine: EphemeralEngine) -> dict[str, Any]:
     """Model capture, targeted search, and exact-slice retrieval through the engine."""
     started = time.perf_counter()
     text = "\n".join(scenario["lines"])
@@ -546,7 +545,7 @@ def run_mcp(scenario: Dict[str, Any], engine: EphemeralEngine) -> Dict[str, Any]
         (match for match in matches if scenario["marker"] in match["snippet"]), None
     )
     retrieved_bytes = len(json.dumps(search, sort_keys=True).encode("utf-8"))
-    slice_result: Dict[str, Any] = {}
+    slice_result: dict[str, Any] = {}
     if useful:
         line_range = _matched_range(useful.get("matched_range", ""))
         if line_range:
@@ -572,7 +571,7 @@ def run_mcp(scenario: Dict[str, Any], engine: EphemeralEngine) -> Dict[str, Any]
     return result
 
 
-def _run_sequential_workflow(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _run_sequential_workflow(selected: list[dict[str, Any]]) -> dict[str, Any]:
     """Measure one capture/search/slice path per synthetic repository."""
     started = time.perf_counter()
     overview_bytes = 0
@@ -606,7 +605,7 @@ def _run_sequential_workflow(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
                 ),
                 None,
             )
-            slice_result: Dict[str, Any] = {}
+            slice_result: dict[str, Any] = {}
             if useful:
                 line_range = _matched_range(useful.get("matched_range", ""))
                 if line_range:
@@ -633,7 +632,7 @@ def _run_sequential_workflow(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _run_consolidated_workflow(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _run_consolidated_workflow(selected: list[dict[str, Any]]) -> dict[str, Any]:
     """Measure one consolidated overview followed by targeted retrievals."""
     started = time.perf_counter()
     with _benchmark_engine(max_captures=len(selected) + 1) as engine:
@@ -680,7 +679,7 @@ def _run_consolidated_workflow(selected: List[Dict[str, Any]]) -> Dict[str, Any]
                 ),
                 None,
             )
-            slice_result: Dict[str, Any] = {}
+            slice_result: dict[str, Any] = {}
             if useful:
                 line_range = _matched_range(useful.get("matched_range", ""))
                 if line_range:
@@ -711,7 +710,7 @@ def _run_consolidated_workflow(selected: List[Dict[str, Any]]) -> Dict[str, Any]
 
 def run_consolidation_benchmark(
     repetitions: int = 5, seed: int = 20260907
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Compare sequential per-capture retrieval with consolidated retrieval."""
     if repetitions < 1:
         raise ValueError("repetitions must be positive")
@@ -719,8 +718,8 @@ def run_consolidation_benchmark(
 
     selected = scenarios()
     rng = random.Random(seed)
-    records: List[Dict[str, Any]] = []
-    schedules: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    schedules: list[dict[str, Any]] = []
     for repetition in range(1, repetitions + 1):
         ordered = list(selected)
         rng.shuffle(ordered)
@@ -742,7 +741,7 @@ def run_consolidation_benchmark(
             result["repetition"] = repetition
             records.append(result)
 
-    summaries: Dict[str, Dict[str, Any]] = {}
+    summaries: dict[str, dict[str, Any]] = {}
     for mode in ("sequential", "consolidated"):
         mode_records = [record for record in records if record["mode"] == mode]
         summaries[mode] = {
@@ -798,7 +797,7 @@ def run_consolidation_benchmark(
     }
 
 
-def _aggregate(results: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+def _aggregate(results: Iterable[dict[str, Any]]) -> dict[str, Any]:
     records = list(results)
     baseline = {
         record["scenario"]: record for record in records if record["mode"] == "baseline"
@@ -824,7 +823,7 @@ def _aggregate(results: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _mode_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _mode_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize repeated records while preserving run-to-run variation."""
     times = [record["time_seconds"] for record in records]
     rss_deltas = [
@@ -852,9 +851,9 @@ def _mode_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _recommendations(comparisons: List[Dict[str, Any]]) -> List[str]:
+def _recommendations(comparisons: list[dict[str, Any]]) -> list[str]:
     """Turn the paired measurements into concrete, conservative guidance."""
-    recommendations: List[str] = []
+    recommendations: list[str] = []
     if all(
         comparison["baseline"]["success_rate"] == comparison["mcp"]["success_rate"]
         for comparison in comparisons
@@ -889,7 +888,7 @@ def _recommendations(comparisons: List[Dict[str, Any]]) -> List[str]:
     return recommendations
 
 
-def run_ab_evaluation(repetitions: int = 5, seed: int = 20260907) -> Dict[str, Any]:
+def run_ab_evaluation(repetitions: int = 5, seed: int = 20260907) -> dict[str, Any]:
     """Run paired, deterministic A/B measurements with controlled task order.
 
     The harness does not invoke a model, so token usage remains unavailable.
@@ -902,14 +901,14 @@ def run_ab_evaluation(repetitions: int = 5, seed: int = 20260907) -> Dict[str, A
 
     selected = scenarios()
     rng = random.Random(seed)
-    records: List[Dict[str, Any]] = []
-    schedules: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    schedules: list[dict[str, Any]] = []
     with _benchmark_engine(max_captures=len(selected) * repetitions) as engine:
         for repetition in range(1, repetitions + 1):
             ordered = list(selected)
             rng.shuffle(ordered)
             task_order = [scenario["id"] for scenario in ordered]
-            mode_orders: Dict[str, List[str]] = {}
+            mode_orders: dict[str, list[str]] = {}
             for scenario in ordered:
                 modes = ["baseline", "mcp"]
                 rng.shuffle(modes)
@@ -946,7 +945,7 @@ def run_ab_evaluation(repetitions: int = 5, seed: int = 20260907) -> Dict[str, A
                 }
             )
 
-    comparisons: List[Dict[str, Any]] = []
+    comparisons: list[dict[str, Any]] = []
     for scenario in selected:
         scenario_records = [
             record for record in records if record["scenario"] == scenario["id"]
@@ -997,10 +996,10 @@ def run_ab_evaluation(repetitions: int = 5, seed: int = 20260907) -> Dict[str, A
     }
 
 
-def run_benchmark(mode: str = "both") -> Dict[str, Any]:
+def run_benchmark(mode: str = "both") -> dict[str, Any]:
     """Run the selected deterministic baseline and/or MCP scenarios."""
     selected = scenarios()
-    results: List[Dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
     if mode in ("baseline", "both"):
         results.extend(run_baseline(scenario) for scenario in selected)
     if mode in ("mcp", "both"):
@@ -1026,7 +1025,7 @@ def _rate_status(rate: float) -> str:
     return "success" if rate >= 1.0 else "failure" if rate <= 0.0 else "partial"
 
 
-def _scenario_runs(results: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _scenario_runs(results: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Map per-scenario smoke records onto workload runs."""
     runs = []
     for record in results:
@@ -1058,7 +1057,7 @@ def _scenario_runs(results: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return runs
 
 
-def _smoke_result(record: Dict[str, Any]) -> Dict[str, Any]:
+def _smoke_result(record: dict[str, Any]) -> dict[str, Any]:
     aggregate = record.get("aggregate")
     measurements = {}
     if aggregate:
@@ -1090,7 +1089,7 @@ def _smoke_result(record: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _ab_result(record: Dict[str, Any]) -> Dict[str, Any]:
+def _ab_result(record: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for comparison in record["comparisons"]:
         for mode in ("baseline", "mcp"):
@@ -1164,7 +1163,7 @@ def _ab_result(record: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _consolidation_result(record: Dict[str, Any]) -> Dict[str, Any]:
+def _consolidation_result(record: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for mode, summary in record["summaries"].items():
         runs.append(
@@ -1233,7 +1232,7 @@ def _consolidation_result(record: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _summary_result(record: Dict[str, Any]) -> Dict[str, Any]:
+def _summary_result(record: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for item in record["records"]:
         verified = item["retrieval_verified"] and item["payload_shapes_aligned"]
@@ -1329,7 +1328,7 @@ def _summary_result(record: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def workload_result(record: Dict[str, Any]) -> Dict[str, Any]:
+def workload_result(record: dict[str, Any]) -> dict[str, Any]:
     """Return the tool-agnostic workload result for any effectiveness record."""
     if record["benchmark"] == "capture-summary":
         return _summary_result(record)
@@ -1341,7 +1340,7 @@ def workload_result(record: Dict[str, Any]) -> Dict[str, Any]:
     return _smoke_result(record)
 
 
-def write_results(path: Path, record: Dict[str, Any]) -> None:
+def write_results(path: Path, record: dict[str, Any]) -> None:
     """Write benchmark output as stable, machine-readable JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -1352,10 +1351,11 @@ def write_results(path: Path, record: Dict[str, Any]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("baseline", "mcp", "both"), default="both")
-    parser.add_argument(
+    run_mode = parser.add_mutually_exclusive_group()
+    run_mode.add_argument(
         "--ab-runs", type=int, help="Run paired A/B evaluation this many times"
     )
-    parser.add_argument(
+    run_mode.add_argument(
         "--summary",
         action="store_true",
         help="Measure compact capture summaries for representative agent outcomes",

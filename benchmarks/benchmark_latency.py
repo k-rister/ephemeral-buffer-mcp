@@ -14,7 +14,6 @@ import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.capture_utils import run_command_bounded
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
-
 SCHEMA_VERSION = 1
 DEFAULT_LINE_COUNTS = (16, 256, 2048)
 PHASE_NAMES = ("command", "ingest", "semantic_index", "summary")

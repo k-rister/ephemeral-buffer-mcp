@@ -34,8 +34,6 @@ from .server import (
     socket_isolation_configured,
     socket_isolation_required,
 )
-from .tools import load_tool_handlers
-from .tools.registry import get_socket_tool_registration
 from .socket_protocol import (
     FRAME_HEADER_SIZE,
     SocketRequestError,
@@ -44,6 +42,8 @@ from .socket_protocol import (
     encode_frame,
     encode_socket_response,
 )
+from .tools import load_tool_handlers
+from .tools.registry import get_socket_tool_registration
 
 try:
     import fcntl

@@ -12,7 +12,6 @@ import traceback
 import uuid
 from typing import Any
 
-
 LOGGER_NAME = "ephemeral_buffer"
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$")
 _MAX_SAFE_FRAMES = 64

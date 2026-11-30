@@ -13,7 +13,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Generic, Mapping, TypeVar
 
-
 DEFAULT_MAX_CAPTURES = 256
 DEFAULT_MAX_BUFFER_BYTES = 50 * 1024 * 1024
 DEFAULT_MAX_INDEXED_CHUNKS = 32768

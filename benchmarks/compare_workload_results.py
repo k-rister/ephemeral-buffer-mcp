@@ -46,7 +46,6 @@ from typing import Any, Iterable, NamedTuple
 
 import benchmarks.workload_results as wr
 
-
 FORMAT = "coding-agent-workload-comparison"
 FORMAT_VERSION = 1
 
