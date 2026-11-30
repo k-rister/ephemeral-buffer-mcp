@@ -38,6 +38,13 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install --no-deps -e .
 ```
 
+Run the lint and shell syntax checks:
+
+```bash
+.venv/bin/ruff check --no-cache .
+find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
+```
+
 Run the focused suite and application coverage with deterministic test
 embeddings in an isolated per-command namespace:
 
@@ -66,6 +73,8 @@ EPHEMERAL_TEST_EMBEDDINGS=1 ./scripts/with-test-env.sh .venv/bin/python -m unitt
 CI requires 100% coverage for the `ephemeral_buffer_mcp` runtime package.
 Coverage reports are uploaded for inspection, and new runtime paths should
 include targeted tests.
+Repository-wide `ruff format --check .` is deferred until issue #581 formats
+the current tree.
 
 Track release guardrail coverage separately from application coverage:
 

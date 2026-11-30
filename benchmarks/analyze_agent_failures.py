@@ -321,10 +321,10 @@ def _inactivity_seconds(
     if started is None or ended is None or ended < started:
         return None
     ordered = sorted(set(timestamps))
-    gaps = [
-        (right - left).total_seconds()
-        for left, right in zip(ordered, ordered[1:])
-    ]
+    gaps = [max(0.0, (ordered[0] - started).total_seconds())]
+    gaps.extend(
+        (right - left).total_seconds() for left, right in zip(ordered, ordered[1:])
+    )
     gaps.append((ended - ordered[-1]).total_seconds())
     return max(gaps)
 
@@ -490,11 +490,14 @@ def build_analysis(
             for record in _records(timeout_source_payload)
             if record.get("failure_reason") == "timeout"
         }
-    timeout_keys = source_timeout_keys or {
-        _run_key(record)
-        for record in records
-        if record.get("failure_reason") == "timeout"
-    }
+    if timeout_source_payload is None:
+        timeout_keys = {
+            _run_key(record)
+            for record in records
+            if record.get("failure_reason") == "timeout"
+        }
+    else:
+        timeout_keys = source_timeout_keys
     classifications = []
     lifecycle_files = 0
     trace_files = 0

@@ -1070,10 +1070,10 @@ excerpt or line range only when it is necessary.
 ## Consuming workload results
 
 Benchmarks, evaluations, and the Codex A/B runner emit a common
-`coding-agent-workload-result` document with `--result PATH` (see the README
-section "Machine-readable workload results"). Comparison tooling, regression
-checks, and dashboards should read that document instead of producer-specific
-records:
+`coding-agent-workload-result` document with `--result PATH` (see
+[Machine-readable workload results](docs/workload-results.md#machine-readable-workload-results)).
+Comparison tooling, regression checks, and dashboards should read that
+document instead of producer-specific records:
 
 - Validate first. `python -m benchmarks.workload_results result.json` rejects documents
   that do not match the format; refuse to compare an invalid or differently
@@ -1117,8 +1117,9 @@ records:
   (`group` plus flat `metadata`) says which study a document belongs to and
   what varied; `list_workload_results.py` filters by `--group` and `--where
   KEY=VALUE`, and `compare_workload_results.py` accepts `DIR@GROUP` and
-  `DIR@GROUP,KEY=VALUE` references (README section "Organizing
-  experiments"). Consumers must accept documents without the block and
+  `DIR@GROUP,KEY=VALUE` references (see
+  [Organizing experiments](docs/workload-results.md#organizing-experiments)).
+  Consumers must accept documents without the block and
   metadata without a group, and must never match an absent metadata key,
   even against `null`. Order the documents of a group by `started_at`
   metadata (an ISO 8601 timestamp with a UTC offset, validated by the format)
@@ -1129,9 +1130,10 @@ records:
   producer's `--redact KEY` masks any other value; a consumer that publishes
   a listing should offer the same (`list_workload_results.py --redact KEY`).
 
-`compare_workload_results.py` applies these rules (see the README section
-"Comparing workload results"). It refuses invalid documents and mismatched
-workload names, pairs runs by `id`, compares each statistic only with the same
+`compare_workload_results.py` applies these rules (see
+[Comparing workload results](docs/workload-results.md#comparing-workload-results)).
+It refuses invalid documents and mismatched workload names, pairs runs by `id`,
+compares each statistic only with the same
 statistic, lists missing and incompatible metrics instead of skipping them,
 and prints the parameter and environment differences next to the deltas.
 

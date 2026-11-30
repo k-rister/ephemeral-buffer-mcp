@@ -121,10 +121,23 @@ if [[ -n "${AGENT_AB_PILOT_RECORDS:-}" ]]; then
 fi
 "$python_bin" -m benchmarks.benchmark_agent_ab "${schedule_args[@]}"
 
-mapfile -t stage_repetitions < <(
-    "$python_bin" -c 'import json,sys; print("\n".join(str(item["repetitions"]) for item in json.load(open(sys.argv[1], encoding="utf-8"))["stage_schedule"]))' \
-        "$run_dir/schedule.json"
-)
+stage_repetitions_path="$run_dir/stage-repetitions.txt"
+if ! "$python_bin" -c 'import json,sys; schedule=json.load(open(sys.argv[1], encoding="utf-8"))["stage_schedule"]; sys.stdout.write("\n".join(str(item["repetitions"]) for item in schedule) + ("\n" if schedule else ""))' \
+    "$run_dir/schedule.json" > "$stage_repetitions_path"; then
+    echo "Failed to parse agent A/B stage schedule: $run_dir/schedule.json" >&2
+    exit 2
+fi
+mapfile -t stage_repetitions < "$stage_repetitions_path"
+if [[ ${#stage_repetitions[@]} -eq 0 ]]; then
+    echo "Agent A/B stage schedule is empty: $run_dir/schedule.json" >&2
+    exit 2
+fi
+for stage_count in "${stage_repetitions[@]}"; do
+    if [[ ! "$stage_count" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Agent A/B stage schedule contains an invalid repetition count: $stage_count" >&2
+        exit 2
+    fi
+done
 resume_args=()
 for stage_count in "${stage_repetitions[@]}"; do
     EPHEMERAL_TEST_EMBEDDINGS="$test_embeddings" CODEX_HOME="$CODEX_HOME" \

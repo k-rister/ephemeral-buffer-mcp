@@ -632,7 +632,7 @@ agent_ab_mode="exploratory-one-shot"
 if ((agent_ab_powered)); then
     agent_ab_mode="powered-staged"
 fi
-{
+if ! {
     printf '# Release benchmark bundle\n\n'
     printf '%s\n' "- Baseline: \`$baseline_ref\` (\`${baseline_revision:0:12}\`)"
     printf '%s\n' "- Candidate: \`${candidate_revision:0:12}\`"
@@ -658,6 +658,11 @@ fi
     fi
     printf 'Compare JSON is under `comparisons/`; command logs are under `logs/`. Missing or incompatible results are recorded above or in each comparison.\n'
 } > "$output_dir/REPORT.md"
+then
+    failures=$((failures + 1))
+    record_status failed write-report - "report generation failed"
+    printf 'Failed to write REPORT.md.\n' >&2
+fi
 
 if [[ -f "$output_dir/agent-ab/baseline/summary.json" || -f "$output_dir/agent-ab/candidate/summary.json" ]]; then
     if ! "$python_bin" "$repo_dir/benchmarks/render_agent_ab_report.py" \

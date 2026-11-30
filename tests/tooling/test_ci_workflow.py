@@ -98,6 +98,12 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn("  workflow_dispatch:\n", source)
         self.assertIn("  schedule:\n", source)
 
+    def test_ci_checks_shell_syntax_and_defers_python_formatting(self):
+        source = CI_WORKFLOW.read_text()
+
+        self.assertIn("bash -n", source)
+        self.assertNotIn("ruff format --check .", source)
+
     def test_real_model_compatibility_lanes_are_schedule_and_manual_only(self):
         source = CI_WORKFLOW.read_text()
         job = source.split("  real-model-compatibility:\n", 1)[1].split("\n  benchmark:", 1)[0]
@@ -522,6 +528,83 @@ class TestCiWorkflow(unittest.TestCase):
             self.assertEqual(conflict_result.returncode, 2)
             self.assertIn("cannot be combined", conflict_result.stderr)
             self.assertFalse(os.path.exists(conflict_log))
+
+    def test_agent_ab_wrapper_fails_for_invalid_or_empty_schedules(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = os.path.abspath(temporary_directory)
+            codex_home = os.path.join(root, "codex-home")
+            binary_directory = os.path.join(root, "bin")
+            os.makedirs(codex_home)
+            os.makedirs(binary_directory)
+            fake_codex = os.path.join(binary_directory, "codex")
+            with open(fake_codex, "w", encoding="utf-8") as stream:
+                stream.write("#!/bin/sh\nexit 0\n")
+            os.chmod(fake_codex, 0o700)
+
+            python_shim = os.path.join(root, "python-shim")
+            with open(python_shim, "w", encoding="utf-8") as stream:
+                stream.write(f"#!{sys.executable}\n")
+                stream.write(
+                    "import os, pathlib, subprocess, sys\n"
+                    "args = sys.argv[1:]\n"
+                    "if args and args[0] == '-c':\n"
+                    "    raise SystemExit(subprocess.call([os.environ['REAL_PYTHON'], *args]))\n"
+                    "if args and args[0] == '-B':\n"
+                    "    args = args[1:]\n"
+                    "if len(args) < 2 or args[0] != '-m':\n"
+                    "    raise SystemExit(2)\n"
+                    "module, call_args = args[1], args[2:]\n"
+                    "def value(flag):\n"
+                    "    return call_args[call_args.index(flag) + 1]\n"
+                    "if module == 'benchmarks.codex_profile':\n"
+                    "    raise SystemExit(subprocess.call([os.environ['REAL_PYTHON'], '-m', module, *call_args]))\n"
+                    "if module in {'benchmarks.benchmark_agent_ab_fixtures', 'benchmarks.benchmark_agent_ab_repository_fixture'}:\n"
+                    "    pathlib.Path(value('--fixture-output')).mkdir(parents=True, exist_ok=True)\n"
+                    "    pathlib.Path(value('--manifest-output')).write_text('{}', encoding='utf-8')\n"
+                    "elif module == 'benchmarks.benchmark_agent_ab' and '--schedule-output' in call_args:\n"
+                    "    pathlib.Path(value('--schedule-output')).write_text(os.environ['AGENT_AB_TEST_SCHEDULE_CONTENT'], encoding='utf-8')\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected fake module: {module}')\n"
+                )
+            os.chmod(python_shim, 0o700)
+            api_key_file = os.path.join(root, "api-key")
+            profile_environment = _write_codex_test_profile(codex_home, api_key_file)
+            for name, schedule_content, expected_message in (
+                (
+                    "invalid-json",
+                    "{invalid json",
+                    "Failed to parse agent A/B stage schedule",
+                ),
+                (
+                    "empty-schedule",
+                    '{"stage_schedule": []}',
+                    "Agent A/B stage schedule is empty",
+                ),
+            ):
+                with self.subTest(name=name):
+                    run_directory = os.path.join(root, f"run-output-{name}")
+                    environment = os.environ.copy()
+                    environment.update({
+                        "CODEX_HOME": codex_home,
+                        "PATH": binary_directory + os.pathsep + environment.get("PATH", ""),
+                        "PYTHON_BIN": python_shim,
+                        "REAL_PYTHON": sys.executable,
+                        "AGENT_AB_RUN_DIR": run_directory,
+                        "AGENT_AB_TEST_SCHEDULE_CONTENT": schedule_content,
+                        **profile_environment,
+                    })
+
+                    result = subprocess.run(
+                        ["bash", str(REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh")],
+                        cwd=REPOSITORY_ROOT,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(expected_message, result.stderr)
 
     def test_release_notes_import_release_checks_from_scripts_package(self):
         source = RELEASE_WORKFLOW.read_text()

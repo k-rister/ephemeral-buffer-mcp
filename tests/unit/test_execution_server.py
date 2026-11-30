@@ -59,6 +59,7 @@ class ToolRunner:
 class TestExecutionTools(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.runner = ToolRunner()
         self.manager = PhaseExecutionManager(
             self.directory.name,
@@ -69,6 +70,7 @@ class TestExecutionTools(unittest.TestCase):
         self.manager_patch.start()
         self.addCleanup(self.manager_patch.stop)
         server.engine.clear("all")
+        self.addCleanup(server.engine.clear, "all")
 
     def tearDown(self):
         shutdown_result = self.manager.shutdown(grace_seconds=10.0)
@@ -77,8 +79,6 @@ class TestExecutionTools(unittest.TestCase):
             [],
             "execution manager must finish background state writes before fixture cleanup",
         )
-        server.engine.clear("all")
-        self.directory.cleanup()
 
     @staticmethod
     def phase(name, command, **overrides):
