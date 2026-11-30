@@ -349,7 +349,13 @@ privacy-safe schedule. By default, it uses five repetitions per task and mode,
 runs in one shot, and is labeled exploratory. Exploratory results do not carry
 the powered design's statistical guarantee, even when an explicit count equals
 or exceeds the powered design. Add `--powered` to opt into the staged design;
-it cannot be combined with `--repetitions` or used with `--records`:
+it cannot be combined with `--repetitions` or used with `--records`.
+
+Default exploratory schedules embed only a lightweight design summary marked
+`design_mode: "exploratory"`; they do not compute or embed the powered
+scenario matrix. Supplying a design explicitly preserves that object as
+provided, and `selected_design_repetitions` still records the one-shot
+exploratory count.
 ```bash
 export CODEX_HOME=/path/to/writable-codex-home
 export AGENT_AB_CODEX_PROFILE=self-hosted

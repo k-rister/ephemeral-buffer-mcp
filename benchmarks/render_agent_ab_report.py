@@ -120,13 +120,27 @@ def _response_state_outcome(outcomes: dict[str, Any], state: str) -> Any:
 def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str:
     """Render task outcomes, line diagnostics, and response/outcome cross-tabs."""
     lines = ["", "## Agent A/B statistical design", ""]
-    lines.append(
-        "Task-success planning uses matched binary outcomes, exact two-sided "
-        "McNemar tests, and Holm correction across tasks. The schedule reports "
-        "the 5/10/20-point and 80%/90% scenario matrix, paired score-interval "
-        "precision, and projected invocation costs. Runtime and provider token "
-        "totals are shown only when current-protocol measurements are interpretable."
+    has_scenarios = any(
+        isinstance(summary.get("statistical_design"), dict)
+        and summary["statistical_design"].get("scenario_matrix")
+        for _, summary in summaries
     )
+    if has_scenarios:
+        lines.append(
+            "Task-success planning uses matched binary outcomes, exact two-sided "
+            "McNemar tests, and Holm correction across tasks. Powered schedules "
+            "report the 5/10/20-point and 80%/90% scenario matrix, paired "
+            "score-interval precision, and projected invocation costs. Runtime "
+            "and provider token totals are shown only when current-protocol "
+            "measurements are interpretable."
+        )
+    else:
+        lines.append(
+            "Task-success planning uses matched binary outcomes, exact two-sided "
+            "McNemar tests, and Holm correction across tasks. No powered "
+            "scenario matrix is available; default exploratory schedules retain "
+            "a lightweight design summary."
+        )
     lines.extend((
         "",
         "| Revision | Run evidence label | Design repetitions | Stage | Pilot evidence |",
@@ -152,41 +166,42 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
             f"{design.get('selected_repetitions', 'n/a')} | {stage_label} | {evidence} |"
         )
 
-    lines.extend((
-        "",
-        "| Revision | Difference target | Target power | Validated minimum power (adjusted lower bound) | Repetitions/task/mode | Paired score CI half-width (pp) | Invocations/variant | Runtime/variant (s) | Input tokens/variant | Output tokens/variant |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ))
-    for revision, summary in summaries:
-        design = summary.get("statistical_design")
-        scenarios = design.get("scenario_matrix", []) if isinstance(design, dict) else []
-        if not scenarios:
-            lines.append(f"| {revision} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |")
-            continue
-        for scenario in scenarios:
-            powers = scenario.get("simulated_power_by_task", {})
-            lower_bounds = scenario.get("power_lower_bound_by_task", {})
-            design_version = design.get("schema_version") if isinstance(design, dict) else None
-            power_is_validated = (
-                isinstance(design_version, int)
-                and not isinstance(design_version, bool)
-                and design_version >= 5
-            )
-            simulated_power = (
-                f"{min(powers.values()) * 100:.1f}% (LB {min(lower_bounds.values()) * 100:.1f}%)"
-                if power_is_validated and powers and lower_bounds else "n/a"
-            )
-            lines.append(
-                f"| {revision} | {scenario.get('effect_pp', 'n/a')} pp | "
-                f"{_display_number(scenario.get('target_power') * 100 if isinstance(scenario.get('target_power'), (int, float)) else None)}% | "
-                f"{simulated_power} | "
-                f"{scenario.get('repetitions_per_task_and_mode', 'n/a')} | "
-                f"{_display_number(scenario.get('expected_paired_score_ci95_half_width_pp'))} | "
-                f"{scenario.get('invocations_per_variant', 'n/a')} | "
-                f"{_display_number(scenario.get('estimated_runtime_seconds_per_variant'))} | "
-                f"{_display_number(scenario.get('estimated_input_tokens_per_variant'), 0)} | "
-                f"{_display_number(scenario.get('estimated_output_tokens_per_variant'), 0)} |"
-            )
+    if has_scenarios:
+        lines.extend((
+            "",
+            "| Revision | Difference target | Target power | Validated minimum power (adjusted lower bound) | Repetitions/task/mode | Paired score CI half-width (pp) | Invocations/variant | Runtime/variant (s) | Input tokens/variant | Output tokens/variant |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ))
+        for revision, summary in summaries:
+            design = summary.get("statistical_design")
+            scenarios = design.get("scenario_matrix", []) if isinstance(design, dict) else []
+            if not scenarios:
+                lines.append(f"| {revision} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |")
+                continue
+            for scenario in scenarios:
+                powers = scenario.get("simulated_power_by_task", {})
+                lower_bounds = scenario.get("power_lower_bound_by_task", {})
+                design_version = design.get("schema_version") if isinstance(design, dict) else None
+                power_is_validated = (
+                    isinstance(design_version, int)
+                    and not isinstance(design_version, bool)
+                    and design_version >= 5
+                )
+                simulated_power = (
+                    f"{min(powers.values()) * 100:.1f}% (LB {min(lower_bounds.values()) * 100:.1f}%)"
+                    if power_is_validated and powers and lower_bounds else "n/a"
+                )
+                lines.append(
+                    f"| {revision} | {scenario.get('effect_pp', 'n/a')} pp | "
+                    f"{_display_number(scenario.get('target_power') * 100 if isinstance(scenario.get('target_power'), (int, float)) else None)}% | "
+                    f"{simulated_power} | "
+                    f"{scenario.get('repetitions_per_task_and_mode', 'n/a')} | "
+                    f"{_display_number(scenario.get('expected_paired_score_ci95_half_width_pp'))} | "
+                    f"{scenario.get('invocations_per_variant', 'n/a')} | "
+                    f"{_display_number(scenario.get('estimated_runtime_seconds_per_variant'))} | "
+                    f"{_display_number(scenario.get('estimated_input_tokens_per_variant'), 0)} | "
+                    f"{_display_number(scenario.get('estimated_output_tokens_per_variant'), 0)} |"
+                )
     missing_runtime = any(
         scenario.get("estimated_runtime_seconds_per_variant") is None
         for _, summary in summaries

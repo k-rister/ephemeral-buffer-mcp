@@ -1,14 +1,19 @@
 """Tests for the dependency audit policy."""
 
+import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 from scripts.dependency_audit import (
     DEFAULT_EXCEPTIONS,
     exceptions_for_python,
     load_exceptions,
+    main,
+    run_audit,
     validate_report,
 )
 
@@ -135,6 +140,54 @@ class TestDependencyAudit(unittest.TestCase):
                 ValueError, "Only one exception per package and Python scope"
             ):
                 load_exceptions(policy)
+
+    def test_audit_source_modes_build_the_expected_pip_audit_commands(self):
+        completed = Mock(returncode=0, stdout='{"dependencies": []}', stderr="")
+        requirements = Path("requirements.txt")
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy.json"
+            policy.write_text(json.dumps({"exceptions": []}), encoding="utf-8")
+
+            with patch("scripts.dependency_audit.subprocess.run", return_value=completed) as run:
+                installed_result = run_audit(requirements, policy, installed=True)
+                requirements_result = run_audit(requirements, policy)
+
+        self.assertEqual((installed_result, requirements_result), (0, 0))
+        expected_common = [
+            sys.executable,
+            "-m",
+            "pip_audit",
+            "--format=json",
+            "--desc=off",
+            "--aliases=off",
+            "--progress-spinner=off",
+        ]
+        run.assert_has_calls([
+            call(
+                [*expected_common, "--local", "--skip-editable"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ),
+            call(
+                [*expected_common, "-r", str(requirements)],
+                capture_output=True,
+                text=True,
+                check=False,
+            ),
+        ])
+
+    def test_audit_source_arguments_are_mutually_exclusive(self):
+        argv = ["dependency_audit.py", "--requirements", "requirements.txt", "--installed"]
+        with patch("scripts.dependency_audit.run_audit") as audit, patch(
+            "sys.argv", argv
+        ), patch("sys.stderr", new_callable=lambda: io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit) as raised:
+                main()
+
+        self.assertEqual(raised.exception.code, 2)
+        audit.assert_not_called()
+        self.assertIn("--installed", stderr.getvalue())
 
     def test_exception_policy_rejects_non_ascii_python_scopes(self):
         with tempfile.TemporaryDirectory() as directory:

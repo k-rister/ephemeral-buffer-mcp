@@ -79,7 +79,7 @@ jobs:
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
             python scripts/dependency_audit.py --requirements requirements-lock-py312.txt
           else
-            python scripts/dependency_audit.py --requirements requirements.txt
+            python scripts/dependency_audit.py --installed
           fi
 
       - name: Build wheel

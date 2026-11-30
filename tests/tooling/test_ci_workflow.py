@@ -143,6 +143,19 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn('python-version: ["3.11", "3.12"]', test_job)
         self.assertNotIn('"3.10"', source)
 
+    def test_python_311_ci_audits_the_installed_environment(self):
+        source = CI_WORKFLOW.read_text()
+
+        self.assertIn("python scripts/dependency_audit.py --installed", source)
+        self.assertIn(
+            "python scripts/dependency_audit.py --requirements requirements-lock-py312.txt",
+            source,
+        )
+        self.assertNotIn(
+            "python scripts/dependency_audit.py --requirements requirements.txt",
+            source,
+        )
+
     def test_ci_runs_ruff_default_checks(self):
         source = CI_WORKFLOW.read_text()
         job = source.split("  lint:\n", 1)[1].split("\n  test:\n", 1)[0]
