@@ -2,6 +2,8 @@
 
 import io
 import json
+import copy
+import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -160,6 +162,42 @@ class TestRelevanceBenchmark(unittest.TestCase):
             path.write_text("[]", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_baseline(path)
+
+    def test_nonfinite_baseline_metrics_are_rejected_and_cannot_mask_a_drop(self):
+        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "1"}):
+            expected = load_baseline(RELEVANCE_BASELINE)
+        result = {
+            "fixture_version": expected["fixture_version"],
+            "top_k": expected["top_k"],
+            "embedding_mode": expected["embedding_mode"],
+            "summaries": copy.deepcopy(expected["summaries"]),
+        }
+        result["summaries"]["hybrid"]["hit_at_1"] = 0.0
+
+        for label, value, message in (
+            ("NaN", math.nan, "must be finite"),
+            ("Infinity", math.inf, "must be finite"),
+            ("negative Infinity", -math.inf, "must be finite"),
+            ("boolean", True, "is not numeric"),
+            ("string", "fast", "is not numeric"),
+        ):
+            baseline = copy.deepcopy(expected)
+            baseline["summaries"]["hybrid"]["hit_at_1"] = value
+            with self.subTest(value=label):
+                with TemporaryDirectory() as directory:
+                    path = Path(directory) / "baseline.json"
+                    path.write_text(json.dumps(baseline), encoding="utf-8")
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        f"relevance baseline metric hybrid.hit_at_1 {message}",
+                    ):
+                        load_baseline(path)
+
+                with self.assertRaisesRegex(
+                    ValueError,
+                    f"relevance baseline metric hybrid.hit_at_1 {message}",
+                ):
+                    compare_relevance(result, baseline)
 
     def test_workload_result_reports_modes_and_baseline_regressions(self):
         record = run_relevance_benchmark()

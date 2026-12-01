@@ -203,8 +203,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.captures < 1 or args.workers < 1:
         parser.error("--captures and --workers must be positive")
-    if args.min_ingest_per_second < 0 or args.min_reads_per_second < 0:
-        parser.error("throughput thresholds must not be negative")
+    if (
+        not math.isfinite(args.min_ingest_per_second)
+        or not math.isfinite(args.min_reads_per_second)
+        or args.min_ingest_per_second < 0
+        or args.min_reads_per_second < 0
+    ):
+        parser.error("throughput thresholds must be finite and nonnegative")
 
     try:
         baseline = load_baseline(args.baseline) if args.baseline else None

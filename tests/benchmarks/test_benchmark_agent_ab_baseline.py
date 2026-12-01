@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import math
 import sys
 import tempfile
 import unittest
@@ -164,6 +165,24 @@ class TestAgentAbBaseline(unittest.TestCase):
                     summary,
                     baseline,
                     "baseline metric control.duration_seconds is not numeric or null",
+                )
+
+    def test_nonfinite_baseline_metrics_cannot_bypass_higher_is_better_gate(self):
+        summary = summary_fixture()
+        changed = copy.deepcopy(summary)
+        changed["mode_summaries"]["mcp"]["completion_rate"] = 0.0
+        for label, value in (
+            ("NaN", math.nan),
+            ("Infinity", math.inf),
+            ("negative Infinity", -math.inf),
+        ):
+            baseline = build_baseline(summary)
+            baseline["metrics"]["mcp"]["completion_rate"] = value
+            with self.subTest(value=label):
+                self.assert_threshold_rejected_by_both_loaders(
+                    changed,
+                    baseline,
+                    "baseline metric mcp.completion_rate must be finite or null",
                 )
 
     def test_compare_passes_same_summary(self):

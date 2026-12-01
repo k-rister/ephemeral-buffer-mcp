@@ -239,30 +239,7 @@ def build_baseline(
 
 
 def load_baseline(path: Path) -> dict[str, Any]:
-    baseline = _read_json(path)
-    if (
-        baseline.get("schema_version") != SCHEMA_VERSION
-        or baseline.get("benchmark") != BENCHMARK
-    ):
-        raise ValueError("baseline schema or benchmark name is invalid")
-    if not isinstance(baseline.get("metrics"), dict) or not isinstance(
-        baseline.get("thresholds"), dict
-    ):
-        raise ValueError("baseline metrics and thresholds are required")
-    _validate_thresholds(baseline["thresholds"])
-    for mode in MODES:
-        if not isinstance(baseline["metrics"].get(mode), dict):
-            raise ValueError(f"baseline metrics are missing {mode}")
-        for metric in METRICS:
-            value = baseline["metrics"][mode].get(metric)
-            if value is not None and (
-                isinstance(value, bool) or not isinstance(value, (int, float))
-            ):
-                raise ValueError(
-                    f"baseline metric {mode}.{metric} is not numeric or null"
-                )
-    _assert_private(baseline)
-    return baseline
+    return load_baseline_dict(_read_json(path))
 
 
 def compare_summary(
@@ -360,6 +337,15 @@ def load_baseline_dict(baseline: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(
                     f"baseline metric {mode}.{metric} is not numeric or null"
                 )
+            if value is not None:
+                try:
+                    numeric = float(value)
+                except (OverflowError, ValueError):
+                    numeric = math.inf
+                if not math.isfinite(numeric):
+                    raise ValueError(
+                        f"baseline metric {mode}.{metric} must be finite or null"
+                    )
     _assert_private(baseline)
     return baseline
 
