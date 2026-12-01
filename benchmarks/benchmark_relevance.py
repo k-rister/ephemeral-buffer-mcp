@@ -380,6 +380,12 @@ def load_baseline(path: Path) -> dict[str, Any]:
         raise ValueError(f"invalid relevance baseline {path}: {exc}") from exc
     if not isinstance(baseline, dict):
         raise ValueError("relevance baseline must be a JSON object")
+    _validate_baseline(baseline)
+    return baseline
+
+
+def _validate_baseline(baseline: dict[str, Any]) -> None:
+    """Validate baseline structure and every metric before comparison."""
     if baseline.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("relevance baseline schema_version does not match benchmark")
     if baseline.get("fixture_version") != FIXTURE_VERSION:
@@ -398,17 +404,27 @@ def load_baseline(path: Path) -> dict[str, Any]:
         ):
             raise ValueError(f"relevance baseline is missing metrics for {mode}")
         for metric in METRICS:
-            if not isinstance(summary[metric], (int, float)):
+            if isinstance(summary[metric], bool) or not isinstance(
+                summary[metric], (int, float)
+            ):
                 raise ValueError(
                     f"relevance baseline metric {mode}.{metric} is not numeric"
                 )
-    return baseline
+            try:
+                numeric = float(summary[metric])
+            except (OverflowError, ValueError):
+                numeric = math.inf
+            if not math.isfinite(numeric):
+                raise ValueError(
+                    f"relevance baseline metric {mode}.{metric} must be finite"
+                )
 
 
 def compare_relevance(
     result: dict[str, Any], baseline: dict[str, Any]
 ) -> dict[str, Any]:
     """Compare deterministic relevance scores and report material regressions."""
+    _validate_baseline(baseline)
     regressions = []
     comparisons: dict[str, dict[str, Any]] = {}
     if result.get("fixture_version") != baseline.get("fixture_version"):

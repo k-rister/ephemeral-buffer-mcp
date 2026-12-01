@@ -518,22 +518,26 @@ confirmed absent, leave the record fenced and do not remove its files.
    Confirm the archive command succeeded and that the archive is outside the
    state directory. It contains stored commands and bounded output.
 3. For a specific execution, compute the SHA-256 digest of its UTF-8 execution
-   ID and remove its record pair and reservation only after the archive is
-   verified:
+   ID. Verify that both files in the intended record pair contain that exact
+   execution ID before removing either the record pair or its reservation:
 
    ```bash
    EXECUTION_ID='the-execution-id'
    digest="$(printf '%s' "$EXECUTION_ID" | sha256sum | cut -d ' ' -f1)"
-   rm -- "$STATE_DIR/$digest.json" \
-     "$STATE_DIR/$digest.summary.json"
-   rm -f -- "$STATE_DIR/.checkpoint-$digest.json"
+   python3 -c 'import json, sys; expected = sys.argv[1]; sys.exit(any(json.load(open(path)).get("execution_id") != expected for path in sys.argv[2:]))' \
+     "$EXECUTION_ID" \
+     "$STATE_DIR/$digest.json" \
+     "$STATE_DIR/$digest.summary.json" \
+     && rm -- "$STATE_DIR/$digest.json" \
+          "$STATE_DIR/$digest.summary.json" \
+     && rm -f -- "$STATE_DIR/.checkpoint-$digest.json"
    ```
 
-   Verify that the digest matches the intended record pair before removing it.
-   For an unreadable reservation whose execution ID cannot be read, identify
-   its `.checkpoint-*.json` file by name and remove only that reservation after
-   the archive is verified. Preserve every other record and reservation. After
-   either removal, sync the state directory before restarting:
+   If the identity check fails or either record file is missing or unreadable,
+   do not remove anything. For an unreadable reservation, derive its digest from
+   the `.checkpoint-*.json` filename, verify the corresponding record pair as
+   above, and remove only that reservation. Preserve every other record and
+   reservation. After either removal, sync the state directory before restarting:
 
    ```bash
    sync -f "$STATE_DIR"

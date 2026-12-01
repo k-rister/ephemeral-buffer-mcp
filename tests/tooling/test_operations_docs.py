@@ -1,0 +1,63 @@
+"""Tests for operational documentation invariants."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.paths import REPOSITORY_ROOT
+
+
+class TestOperationsDocs(unittest.TestCase):
+    def test_manual_recovery_identity_gates_every_removal(self):
+        source = (REPOSITORY_ROOT / "OPERATIONS.md").read_text(encoding="utf-8")
+        section = source.split(
+            "### Manual recovery for fence-pending records and unreadable reservations",
+            1,
+        )[1].split("\n### ", 1)[0]
+        match = re.search(
+            r"[ \t]*```bash\n(?P<script>[ \t]*EXECUTION_ID='the-execution-id'.*?)[ \t]*```",
+            section,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        script = match.group("script")
+
+        for label, script_id, record_id, expected_status in (
+            ("matching identity", "actual-execution-id", "actual-execution-id", 0),
+            ("mismatched identity", "wrong-execution-id", "actual-execution-id", 1),
+        ):
+            with (
+                self.subTest(label=label),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                state_dir = Path(directory)
+                digest = hashlib.sha256(script_id.encode("utf-8")).hexdigest()
+                record_path = state_dir / f"{digest}.json"
+                summary_path = state_dir / f"{digest}.summary.json"
+                reservation_path = state_dir / f".checkpoint-{digest}.json"
+                for path in (record_path, summary_path, reservation_path):
+                    path.write_text(
+                        json.dumps({"execution_id": record_id}), encoding="utf-8"
+                    )
+
+                environment = os.environ.copy()
+                environment["STATE_DIR"] = str(state_dir)
+                completed = subprocess.run(
+                    ["bash", "-c", script.replace("the-execution-id", script_id)],
+                    env=environment,
+                    check=False,
+                )
+
+                self.assertEqual(completed.returncode, expected_status)
+                self.assertEqual(record_path.exists(), expected_status != 0)
+                self.assertEqual(summary_path.exists(), expected_status != 0)
+                self.assertEqual(reservation_path.exists(), expected_status != 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

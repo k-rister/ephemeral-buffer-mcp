@@ -4,6 +4,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Reject non-finite benchmark thresholds and baseline metrics, and require
+  manual recovery record identity verification before deleting records or
+  reservations.
 - Generate lightweight design metadata for default and pilot-record-driven
   exploratory agent A/B schedules instead of computing and embedding the powered
   scenario matrix, and omit powered scenario projections from purely

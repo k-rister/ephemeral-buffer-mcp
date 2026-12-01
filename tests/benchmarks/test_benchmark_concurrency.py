@@ -1,5 +1,6 @@
 import io
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +113,43 @@ class TestBenchmarkResults(unittest.TestCase):
                         ValueError, "minimum_ratio must be finite and in \\(0, 1\\]"
                     ):
                         load_baseline(path)
+
+    def test_nonfinite_cli_thresholds_are_rejected_before_benchmark_execution(self):
+        for metric, flag in (
+            ("ingest", "--min-ingest-per-second"),
+            ("reads", "--min-reads-per-second"),
+        ):
+            for label, value in (
+                ("NaN", math.nan),
+                ("Infinity", math.inf),
+                ("negative Infinity", -math.inf),
+            ):
+                with self.subTest(metric=metric, value=label):
+                    argv = [
+                        "benchmark_concurrency.py",
+                        "--captures",
+                        "2",
+                        "--workers",
+                        "2",
+                        f"{flag}={value!r}",
+                    ]
+                    with (
+                        patch("sys.argv", argv),
+                        patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                        patch.object(
+                            benchmark_concurrency,
+                            "run_benchmark",
+                            side_effect=AssertionError("benchmark executed"),
+                        ),
+                        self.assertRaises(SystemExit) as raised,
+                    ):
+                        benchmark_concurrency.main()
+
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn(
+                        "throughput thresholds must be finite and nonnegative",
+                        stderr.getvalue(),
+                    )
 
     def test_invalid_baseline_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
