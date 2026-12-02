@@ -1127,6 +1127,29 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertIsInstance(send.call_args.kwargs["duration_ms"], float)
         self.assertIn('"schema_version":1', stderr.getvalue())
 
+    def test_wrapped_command_normalizes_signal_exit_code(self):
+        response = {
+            "status": "ok",
+            "line_count": 1,
+            "capture_id": "cap_signal",
+            "label": "signal",
+        }
+        with (
+            patch.object(
+                cli,
+                "run_command_bounded",
+                return_value=("command output", -15, False, 14, False),
+            ),
+            patch.object(cli, "send_to_mcp", return_value=response),
+            patch.object(sys, "argv", ["cli.py", "--label", "signal", "--", "true"]),
+            patch.object(sys, "stdout", io.StringIO()),
+            patch.object(sys, "stderr", io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                cli.main()
+
+        self.assertEqual(exit_result.exception.code, 143)
+
     def test_wrapped_command_forwards_execution_duration(self):
         response = {
             "status": "ok",

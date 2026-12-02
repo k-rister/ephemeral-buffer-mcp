@@ -1134,6 +1134,10 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(capture_registration.socket_admission_lane, "socket")
         self.assertIsNotNone(capture_registration.socket_request_adapter)
         self.assertIsNotNone(capture_registration.socket_response_adapter)
+        self.assertIs(capture_registration.function, capture_tools.capture_text)
+        self.assertIs(
+            capture_registration.socket_function, capture_tools._socket_capture_text
+        )
         self.assertNotIn(
             "__ingest_metadata",
             capture_tools.capture_text.__signature__.parameters,
@@ -1631,6 +1635,31 @@ class TestServerTools(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "ingestion failed"):
                 server.capture_text("content")
+
+    def test_socket_capture_text_converts_ingest_exceptions_to_failure_payload(self):
+        metadata = {
+            "source": "socket",
+            "command_exit_code": 9,
+            "timed_out": False,
+            "command_cancelled": True,
+            "cleanup_confirmed": False,
+            "duration_ms": 4.5,
+        }
+        with patch.object(
+            capture_tools,
+            "_capture_text",
+            side_effect=RuntimeError("ingestion failed"),
+        ):
+            result = capture_tools._socket_capture_text(
+                "content", __ingest_metadata=metadata
+            )
+
+        payload = json.loads(result)
+        self.assertEqual(payload["status"], "capture_failed")
+        self.assertEqual(payload["capture_status"], "failed")
+        self.assertIn("ingestion failed", payload["capture_error"])
+        self.assertEqual(payload["command_status"], "cancelled")
+        self.assertEqual(payload["exit_code"], 9)
 
     def test_socket_command_outcome_leaves_invalid_summary_shapes_unchanged(self):
         metadata = {"command_exit_code": 1}
@@ -6104,7 +6133,8 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary["duration_ms"], 12.5)
         self.assertEqual(summary["structured_metrics"], {"rows": 2})
         self.assertIs(
-            offload.await_args.args[0], get_tool_registration("capture_text").function
+            offload.await_args.args[0],
+            get_tool_registration("capture_text").socket_function,
         )
         self.assertEqual(offload.await_args.args[1], "first line\nsecond line")
         self.assertEqual(
@@ -6354,7 +6384,7 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(offload.await_count, 1)
         registered_handler = offload.await_args.args[0]
         self.assertIs(
-            registered_handler, get_tool_registration("capture_text").function
+            registered_handler, get_tool_registration("capture_text").socket_function
         )
         self.assertEqual(offload.await_args.args[1], "hello")
         self.assertEqual(

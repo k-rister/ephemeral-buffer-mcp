@@ -255,12 +255,65 @@ def _socket_capture_response(result):
     }
 
 
+def _capture_text_core(
+    content: str,
+    label: str = "",
+    content_type: CaptureContentType = "auto",
+    structured_metrics: Optional[Dict[str, Any]] = None,
+    __ingest_metadata: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Ingest text and add command-outcome metadata without tool instrumentation."""
+    metadata = __ingest_metadata or {}
+    result = _capture_text(
+        content,
+        label=label,
+        content_type=content_type,
+        structured_metrics=structured_metrics,
+        source=metadata.get("source", "capture_text"),
+        duration_ms=metadata.get("duration_ms"),
+        truncated=metadata.get("truncated", False),
+        original_byte_size=metadata.get("original_byte_size"),
+        command_exit_code=metadata.get("command_exit_code"),
+        timed_out=metadata.get("timed_out", False),
+    )
+    return _with_socket_command_outcome(result, metadata)
+
+
+@_instrument_tool("capture_text")
+def _socket_capture_text(
+    content: str,
+    label: str = "",
+    content_type: CaptureContentType = "auto",
+    structured_metrics: Optional[Dict[str, Any]] = None,
+    __ingest_metadata: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Keep the legacy socket failure envelope inside capture instrumentation."""
+    metadata = __ingest_metadata or {}
+    try:
+        return _capture_text_core(
+            content,
+            label=label,
+            content_type=content_type,
+            structured_metrics=structured_metrics,
+            __ingest_metadata=__ingest_metadata,
+        )
+    except Exception as exc:
+        result = json.dumps(
+            _capture_failed_payload(exc),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    return _with_socket_command_outcome(result, metadata)
+
+
 @register_tool(
     "capture_text",
     "capture",
     result_policy="structured_envelope",
     socket_request_adapter=_socket_capture_arguments,
     socket_response_adapter=_socket_capture_response,
+    socket_function=_socket_capture_text,
     legacy_error_code="capture_failed",
 )
 @_instrument_tool("capture_text")
@@ -279,30 +332,13 @@ def capture_text(
     versioned JSON summary; optional named metrics are retained in
     ``structured_metrics``.
     """
-    metadata = __ingest_metadata or {}
-    try:
-        result = _capture_text(
-            content,
-            label=label,
-            content_type=content_type,
-            structured_metrics=structured_metrics,
-            source=metadata.get("source", "capture_text"),
-            duration_ms=metadata.get("duration_ms"),
-            truncated=metadata.get("truncated", False),
-            original_byte_size=metadata.get("original_byte_size"),
-            command_exit_code=metadata.get("command_exit_code"),
-            timed_out=metadata.get("timed_out", False),
-        )
-    except Exception as exc:
-        if metadata.get("source") != "socket":
-            raise
-        result = json.dumps(
-            _capture_failed_payload(exc),
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    return _with_socket_command_outcome(result, metadata)
+    return _capture_text_core(
+        content,
+        label=label,
+        content_type=content_type,
+        structured_metrics=structured_metrics,
+        __ingest_metadata=__ingest_metadata,
+    )
 
 
 _capture_text_signature = inspect.signature(capture_text)

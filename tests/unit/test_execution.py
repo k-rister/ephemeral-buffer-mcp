@@ -201,6 +201,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record = manager.get("terminal-limit")
         record["phases"][0]["status"] = "failed"
         record["phases"][0]["attempts"] = MAX_PHASE_ATTEMPTS
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         observed = manager.public("terminal-limit")
         self.assertTrue(observed["resume"]["attempt_limit_reached"])
@@ -322,6 +323,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record["phases"][0]["process_containment"] = (
             process_control.PROCESS_CONTAINMENT_SUBREAPER
         )
+        manager._refresh_overall_status(record)
         manager.store.save(record)
 
         fresh_runner = Runner()
@@ -393,6 +395,150 @@ class TestPhaseExecutionManager(unittest.TestCase):
             r"phases\[0\] must be an object",
         ):
             manager.store.load("schema-v1", recover=False)
+
+    def test_v2_background_cleanup_crash_state_normalizes_and_resumes(self):
+        runner = Runner()
+        manager = self.manager(runner)
+        execution_id = "schema-v2-background-cleanup-crash"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 2
+        raw["execution_status"] = "partial"
+        raw["partial"] = True
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        normalized = manager.store.load(execution_id, recover=False)
+
+        self.assertEqual(normalized["schema_version"], 3)
+        self.assertEqual(normalized["execution_status"], "pending")
+        self.assertTrue(normalized["partial"])
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8"))["schema_version"], 2
+        )
+
+        resumed = manager.resume(execution_id)
+
+        self.assertEqual(resumed["execution_status"], "completed")
+        self.assertFalse(resumed["partial"])
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["schema_version"], 3)
+        self.assertEqual(persisted["execution_status"], "completed")
+
+    def test_v2_mixed_phase_cleanup_state_normalizes_and_resumes(self):
+        runner = Runner()
+        manager = self.manager(runner)
+        execution_id = "schema-v2-mixed-phase-cleanup"
+        manager.create(
+            [
+                self.phase("first", "first"),
+                self.phase("second", "second"),
+            ],
+            execution_id=execution_id,
+        )
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 2
+        raw["execution_status"] = "partial"
+        raw["partial"] = True
+        raw["phases"][0]["status"] = "completed"
+        raw["phases"][0]["attempts"] = 1
+        raw["phases"][0]["result"] = {}
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        normalized = manager.store.load(execution_id, recover=False)
+
+        self.assertEqual(normalized["schema_version"], 3)
+        self.assertEqual(normalized["execution_status"], "pending")
+        self.assertTrue(normalized["partial"])
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8"))["schema_version"], 2
+        )
+
+        resumed = manager.resume(execution_id)
+
+        self.assertEqual(resumed["execution_status"], "completed")
+        self.assertEqual(resumed["phases"][0]["status"], "completed")
+        self.assertEqual(resumed["phases"][1]["status"], "completed")
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["schema_version"], 3)
+        self.assertEqual(persisted["execution_status"], "completed")
+
+    def test_v2_mixed_phase_running_cleanup_state_normalizes(self):
+        manager = self.manager()
+        execution_id = "schema-v2-mixed-phase-running"
+        manager.create(
+            [
+                self.phase("first", "first"),
+                self.phase("second", "second"),
+            ],
+            execution_id=execution_id,
+        )
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 2
+        raw["execution_status"] = "partial"
+        raw["partial"] = True
+        raw["phases"][0]["status"] = "completed"
+        raw["phases"][0]["attempts"] = 1
+        raw["phases"][0]["result"] = {}
+        raw["phases"][1]["status"] = "started"
+        raw["phases"][1]["attempts"] = 1
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        normalized = manager.store.load(execution_id, recover=False)
+
+        self.assertEqual(normalized["schema_version"], 3)
+        self.assertEqual(normalized["execution_status"], "running")
+        self.assertTrue(normalized["partial"])
+
+    def test_v2_background_error_remains_readable_and_resumes(self):
+        runner = Runner()
+        manager = self.manager(runner)
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "schema-v2-background-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 2
+        raw["background_error"] = "old worker failure"
+        raw["execution_status"] = "partial"
+        raw["partial"] = True
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        loaded = manager.store.load(execution_id, recover=False)
+
+        self.assertEqual(loaded["schema_version"], 3)
+        self.assertEqual(loaded["execution_status"], "partial")
+        self.assertEqual(loaded["background_error"], "old worker failure")
+
+        started = manager.resume_background(execution_id)
+        self.assertEqual(started["execution_id"], execution_id)
+        deadline = time.monotonic() + 30
+        while (
+            execution_id in manager._background_futures and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        self.assertNotIn(execution_id, manager._background_futures)
+        completed = manager.public(execution_id)
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertNotIn("background_error", completed)
+
+    def test_v3_status_invariant_is_enforced(self):
+        manager = self.manager()
+        execution_id = "schema-v3-status-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["execution_status"] = "partial"
+        raw["partial"] = True
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError,
+            "execution_status disagrees with the phase statuses",
+        ):
+            manager.store.load(execution_id, recover=False)
 
     def test_list_returns_read_only_diagnostic_for_unsupported_schema(self):
         manager = self.manager()
@@ -496,6 +642,15 @@ class TestPhaseExecutionManager(unittest.TestCase):
         def record_value(key, value):
             return lambda record: record.__setitem__(key, value)
 
+        def failed_with_pending_status(record):
+            record["phases"][0]["status"] = "failed"
+            record["execution_status"] = "pending"
+
+        def completed_with_partial_flag(record):
+            record["phases"][0]["status"] = "completed"
+            record["execution_status"] = "completed"
+            record["partial"] = True
+
         cases = [
             ("schema version type", record_value("schema_version", True)),
             ("record identity", record_value("execution_id", "different")),
@@ -503,7 +658,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ("unencodable label", record_value("label", "\ud800")),
             ("oversized label", record_value("label", "x" * 1025)),
             ("overall status", record_value("execution_status", "unknown")),
+            (
+                "overall/phase status mismatch",
+                record_value("execution_status", "completed"),
+            ),
+            ("pending status with failed phase", failed_with_pending_status),
             ("partial flag", record_value("partial", 1)),
+            ("partial/phase mismatch", record_value("partial", False)),
+            ("partial flag with completed phases", completed_with_partial_flag),
             ("background error", record_value("background_error", {})),
             ("resume policy", record_value("resume_policy", "always")),
             ("empty phases", record_value("phases", [])),
@@ -841,6 +1003,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["status"] = "started"
         phase["attempts"] = 1
         phase["process_fence_pending"] = True
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         outcome = process_control.CleanupOutcome(
             False,
@@ -905,6 +1068,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         failed_phase["status"] = "failed"
         failed_phase["attempts"] = 1
         failed_phase["process_fence_pending"] = True
+        manager._refresh_overall_status(failed_record)
         manager.store.save(failed_record)
         with patch.object(
             process_control,
@@ -956,6 +1120,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["process_start_time"] = "start"
         phase["process_boot_id"] = "boot"
         phase["process_containment"] = process_control.PROCESS_CONTAINMENT_SUBREAPER
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         with (
             patch.object(
@@ -1101,6 +1266,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
                         "process_fence_pending": True,
                     }
                 )
+                manager._refresh_overall_status(record)
                 manager.store.save(record)
 
                 terminate_pidfd = process_control._terminate_pidfd
@@ -2029,6 +2195,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["attempts"] = 1
         phase["process_launch_token"] = "marker"
         phase["process_fence_pending"] = True
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         with patch.object(
             process_control, "_marker_process_identities", return_value=None
@@ -2106,6 +2273,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["status"] = "started"
         phase["attempts"] = 1
         phase["process_fence_pending"] = True
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         recovered = manager.public("launch-window")
         self.assertFalse(recovered["resume"]["available"])
@@ -2123,6 +2291,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase.pop("process_fence_pending", None)
         record["schema_version"] = execution.LEGACY_EXECUTION_SCHEMA_VERSION
         phase.pop("blocked_reason_code", None)
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         recovered = manager.public("legacy-started")
         self.assertFalse(recovered["resume"]["available"])
@@ -2140,6 +2309,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         phase["process_id"] = 123
         phase["process_group_id"] = 456
         phase["process_fence_pending"] = True
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         blocked_outcome = process_control.CleanupOutcome(
             False,
@@ -2354,6 +2524,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record["phases"][0]["process_containment"] = (
             process_control.PROCESS_CONTAINMENT_SUBREAPER
         )
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         fresh = PhaseExecutionManager(manager.store.state_dir, command_runner=runner)
         with (
@@ -2508,6 +2679,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     process_control.PROCESS_CONTAINMENT_SUBREAPER
                 )
                 phase["process_fence_pending"] = True
+                manager._refresh_overall_status(record)
                 manager.store.save(record)
 
                 with patch.object(
@@ -2718,6 +2890,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         limited = manager.get("attempt-limit")
         limited["phases"][0]["status"] = "failed"
         limited["phases"][0]["attempts"] = MAX_PHASE_ATTEMPTS
+        manager._refresh_overall_status(limited)
         manager.store.save(limited)
         result = manager.resume("attempt-limit", retry_failed=True)
         self.assertIn("attempt limit", result["phases"][0]["error"])
@@ -2841,6 +3014,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
             started = manager.get("listed")
             started["phases"][0]["status"] = "started"
             started["phases"][0]["attempts"] = 1
+            manager._refresh_overall_status(started)
             store.save(started)
             listed_records = {item["execution_id"]: item for item in store.list()}
             self.assertEqual(
@@ -3135,6 +3309,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         record = manager.get("capacity-record")
         record["phases"][0]["status"] = "started"
         record["phases"][0]["process_fence_pending"] = True
+        manager._refresh_overall_status(record)
         manager.store.save(record)
         extra = manager.store.state_dir / "unmanaged.bin"
         extra.write_bytes(b"other")
@@ -4118,6 +4293,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
             record["phases"][0]["status"] = "started"
             record["phases"][0]["attempts"] = 1
             record["phases"][0]["process_fence_pending"] = True
+            manager._refresh_overall_status(record)
             store.save(record)
             unreadable_reservation = state_dir / ".checkpoint-unreadable.json"
             unreadable_reservation.write_text("not json", encoding="utf-8")
@@ -4251,6 +4427,46 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     [self.phase("started", "started")], execution_id=started_id
                 )
         self.assertFalse(started_reservation.exists())
+
+    def test_start_releases_checkpoint_reservation_when_second_reservation_fails(self):
+        manager = self.manager(Runner())
+        execution_id = "second-reservation-failure"
+        reservation = manager.store._reservation_path(execution_id)
+        original_reserve = manager.store.reserve_checkpoint
+        original_release = manager.store.release_checkpoint
+        reserve_calls = []
+        release_calls = []
+
+        def fail_second_reservation(execution_id, reserved_bytes):
+            reserve_calls.append(execution_id)
+            if len(reserve_calls) == 1:
+                return original_reserve(execution_id, reserved_bytes)
+            raise execution.ExecutionQuotaError("second reservation failed")
+
+        def record_release(execution_id):
+            release_calls.append(execution_id)
+            return original_release(execution_id)
+
+        with (
+            patch.object(
+                manager.store,
+                "reserve_checkpoint",
+                side_effect=fail_second_reservation,
+            ),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=record_release,
+            ),
+        ):
+            with self.assertRaisesRegex(
+                execution.ExecutionQuotaError, "second reservation failed"
+            ):
+                manager.start([self.phase("phase", "phase")], execution_id=execution_id)
+
+        self.assertEqual(reserve_calls, [execution_id, execution_id])
+        self.assertEqual(release_calls, [execution_id])
+        self.assertFalse(reservation.exists())
 
     def test_cancellation_before_phase_start_releases_checkpoint_reservation(self):
         manager = self.manager()
@@ -4403,6 +4619,100 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "RuntimeError: unexpected worker failure", result["background_error"]
         )
 
+    def test_start_background_releases_reservation_when_worker_reservation_fails(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-second-reservation-failure"
+        reservation = manager.store._reservation_path(execution_id)
+        original_reserve = manager.store.reserve_checkpoint
+        original_release = manager.store.release_checkpoint
+        reserve_calls = []
+        release_calls = []
+
+        def fail_second_reservation(active_id, reserved_bytes):
+            reserve_calls.append(active_id)
+            if len(reserve_calls) == 1:
+                return original_reserve(active_id, reserved_bytes)
+            raise execution.ExecutionQuotaError("second reservation failed")
+
+        def record_release(active_id):
+            release_calls.append(active_id)
+            return original_release(active_id)
+
+        with (
+            patch.object(
+                manager.store,
+                "reserve_checkpoint",
+                side_effect=fail_second_reservation,
+            ),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=record_release,
+            ),
+        ):
+            started = manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+            future = manager._background_futures[started["execution_id"]]
+            with self.assertRaisesRegex(
+                execution.ExecutionQuotaError, "second reservation failed"
+            ):
+                future.result(timeout=30)
+
+        self.assertEqual(reserve_calls, [execution_id, execution_id])
+        self.assertEqual(release_calls, [execution_id])
+        self.assertFalse(reservation.exists())
+        result = manager.public(execution_id)
+        self.assertIn(
+            "ExecutionQuotaError: second reservation failed", result["background_error"]
+        )
+
+    def test_start_background_worker_may_start_before_submit_returns(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-worker-starts-before-submit-returns"
+        reservation = manager.store._reservation_path(execution_id)
+
+        def submit_immediate(work, *args, **kwargs):
+            future = Future()
+            try:
+                future.set_result(work())
+            except BaseException as exc:
+                future.set_exception(exc)
+            return future
+
+        with patch.object(
+            manager._background_executor, "submit", side_effect=submit_immediate
+        ):
+            result = manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+
+        self.assertEqual(result["execution_status"], "completed")
+        self.assertEqual(result["phases"][0]["status"], "completed")
+        self.assertFalse(reservation.exists())
+        self.assertNotIn(execution_id, manager._active_cancellations)
+
+    def test_start_background_releases_reservation_when_submission_fails(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-submission-failure"
+        reservation = manager.store._reservation_path(execution_id)
+
+        with patch.object(
+            manager._background_executor,
+            "submit",
+            side_effect=RuntimeError("executor rejected work"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "executor rejected work"):
+                manager.start_background(
+                    [self.phase("phase", "phase")], execution_id=execution_id
+                )
+
+        self.assertFalse(reservation.exists())
+        self.assertNotIn(execution_id, manager._active_cancellations)
+
     def test_background_failure_falls_back_to_memory_when_persistence_fails(self):
         manager = self.manager()
         manager.create([self.phase("phase", "phase")], execution_id="unpersisted-error")
@@ -4476,6 +4786,8 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager.create([self.phase("phase", "phase")], execution_id="resume-background")
         record = manager.store.load("resume-background", recover=False)
         record["background_error"] = "old worker failure"
+        record["execution_status"] = "partial"
+        record["partial"] = True
         manager.store.save(record)
 
         with patch.object(
@@ -4495,6 +4807,95 @@ class TestPhaseExecutionManager(unittest.TestCase):
             manager.public("resume-background")["execution_status"], "completed"
         )
         self.assertNotIn("background_error", manager.get("resume-background"))
+
+    def test_background_resume_restores_phase_status_when_clearing_error(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        manager.create(
+            [self.phase("phase", "phase")],
+            execution_id="clear-background-error",
+        )
+        record = manager.store.load("clear-background-error", recover=False)
+        record["background_error"] = "old worker failure"
+        record["execution_status"] = "partial"
+        record["partial"] = True
+        manager.store.save(record)
+        observed = []
+
+        def capture_record(record, **kwargs):
+            observed.append(dict(record))
+            return record
+
+        with patch.object(manager, "_run", side_effect=capture_record):
+            started = manager.resume_background("clear-background-error")
+            deadline = time.monotonic() + 30
+            while (
+                started["execution_id"] in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0]["execution_status"], "pending")
+        self.assertTrue(observed[0]["partial"])
+        self.assertNotIn("background_error", observed[0])
+        persisted = manager.store.load("clear-background-error", recover=False)
+        self.assertEqual(persisted["execution_status"], "pending")
+        self.assertTrue(persisted["partial"])
+        self.assertNotIn("background_error", persisted)
+
+    def test_synchronous_resume_clears_background_error_before_running(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "sync-clear-background-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.store.load(execution_id, recover=False)
+        record["background_error"] = "old worker failure"
+        record["execution_status"] = "partial"
+        record["partial"] = True
+        manager.store.save(record)
+        manager._background_failures[execution_id] = "old worker failure"
+        self.assertEqual(
+            manager.public(execution_id)["background_error"], "old worker failure"
+        )
+        observed = []
+
+        def run_and_validate_running(resumed, **kwargs):
+            observed.append(dict(resumed))
+            self.assertNotIn("background_error", resumed)
+            phase = resumed["phases"][0]
+            phase["status"] = "started"
+            phase["attempts"] = 1
+            manager._refresh_overall_status(resumed)
+            manager.store.save(resumed)
+            running = manager.store.load(execution_id, recover=False)
+            self.assertEqual(running["execution_status"], "running")
+            self.assertTrue(running["partial"])
+            self.assertNotIn("background_error", running)
+            phase["status"] = "completed"
+            manager._refresh_overall_status(resumed)
+            manager.store.save(resumed)
+            return resumed
+
+        with patch.object(manager, "_run", side_effect=run_and_validate_running):
+            completed = manager.resume(execution_id)
+
+        self.assertEqual(observed[0]["execution_status"], "pending")
+        self.assertTrue(observed[0]["partial"])
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertFalse(completed["partial"])
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["execution_status"], "completed")
+        self.assertFalse(persisted["partial"])
+        self.assertNotIn("background_error", persisted)
+        self.assertNotIn(execution_id, manager._background_failures)
+        self.assertNotIn("background_error", manager.public(execution_id))
+        listed = next(
+            item
+            for item in manager.list_public()
+            if item.get("execution_id") == execution_id
+        )
+        self.assertNotIn("background_error", listed)
 
     def test_background_done_callback_records_unexpected_and_cancelled_failures(self):
         manager = self.manager()

@@ -981,7 +981,8 @@ class TestCompare(ResultFiles):
         )
         self.assertEqual(len(cw.compare([f"{sweep}@sweep"])["documents"]), 2)
         with self.assertRaisesRegex(
-            wr.WorkloadResultError, "stale.json: format_version must be 1"
+            wr.WorkloadResultError,
+            r"stale\.json: .*format_version.*required constant",
         ):
             cw.compare([f"{sweep}@old", path])
         with patch.object(cw.Path, "read_text", side_effect=OSError("gone")):

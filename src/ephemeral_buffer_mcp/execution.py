@@ -24,7 +24,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_futures
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -44,7 +44,7 @@ except ImportError:  # pragma: no cover - durable execution requires Linux.
     fcntl = None
 
 
-EXECUTION_SCHEMA_VERSION = 2
+EXECUTION_SCHEMA_VERSION = 3
 LEGACY_EXECUTION_SCHEMA_VERSION = 1
 PHASE_STATUSES = (
     "pending",
@@ -186,7 +186,7 @@ def _max_phase_output_bytes(phase_count: int) -> int:
 
 
 def _normalize_v1_record(record: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize the known v1 layout into the current in-memory v2 shape."""
+    """Normalize the known v1 layout into the current in-memory shape."""
     normalized = dict(record)
     phases = normalized.get("phases")
     if isinstance(phases, list):
@@ -241,6 +241,42 @@ def _normalize_v1_record(record: Dict[str, Any]) -> Dict[str, Any]:
     return normalized
 
 
+def _normalize_v2_record(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize a v2 record while preserving its recoverable legacy states."""
+    normalized = dict(record)
+    phases = normalized.get("phases")
+    if (
+        normalized.get("background_error") is None
+        and normalized.get("execution_status") == "partial"
+        and normalized.get("partial") is True
+        and isinstance(phases, list)
+        and phases
+        and all(
+            isinstance(phase, dict) and phase.get("status") in PHASE_STATUSES
+            for phase in phases
+        )
+    ):
+        phase_status = _execution_status_from_phases(phases)
+        if phase_status in {"pending", "running"}:
+            normalized["execution_status"] = phase_status
+    normalized["schema_version"] = EXECUTION_SCHEMA_VERSION
+    return normalized
+
+
+def _execution_status_from_phases(phases: List[Dict[str, Any]]) -> str:
+    """Return the execution status implied by the phase statuses."""
+    statuses = [phase["status"] for phase in phases]
+    if statuses and all(status == "completed" for status in statuses):
+        return "completed"
+    if any(status == "started" for status in statuses):
+        return "running"
+    if any(status == "interrupted" for status in statuses):
+        return "interrupted"
+    if any(status in {"failed", "timed_out"} for status in statuses):
+        return "partial"
+    return "pending"
+
+
 def _validate_execution_record(
     record: Any,
     execution_id: str,
@@ -257,6 +293,8 @@ def _validate_execution_record(
         )
     if version == LEGACY_EXECUTION_SCHEMA_VERSION:
         record = _normalize_v1_record(record)
+    elif version == 2:
+        record = _normalize_v2_record(record)
     elif version != EXECUTION_SCHEMA_VERSION:
         raise _record_error(
             execution_id,
@@ -425,6 +463,21 @@ def _validate_execution_record(
         blocked_code = phase.get("blocked_reason_code")
         if blocked_code is not None:
             require_text(blocked_code, f"{prefix}.blocked_reason_code", 64)
+
+    expected_status = _execution_status_from_phases(record["phases"])
+    if record.get("background_error") is not None and expected_status in {
+        "pending",
+        "running",
+    }:
+        expected_status = "partial"
+    expected_partial = expected_status != "completed"
+    if record["execution_status"] != expected_status:
+        raise _record_error(
+            execution_id,
+            "execution_status disagrees with the phase statuses",
+        )
+    if record["partial"] != expected_partial:
+        raise _record_error(execution_id, "partial disagrees with the phase statuses")
 
     try:
         encoded = json.dumps(
@@ -2245,19 +2298,18 @@ class PhaseExecutionManager:
 
     @staticmethod
     def _refresh_overall_status(record: Dict[str, Any]) -> None:
-        statuses = [phase["status"] for phase in record["phases"]]
-        if statuses and all(status == "completed" for status in statuses):
-            status = "completed"
-        elif any(status == "started" for status in statuses):
-            status = "running"
-        elif any(status == "interrupted" for status in statuses):
-            status = "interrupted"
-        elif any(status in {"failed", "timed_out"} for status in statuses):
-            status = "partial"
-        else:
-            status = "pending"
+        status = _execution_status_from_phases(record["phases"])
         record["execution_status"] = status
         record["partial"] = status != "completed"
+
+    def _clear_background_error(self, record: Dict[str, Any]) -> None:
+        with self._active_lock:
+            self._background_failures.pop(record["execution_id"], None)
+        if record.pop("background_error", None) is None:
+            return
+        self._refresh_overall_status(record)
+        record["updated_at"] = _now()
+        self.store.save(record)
 
     def _validate_phase(
         self,
@@ -2599,7 +2651,13 @@ class PhaseExecutionManager:
                     if reserve_first_phase:
                         self.store.release_checkpoint(record["execution_id"])
                     raise
-                yield record
+                try:
+                    yield record
+                except BaseException:
+                    if reserve_first_phase:
+                        with suppress(Exception):
+                            self.store.release_checkpoint(record["execution_id"])
+                    raise
                 return
             raise ValueError(f"Execution '{record['execution_id']}' already exists")
 
@@ -3041,21 +3099,24 @@ class PhaseExecutionManager:
             def run_background():
                 try:
                     with self.store.lease(execution_id):
-                        record = self.store.load(execution_id, recover=False)
-                        if record.pop("background_error", None) is not None:
-                            record["updated_at"] = _now()
-                            self.store.save(record)
-                        if resume and self.store._recover_started(record):
-                            record["updated_at"] = _now()
-                            self.store.save(record)
-                        completed = self._run(
-                            record,
-                            retry_failed=options.get("retry_failed", False),
-                            confirm_unsafe=options.get("confirm_unsafe", False),
-                            output_handler=options.get("output_handler"),
-                            cancellation_event=cancellation_event,
-                        )
-                        return self._public(completed)
+                        try:
+                            record = self.store.load(execution_id, recover=False)
+                            self._clear_background_error(record)
+                            if resume and self.store._recover_started(record):
+                                record["updated_at"] = _now()
+                                self.store.save(record)
+                            completed = self._run(
+                                record,
+                                retry_failed=options.get("retry_failed", False),
+                                confirm_unsafe=options.get("confirm_unsafe", False),
+                                output_handler=options.get("output_handler"),
+                                cancellation_event=cancellation_event,
+                            )
+                            return self._public(completed)
+                        except BaseException:
+                            with suppress(Exception):
+                                self.store.release_checkpoint(execution_id)
+                            raise
                 except BaseException as exc:
                     self._record_background_failure(execution_id, exc)
                     raise
@@ -3170,11 +3231,17 @@ class PhaseExecutionManager:
                 reserve_first_phase=True,
             ) as record:
                 normalized_id = record["execution_id"]
-            normalized_id = self._submit_background(
-                normalized_id,
-                resume=False,
-                options={"output_handler": output_handler},
-            )
+            try:
+                normalized_id = self._submit_background(
+                    normalized_id,
+                    resume=False,
+                    options={"output_handler": output_handler},
+                )
+            except BaseException:
+                with suppress(Exception):
+                    with self.store.lease(normalized_id):
+                        self.store.release_checkpoint(normalized_id)
+                raise
         return self.public(normalized_id)
 
     def resume_background(
@@ -3262,6 +3329,7 @@ class PhaseExecutionManager:
         self.store.load(execution_id, recover=False)
         with self.store.lease(execution_id):
             record = self.store.load(execution_id, recover=False)
+            self._clear_background_error(record)
             if self.store._recover_started(record):
                 record["updated_at"] = _now()
                 self.store.save(record)

@@ -31,6 +31,7 @@ class ToolRegistration:
     mcp_response_fitter: Callable[..., Any] | None = None
     mcp_admission_lane: str = "mcp"
     socket_admission_lane: str = "socket"
+    socket_function: Callable[..., Any] | None = None
     background_execution: bool = False
     socket_request_adapter: Callable[..., Any] | None = None
     socket_response_adapter: Callable[..., Any] | None = None
@@ -53,6 +54,7 @@ def register_tool(
     mcp_response_fitter: Callable[..., Any] | None = None,
     mcp_admission_lane: str = "mcp",
     socket_admission_lane: str = "socket",
+    socket_function: Callable[..., Any] | None = None,
     background_execution: bool = False,
     socket_request_adapter: Callable[..., Any] | None = None,
     socket_response_adapter: Callable[..., Any] | None = None,
@@ -100,6 +102,7 @@ def register_tool(
             mcp_response_fitter=mcp_response_fitter,
             mcp_admission_lane=mcp_admission_lane,
             socket_admission_lane=socket_admission_lane,
+            socket_function=socket_function or function,
             background_execution=background_execution,
             socket_request_adapter=socket_request_adapter,
             socket_response_adapter=socket_response_adapter,

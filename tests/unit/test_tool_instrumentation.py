@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,6 +10,7 @@ import ephemeral_buffer_mcp.tools.retrieval as retrieval
 from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.mcp_response import ToolErrorEnvelope, ToolResponseEnvelope
 from ephemeral_buffer_mcp.response_limits import SEARCH_QUERY_MAX_BYTES
+from ephemeral_buffer_mcp.tools import capture as capture_tools
 from ephemeral_buffer_mcp.tools import instrumentation
 from ephemeral_buffer_mcp.tools.request_context import current_mcp_supplied_arguments
 
@@ -239,6 +241,73 @@ class TestToolInstrumentation(unittest.TestCase):
         )
         self.assertEqual(failure["error_code"], "operation_failed")
         self.assertEqual(failure["request_shape"], {"command": "string"})
+        self.assertNotIn("private command", str(events))
+
+    def test_structured_text_failure_classifies_nested_error_message(self):
+        @instrumentation._instrument_tool("execute_and_capture")
+        def execute(command: str):
+            return json.dumps(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "operation_failed",
+                        "message": "operation timed out",
+                    },
+                }
+            )
+
+        events = []
+        with (
+            patch.object(instrumentation, "active_metrics", return_value=_Metrics()),
+            patch.object(instrumentation, "write_metrics_snapshot"),
+            patch.object(
+                instrumentation,
+                "log_event",
+                side_effect=lambda _logger, level, event, **fields: events.append(
+                    (event, fields)
+                ),
+            ),
+        ):
+            execute("private command")
+
+        failure = next(
+            fields for event, fields in events if event == "mcp_tool_result_failed"
+        )
+        self.assertEqual(failure["failure_category"], "timeout")
+
+    def test_socket_capture_failure_remains_result_failure(self):
+        events = []
+        with (
+            patch.object(
+                capture_tools,
+                "_capture_text",
+                side_effect=RuntimeError("operation timed out"),
+            ),
+            patch.object(instrumentation, "active_metrics", return_value=_Metrics()),
+            patch.object(instrumentation, "write_metrics_snapshot"),
+            patch.object(
+                instrumentation,
+                "log_event",
+                side_effect=lambda _logger, level, event, **fields: events.append(
+                    (event, fields)
+                ),
+            ),
+        ):
+            result = capture_tools._socket_capture_text(
+                "private content", __ingest_metadata={"source": "socket"}
+            )
+
+        payload = json.loads(result)
+        self.assertEqual(payload["status"], "capture_failed")
+        failure = next(
+            fields
+            for event, fields in events
+            if event == "mcp_tool_result_failed" and fields["tool"] == "capture_text"
+        )
+        self.assertEqual(failure["failure_kind"], "result")
+        self.assertEqual(failure["failure_category"], "timeout")
+        self.assertEqual(failure["error_code"], "capture_failed")
+        self.assertNotIn("private content", str(events))
         self.assertNotIn("private command", str(events))
 
 

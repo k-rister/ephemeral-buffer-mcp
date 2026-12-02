@@ -325,6 +325,11 @@ def load_baseline_dict(baseline: dict[str, Any]) -> dict[str, Any]:
         baseline.get("thresholds"), dict
     ):
         raise ValueError("baseline metrics and thresholds are required")
+    records_schema_version = baseline.get("records_schema_version", 1)
+    if isinstance(records_schema_version, bool) or not isinstance(
+        records_schema_version, int
+    ):
+        raise ValueError("baseline records_schema_version must be an integer")
     _validate_thresholds(baseline["thresholds"])
     for mode in MODES:
         if not isinstance(baseline["metrics"].get(mode), dict):
