@@ -152,7 +152,8 @@ errors. The server validates payload data at the adapter boundary.
 The recovery-bearing execution tools `start_execution`, `resume_execution`,
 `cancel_execution`, `get_execution`, and `list_executions` use payload schema
 version `2`; `blocked_reason` is a `{code, remedy}` object when present. Other
-payload-versioned tools remain at version `1`.
+payload-versioned tools remain at version `1`, except `search_capture`, which
+uses version `2`.
 
 Response fitting includes the registered `payload_schema_version` before
 choosing a capture-slice page. MCP `get_execution(include_output=True)` also

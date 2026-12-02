@@ -49,7 +49,7 @@ Options:
   --repetitions N            Effectiveness repetitions (default: 5)
   --agent-ab-repetitions N   Agent A/B exploratory repetitions (default: 5; an explicit --repetitions also applies)
   --agent-ab-powered         Use the powered staged A/B design (conflicts with either repetition option)
-  --agent-ab-pilot-records PATH Current fixture/rubric-v4 paired pilot records
+  --agent-ab-pilot-records PATH Current fixture-v5/rubric-v6 paired pilot records
   --agent-ab-pilot-schedule PATH Schedule for pilot records when not embedded
   --agent-ab-only            Skip non-agent benchmarks and comparisons
   --seed N                   Shared synthetic workload seed (default: 20261006)

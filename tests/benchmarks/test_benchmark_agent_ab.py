@@ -1371,7 +1371,11 @@ class TestAgentAbBenchmark(unittest.TestCase):
         wrong_fixture_payload = copy.deepcopy(payload)
         wrong_fixture_schedule["task_fixture_version"] = 3
         wrong_fixture_payload["task_fixture_version"] = 3
-        with self.assertRaisesRegex(ValueError, "fixture-v5/rubric-v6"):
+        expected_error = (
+            f"records schema version {RECORDS_SCHEMA_VERSION} requires "
+            "matching fixture-v5/rubric-v6 metadata"
+        )
+        with self.assertRaisesRegex(ValueError, expected_error):
             validate_records(wrong_fixture_payload, wrong_fixture_schedule)
 
         legacy_schedule, legacy_payload = _legacy_v10_records_payload()
