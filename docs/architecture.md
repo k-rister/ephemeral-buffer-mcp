@@ -191,6 +191,27 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 - `tools/search.py` — implements capture search and result rendering.
 - `tools/summary.py` — builds shared capture summary JSON and responses.
 
+## Static type checking
+
+CI runs mypy 2.4.1 on the five protocol and payload contract modules selected
+for the initial pilot:
+
+- `tools/payloads.py`
+- `mcp_response.py`
+- `socket_protocol.py`
+- `tools/registry.py`
+- `tools/execution.py`
+
+The checker uses the Pydantic plugin and strict contract checks. Calls to and
+decoration by still-untyped orchestration glue outside the allowlist are
+excluded until those modules are added. Runtime schema validation and guards
+remain authoritative at trust boundaries.
+
+Expand the allowlist one module at a time, preferring low annotation debt and
+direct contract adjacency, and require the current entries to remain clean.
+The next candidates are `response_formatting.py`, `response_limits.py`, and
+`schema_versions.py`.
+
 ## Admission and storage bounds
 
 Admission control limits active and queued MCP and socket work before requests

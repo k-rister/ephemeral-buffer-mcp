@@ -7,9 +7,27 @@ import shlex
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Annotated, Any, Dict, List, Literal, Optional, cast
+from typing import (
+    Annotated,
+    Any,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    ParamSpec,
+    TypeVar,
+    cast,
+)
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from ..execution import (
     DEFAULT_EXECUTION_LIST_LIMIT,
@@ -79,7 +97,9 @@ class ExecutionPhaseInput(BaseModel):
 
     @field_validator("name", "command", "cwd", "idempotency_key")
     @classmethod
-    def validate_utf8_byte_limit(cls, value, info):
+    def validate_utf8_byte_limit(
+        cls, value: Optional[str], info: ValidationInfo
+    ) -> Optional[str]:
         """Apply the same UTF-8 byte bounds as durable execution records."""
         limits = {
             "name": MAX_PHASE_NAME_BYTES,
@@ -87,15 +107,16 @@ class ExecutionPhaseInput(BaseModel):
             "cwd": 4096,
             "idempotency_key": MAX_PHASE_NAME_BYTES,
         }
-        if value is not None and len(value.encode("utf-8")) > limits[info.field_name]:
+        field_name = cast(str, info.field_name)
+        if value is not None and len(value.encode("utf-8")) > limits[field_name]:
             raise ValueError(
-                f"{info.field_name} exceeds the {limits[info.field_name]:,}-byte limit"
+                f"{field_name} exceeds the {limits[field_name]:,}-byte limit"
             )
         return value
 
     @field_validator("structured_metrics")
     @classmethod
-    def validate_structured_metrics_size(cls, value):
+    def validate_structured_metrics_size(cls, value: Dict[str, Any]) -> Dict[str, Any]:
         try:
             encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode(
                 "utf-8"
@@ -112,7 +133,7 @@ class ExecutionPhaseInput(BaseModel):
 
     @field_validator("max_output_bytes")
     @classmethod
-    def validate_output_limit(cls, value):
+    def validate_output_limit(cls, value: Optional[int]) -> Optional[int]:
         if value is not None and value > _active_engine().max_buffer_bytes:
             raise ValueError(
                 f"max_output_bytes cannot exceed the configured {_active_engine().max_buffer_bytes:,}-byte limit"
@@ -120,11 +141,13 @@ class ExecutionPhaseInput(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def normalize_side_effect_alias(self):
+    def normalize_side_effect_alias(self) -> "ExecutionPhaseInput":
         """Treat the boolean alias as an override only when the enum was omitted."""
         if "unsafe_side_effects" not in self.model_fields_set:
             return self
-        alias_side_effects = "unsafe" if self.unsafe_side_effects else "none"
+        alias_side_effects: Literal["none", "unsafe"] = (
+            "unsafe" if self.unsafe_side_effects else "none"
+        )
         if (
             "side_effects" in self.model_fields_set
             and self.side_effects != alias_side_effects
@@ -302,7 +325,7 @@ def preflight_command(
 
 
 _preflight_command_signature = inspect.signature(preflight_command)
-preflight_command.__signature__ = _preflight_command_signature.replace(
+cast(Any, preflight_command).__signature__ = _preflight_command_signature.replace(
     parameters=tuple(
         parameter
         for parameter in _preflight_command_signature.parameters.values()
@@ -389,10 +412,14 @@ def start_execution(
     )
 
 
-def _hide_internal_background_parameter(function):
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+def _hide_internal_background_parameter(function: Callable[P, R]) -> Callable[P, R]:
     """Keep the internal dispatch flag out of MCP and public introspection."""
     signature = inspect.signature(function)
-    function.__signature__ = signature.replace(
+    cast(Any, function).__signature__ = signature.replace(
         parameters=tuple(
             parameter
             for parameter in signature.parameters.values()
@@ -612,7 +639,7 @@ def get_execution_output(
 
 
 _get_execution_output_signature = inspect.signature(get_execution_output)
-get_execution_output.__signature__ = _get_execution_output_signature.replace(
+cast(Any, get_execution_output).__signature__ = _get_execution_output_signature.replace(
     parameters=tuple(
         parameter
         for parameter in _get_execution_output_signature.parameters.values()

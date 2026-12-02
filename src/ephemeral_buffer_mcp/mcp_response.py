@@ -61,7 +61,7 @@ class ToolErrorEnvelope(BaseModel):
 class ToolResponseEnvelope(BaseModel):
     """Versioned structured result paired with readable MCP text content."""
 
-    schema_version: Literal[TOOL_RESPONSE_SCHEMA_VERSION] = TOOL_RESPONSE_SCHEMA_VERSION
+    schema_version: Literal[1] = TOOL_RESPONSE_SCHEMA_VERSION
     payload_schema_version: Optional[int] = Field(default=None, exclude=True, ge=1)
     status: Literal["ok", "error"]
     data: Dict[str, Any] = Field(default_factory=dict)
@@ -283,18 +283,18 @@ def compact_tool_text(envelope: ToolResponseEnvelope) -> str:
         if isinstance(content, str) and content:
             # The retrieval handler bounds pages before assigning their cursor.
             # Render that whole page so text-only clients never skip source bytes.
-            start_line = data.get("start_line")
-            end_line = data.get("end_line")
+            slice_start_line = data.get("start_line")
+            slice_end_line = data.get("end_line")
             if (
-                isinstance(start_line, int)
-                and not isinstance(start_line, bool)
-                and isinstance(end_line, int)
-                and not isinstance(end_line, bool)
+                isinstance(slice_start_line, int)
+                and not isinstance(slice_start_line, bool)
+                and isinstance(slice_end_line, int)
+                and not isinstance(slice_end_line, bool)
             ):
                 location = (
-                    f"line {start_line}"
-                    if start_line == end_line
-                    else f"lines {start_line}-{end_line}"
+                    f"line {slice_start_line}"
+                    if slice_start_line == slice_end_line
+                    else f"lines {slice_start_line}-{slice_end_line}"
                 )
                 heading = f"Capture slice, {location}:"
             else:

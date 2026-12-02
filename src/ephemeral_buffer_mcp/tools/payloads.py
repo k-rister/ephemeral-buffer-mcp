@@ -477,7 +477,7 @@ class CaptureListPayload(PayloadModel):
     page_count: int
 
 
-PAYLOAD_CONTRACTS: dict[str, TypeAdapter] = {
+PAYLOAD_CONTRACTS: dict[str, TypeAdapter[Any]] = {
     "start_execution": TypeAdapter(
         Union[
             ExecutionPublicTruncated,
