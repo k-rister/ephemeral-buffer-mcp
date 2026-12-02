@@ -1010,7 +1010,7 @@ gated outcomes, invocation completion separately, latency and context/token
 metrics with tolerances, and MCP/tool usage as reported observations. The
 checked-in task fixture v1 baseline predates objective scoring, so its
 task-success and retrieval values are unavailable; regenerate it from a
-reviewed v2 experiment before using those outcome gates. Tolerances must be
+reviewed fixture-v5/rubric-v6 experiment before using those outcome gates. Tolerances must be
 finite and nonnegative. Missing provider telemetry is unavailable rather than
 zero.
 Do not make live Codex calls part of required pull-request CI; run this manual

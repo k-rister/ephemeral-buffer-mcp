@@ -954,8 +954,8 @@ cache, fixture, seed, repetition, aggregate metrics, and explicit tolerances
 only. Objective task success and affirmative signal retrieval are primary
 gated outcomes; invocation completion is reported separately. The checked-in
 fixture v1 baseline predates objective scoring, so its task-success and
-retrieval values are unavailable. Regenerate it from a reviewed fixture v2
-experiment before using those gates. It never stores prompts, transcripts, commands,
+retrieval values are unavailable. Regenerate it from a reviewed
+fixture-v5/rubric-v6 experiment before using those gates. It never stores prompts, transcripts, commands,
 captures, or user content. This comparison is a documented manual workflow;
 live model calls are not part of required pull-request CI. Update a checked-in
 baseline only when fixture or model changes are explained in review.

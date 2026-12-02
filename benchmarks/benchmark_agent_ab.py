@@ -1027,7 +1027,8 @@ def validate_records(
         or schedule_rubric != TASK_RUBRIC_VERSION
     ):
         raise ValueError(
-            "records schema version 13 requires matching fixture-v5/rubric-v6 metadata"
+            f"records schema version {records_schema_version} requires "
+            "matching fixture-v5/rubric-v6 metadata"
         )
     if 10 <= records_schema_version <= 11 and (
         payload_rubric != 4 or schedule_rubric != 4
