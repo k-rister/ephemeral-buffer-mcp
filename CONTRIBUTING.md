@@ -15,7 +15,7 @@ tests where practical.
 ## Development setup
 
 The supported Python versions are 3.11 and 3.12. The development environment
-uses Python 3.12 and the committed development lock file:
+uses Python 3.12 and the committed cross-platform development lock file:
 
 ```bash
 python3.12 -m venv .venv
@@ -23,13 +23,20 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install --no-deps -e .
 ```
 
-Run the pinned linter, formatter check, and shell syntax checks with:
+Run the pinned linter, scoped type checker, formatter check, and shell syntax
+checks with:
 
 ```bash
 .venv/bin/ruff check --no-cache .
+.venv/bin/python -m mypy
 .venv/bin/ruff format --check .
 find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
 ```
+
+Mypy is intentionally limited to the protocol and payload contract modules
+listed in `pyproject.toml`. Expand the allowlist one module at a time only
+after the current entries pass; `response_formatting.py`,
+`response_limits.py`, and `schema_versions.py` are the next candidates.
 
 Runtime code lives in `src/ephemeral_buffer_mcp/`. The supported Python
 embedding API is the package-level `create_mcp_server` and

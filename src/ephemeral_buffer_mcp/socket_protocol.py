@@ -3,7 +3,7 @@
 import json
 import math
 import struct
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast, overload
 
 FRAME_MAGIC = b"EBUF"
 # This version identifies both the frame format and its JSON payload schemas.
@@ -143,7 +143,7 @@ def decode_header(header: bytes) -> int:
     version = header[len(FRAME_MAGIC)]
     if version != FRAME_VERSION:
         raise ValueError(f"unsupported frame version: {version}")
-    return struct.unpack("!I", header[-4:])[0]
+    return int(struct.unpack("!I", header[-4:])[0])
 
 
 def encode_socket_request(payload: SocketRequestPayload) -> bytes:
@@ -162,13 +162,10 @@ def decode_socket_request(
         decoded = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return _plain_text_request(payload.decode("utf-8", errors="replace"))
-    return cast(
-        ParsedSocketRequest,
-        _normalize_socket_request(
-            decoded,
-            apply_defaults=True,
-            allow_missing_text=allow_legacy_missing_text,
-        ),
+    return _normalize_socket_request(
+        decoded,
+        apply_defaults=True,
+        allow_missing_text=allow_legacy_missing_text,
     )
 
 
@@ -195,12 +192,30 @@ def _plain_text_request(text: str) -> ParsedSocketRequest:
     return cast(ParsedSocketRequest, request)
 
 
+@overload
+def _normalize_socket_request(
+    payload: Any,
+    *,
+    apply_defaults: Literal[False],
+    allow_missing_text: bool = False,
+) -> SocketRequestPayload: ...
+
+
+@overload
+def _normalize_socket_request(
+    payload: Any,
+    *,
+    apply_defaults: Literal[True],
+    allow_missing_text: bool = False,
+) -> ParsedSocketRequest: ...
+
+
 def _normalize_socket_request(
     payload: Any,
     *,
     apply_defaults: bool,
     allow_missing_text: bool = False,
-) -> dict[str, Any]:
+) -> SocketRequestPayload | ParsedSocketRequest:
     if not isinstance(payload, dict):
         raise SocketRequestError("socket payload must be a JSON object")
     if "text" not in payload and not allow_missing_text:
@@ -214,7 +229,9 @@ def _normalize_socket_request(
             )
         if field in _REQUEST_FIELDS:
             normalized[field] = value
-    return cast(ParsedSocketRequest, normalized)
+    if apply_defaults:
+        return cast(ParsedSocketRequest, normalized)
+    return cast(SocketRequestPayload, normalized)
 
 
 def _valid_request_field(field: str, value: Any) -> bool:

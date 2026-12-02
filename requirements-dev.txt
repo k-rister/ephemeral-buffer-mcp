@@ -7,3 +7,4 @@ build
 pip-audit
 ruff==0.11.13
 twine
+mypy==2.4.1

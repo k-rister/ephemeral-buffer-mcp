@@ -59,7 +59,7 @@ def register_tool(
     socket_request_adapter: Callable[..., Any] | None = None,
     socket_response_adapter: Callable[..., Any] | None = None,
     legacy_error_code: str | None = None,
-):
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a transport-neutral handler and retain its public metadata."""
     if category not in TOOL_CATEGORIES:
         raise ValueError(f"unknown tool category: {category}")
@@ -88,7 +88,7 @@ def register_tool(
             "structured result factories require the structured_envelope result policy"
         )
 
-    def decorator(function):
+    def decorator(function: Callable[..., Any]) -> Callable[..., Any]:
         current = _REGISTRATIONS_BY_NAME.get(name)
         registration = ToolRegistration(
             function=function,
