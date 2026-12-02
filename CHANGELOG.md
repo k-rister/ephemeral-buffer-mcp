@@ -4,6 +4,15 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Normalize CLI signal exits, close execution reservation and record-status gaps,
+  isolate socket capture failures while preserving their instrumentation, clear
+  stale in-memory background diagnostics on resume, classify nested structured
+  errors, enforce and sanitize workload-result schema validation, reject
+  non-integer baseline schema versions, surface directory scan errors, and
+  update records-schema documentation.
+- Advance durable execution records to schema version 3 while normalizing
+  recoverable schema-v2 background-error cleanup states, including mixed-phase
+  pending and running records, in memory.
 - Reject non-finite benchmark thresholds and baseline metrics, and require
   manual recovery record identity verification before deleting records or
   reservations.

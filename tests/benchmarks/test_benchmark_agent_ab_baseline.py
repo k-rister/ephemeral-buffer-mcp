@@ -167,6 +167,19 @@ class TestAgentAbBaseline(unittest.TestCase):
                     "baseline metric control.duration_seconds is not numeric or null",
                 )
 
+    def test_non_integer_baseline_records_schema_version_is_rejected_by_both_loaders(
+        self,
+    ):
+        summary = summary_fixture()
+        baseline = build_baseline(summary)
+        baseline["records_schema_version"] = str(baseline["records_schema_version"])
+
+        self.assert_threshold_rejected_by_both_loaders(
+            summary,
+            baseline,
+            "baseline records_schema_version must be an integer",
+        )
+
     def test_nonfinite_baseline_metrics_cannot_bypass_higher_is_better_gate(self):
         summary = summary_fixture()
         changed = copy.deepcopy(summary)

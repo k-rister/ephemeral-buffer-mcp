@@ -165,6 +165,7 @@ def _tool_result_diagnostics(tool: str, result) -> tuple[str, str, str] | None:
         except (TypeError, ValueError):
             payload = None
         if isinstance(payload, dict):
+            payload_error = payload.get("error")
             phases = payload.get("phases", ())
             if not isinstance(phases, list):
                 phases = ()
@@ -190,12 +191,19 @@ def _tool_result_diagnostics(tool: str, result) -> tuple[str, str, str] | None:
             ):
                 category = "timeout"
             elif payload.get("status") in {"error", "capture_failed"}:
-                category = _classify_failure_text(
-                    str(payload.get("message") or payload.get("capture_error", ""))
+                message = str(
+                    payload.get("message") or payload.get("capture_error", "")
                 )
+                if isinstance(payload_error, dict) and isinstance(
+                    payload_error.get("message"), str
+                ):
+                    nested_message = payload_error["message"]
+                    message = (
+                        f"{message} {nested_message}" if message else nested_message
+                    )
+                category = _classify_failure_text(message)
             else:
                 return None
-            payload_error = payload.get("error")
             code = (
                 payload_error.get("code")
                 if isinstance(payload_error, dict)

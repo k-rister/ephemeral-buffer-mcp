@@ -277,7 +277,15 @@ class TestBuildListing(ListingFixture):
                     "path": bad,
                     "valid": False,
                     "status": "invalid",
-                    "error": "result is missing environment, errors, measurements, runs, status, workload",
+                    "error": (
+                        "$: missing required property 'workload'; "
+                        "$: missing required property 'environment'; "
+                        "$: missing required property 'status'; "
+                        "$: missing required property 'errors'; "
+                        "$: missing required property 'measurements'; "
+                        "$: missing required property 'runs'; "
+                        "schema validation error count: 6"
+                    ),
                 }
             ],
         )
@@ -289,7 +297,7 @@ class TestBuildListing(ListingFixture):
             [row["status"] for row in listing["results"]], ["invalid", "invalid"]
         )
         self.assertIn("cannot read", listing["results"][0]["error"])
-        self.assertIn("format must be", listing["results"][1]["error"])
+        self.assertIn("$: missing required property", listing["results"][1]["error"])
         # Invalid rows sort after every valid document.
         self.assertEqual(self.paths(lw.build_listing([str(self.root)]))[-1], bad)
 
@@ -307,7 +315,11 @@ class TestBuildListing(ListingFixture):
         invalid_row = rows[str(malformed_path)]
         self.assertFalse(invalid_row["valid"])
         self.assertEqual(invalid_row["status"], "invalid")
-        self.assertEqual(invalid_row["error"], "environment.tool must be an object")
+        self.assertEqual(
+            invalid_row["error"],
+            "$.environment.tool: value must be of type object; "
+            "schema validation error count: 1",
+        )
 
     def test_redaction_hides_values_but_keeps_keys(self):
         listing = lw.build_listing([self.sweep_a], redact=["owner", "absent"])
@@ -440,13 +452,13 @@ class TestFormatListing(ListingFixture):
         self.assertRegex(
             text,
             re.escape(bad)
-            + r"\s+-\s+-\s+invalid\s+-\s+-\s+-\s+result is missing environment",
+            + r"\s+-\s+-\s+invalid\s+-\s+-\s+-\s+\$: missing required property",
         )
         text = lw.format_listing(lw.build_listing([bad]), runs=True)
         self.assertRegex(
             text,
             re.escape(bad)
-            + r"\s+-\s+-\s+invalid\s+-\s+-\s+-\s+result is missing environment",
+            + r"\s+-\s+-\s+invalid\s+-\s+-\s+-\s+\$: missing required property",
         )
         text = lw.format_listing(lw.build_listing([bad, self.plain]))
         self.assertLess(text.index(self.plain), text.index(bad))
@@ -514,7 +526,13 @@ class TestMain(ListingFixture):
         self.assertIn(self.plain, stdout)
         self.assertEqual(
             stderr,
-            f"{bad}: INVALID: result is missing environment, errors, measurements, runs, status, workload\n",
+            f"{bad}: INVALID: $: missing required property 'workload'; "
+            "$: missing required property 'environment'; "
+            "$: missing required property 'status'; "
+            "$: missing required property 'errors'; "
+            "$: missing required property 'measurements'; "
+            "$: missing required property 'runs'; "
+            "schema validation error count: 6\n",
         )
         code, stdout, stderr = self.run_main(str(self.root / "missing.json"))
         self.assertEqual(code, lw.EXIT_INVALID)

@@ -497,7 +497,7 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
 
                 result = await _run_admitted_thread(
                     ticket,
-                    registration.function,
+                    registration.socket_function,
                     *args,
                     _service_context=DEFAULT_SERVICES,
                     _call_id=call_id,

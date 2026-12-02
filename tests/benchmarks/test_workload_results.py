@@ -869,6 +869,10 @@ class TestExperiment(unittest.TestCase):
             (root / "list.json").write_text("[]", encoding="utf-8")
             broken = root / "broken.json"
             broken.write_text("{", encoding="utf-8")
+            invalid_utf8 = root / "invalid-utf8.json"
+            invalid_utf8.write_bytes(b"\xff")
+            nonstandard = root / "nonstandard.json"
+            nonstandard.write_text("NaN", encoding="utf-8")
             text = root / "notes.txt"
             text.write_text(json.dumps(sample_result()), encoding="utf-8")
             bad = root / "bad.json"
@@ -886,15 +890,50 @@ class TestExperiment(unittest.TestCase):
                     (
                         "bad.json",
                         False,
-                        "result is missing environment, errors, measurements, runs, status, workload",
+                        "$: missing required property 'workload'; "
+                        "$: missing required property 'environment'; "
+                        "$: missing required property 'status'; "
+                        "$: missing required property 'errors'; "
+                        "$: missing required property 'measurements'; "
+                        "$: missing required property 'runs'; "
+                        "schema validation error count: 6",
                     ),
-                    ("good.json", True, None),
+                    (
+                        "broken.json",
+                        False,
+                        "cannot read workload result "
+                        f"{broken}: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+                    ),
+                    (
+                        "good.json",
+                        True,
+                        None,
+                    ),
+                    (
+                        "invalid-utf8.json",
+                        False,
+                        "cannot read workload result "
+                        f"{invalid_utf8}: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+                    ),
+                    (
+                        "nonstandard.json",
+                        False,
+                        "cannot read workload result "
+                        f"{nonstandard}: non-standard JSON constant NaN",
+                    ),
                     ("nested.json", True, None),
                 ],
             )
             explicit = list(
                 wr.iter_result_files(
-                    [str(good), records, broken, root / "missing.json", text]
+                    [
+                        str(good),
+                        records,
+                        broken,
+                        invalid_utf8,
+                        root / "missing.json",
+                        text,
+                    ]
                 )
             )
             self.assertEqual(
@@ -903,13 +942,21 @@ class TestExperiment(unittest.TestCase):
                     ("good.json", True),
                     ("records.json", False),
                     ("broken.json", False),
+                    ("invalid-utf8.json", False),
                     ("missing.json", False),
                     ("notes.txt", True),
                 ],
             )
-            self.assertEqual(explicit[1][2], f"format must be {wr.FORMAT!r}")
+            self.assertIn("$: missing required property", explicit[1][2])
+            self.assertIn("unexpected property", explicit[1][2])
             self.assertTrue(explicit[2][2].startswith("cannot read workload result"))
             self.assertTrue(explicit[3][2].startswith("cannot read workload result"))
+
+            with self.assertRaisesRegex(
+                WorkloadResultError,
+                "cannot read workload result",
+            ):
+                wr.load_result(invalid_utf8)
 
     def test_result_arguments_build_experiment_blocks(self):
         parser = argparse.ArgumentParser()
@@ -1095,9 +1142,7 @@ class TestSchemaFile(unittest.TestCase):
     def test_schema_accepts_sample_and_rejects_invalid_results(self):
         if importlib.util.find_spec("jsonschema") is None:
             self.skipTest("jsonschema is not installed")
-        import jsonschema
-
-        validator = jsonschema.Draft202012Validator(SCHEMA)
+        validator = wr.WorkloadResultValidator(SCHEMA)
         validator.validate(sample_result())
         validator.validate(extended_sample_result())
         required_environment = sample_result()
@@ -1131,7 +1176,7 @@ class TestSchemaFile(unittest.TestCase):
                         "size": 1,
                         "flag": True,
                         "none": None,
-                        "api_key": "x",
+                        "api_key": wr.REDACTED,
                     },
                 )
             )
@@ -1220,6 +1265,236 @@ class TestSchemaFile(unittest.TestCase):
         ):
             wr.validate_result(same_id)
 
+    def test_schema_semantic_validation_rejects_invalid_timestamps_credentials_and_nonfinite_numbers(
+        self,
+    ):
+        cases = {
+            "timestamp": lambda result: result["environment"].__setitem__(
+                "recorded_at", "2026-13-99T99:99:99Z"
+            ),
+            "experiment timestamp": lambda result: result.__setitem__(
+                "experiment",
+                {"group": "g", "metadata": {"started_at": "2026-09-18"}},
+            ),
+            "credential": lambda result: result.__setitem__(
+                "experiment", {"group": "g", "metadata": {"api_key": "secret"}}
+            ),
+            "metadata key type": lambda result: result.__setitem__(
+                "experiment", {"group": "g", "metadata": {5: "x"}}
+            ),
+            "non-finite": lambda result: result["measurements"][
+                "cold_start_seconds"
+            ].__setitem__("value", float("nan")),
+            "workload parameter": lambda result: result["workload"][
+                "parameters"
+            ].__setitem__("ratio", float("nan")),
+            "environment": lambda result: result["environment"].__setitem__(
+                "ratio", float("nan")
+            ),
+            "run label": lambda result: result["runs"][0]["labels"].__setitem__(
+                "ratio", float("nan")
+            ),
+            "details": lambda result: result["details"].__setitem__(
+                "ratio", float("nan")
+            ),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(name=name):
+                schema_result = sample_result()
+                reference_result = sample_result()
+                mutate(schema_result)
+                mutate(reference_result)
+                with self.assertRaises(WorkloadResultError):
+                    wr.validate_schema_result(schema_result)
+                with self.assertRaises(WorkloadResultError):
+                    wr.validate_result(reference_result)
+
+    def test_schema_errors_include_json_paths(self):
+        result = sample_result()
+        result["environment"]["tool"] = "not-an-object"
+
+        with self.assertRaisesRegex(
+            WorkloadResultError,
+            r"^\$\.environment\.tool: value must be of type object; "
+            r"schema validation error count: 1$",
+        ):
+            wr.validate_schema_result(result)
+
+    def test_schema_validation_bounds_materialized_errors(self):
+        consumed = 0
+
+        class BoundedValidator:
+            def __init__(self, _schema):
+                pass
+
+            def iter_errors(self, _result):
+                nonlocal consumed
+                for _ in range(100_000):
+                    consumed += 1
+                    yield wr.ValidationError("safe")
+
+        with patch.object(wr, "WorkloadResultValidator", BoundedValidator):
+            with self.assertRaisesRegex(
+                WorkloadResultError,
+                r"schema validation error count: at least 11$",
+            ):
+                wr.validate_schema_result({})
+
+        self.assertEqual(consumed, 11)
+
+    def test_schema_errors_preserve_safe_context(self):
+        result = sample_result()
+        del result["workload"]
+        result["format"] = "other"
+        result["status"] = "nope"
+        result["environment"]["tool"] = "not-an-object"
+        result["measurements"]["custom"] = {"unit": "seconds"}
+
+        with self.assertRaises(WorkloadResultError) as raised:
+            wr.validate_schema_result(result)
+
+        message = str(raised.exception)
+        self.assertIn("$: missing required property 'workload'", message)
+        self.assertIn("$.format: value does not match required constant", message)
+        self.assertIn("$.status: value must be one of", message)
+        self.assertIn("$.environment.tool: value must be of type object", message)
+        self.assertIn(
+            "$.measurements.custom: at least one statistic is required", message
+        )
+        self.assertNotIn("other", message)
+        self.assertNotIn("nope", message)
+        self.assertNotIn("not-an-object", message)
+
+    def test_directory_scan_reports_unreadable_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            good = root / "good.json"
+            write_result(sample_result(), good)
+            blocked = root / "blocked"
+
+            def walk(top, onerror=None, **_kwargs):
+                if onerror is not None:
+                    onerror(OSError(13, "Permission denied", str(blocked)))
+                yield str(top), [], ["good.json"]
+
+            with patch.object(wr.os, "walk", side_effect=walk):
+                rows = list(wr.iter_result_files([root]))
+
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0][0], good)
+            self.assertTrue(rows[0][1])
+            self.assertIsNone(rows[0][2])
+            self.assertEqual(
+                rows[1],
+                (
+                    blocked,
+                    None,
+                    f"cannot scan workload result directory {blocked}: "
+                    "Permission denied",
+                ),
+            )
+
+    def test_directory_scan_reports_broken_json_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broken = root / "broken.json"
+            wr.os.symlink(root / "missing-target", broken)
+
+            rows = list(wr.iter_result_files([root]))
+
+            self.assertEqual(
+                rows,
+                [
+                    (
+                        broken,
+                        None,
+                        f"cannot classify workload result candidate {broken}: "
+                        "not a regular file",
+                    )
+                ],
+            )
+
+    def test_directory_scan_reports_json_stat_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            good = root / "a-good.json"
+            write_result(sample_result(), good)
+            blocked = root / "z-blocked.json"
+            blocked.write_text("{}", encoding="utf-8")
+            original_is_file = Path.is_file
+
+            def fail_blocked_is_file(path):
+                if path == blocked:
+                    raise PermissionError(13, "Permission denied")
+                return original_is_file(path)
+
+            with patch.object(Path, "is_file", new=fail_blocked_is_file):
+                rows = list(wr.iter_result_files([root]))
+
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0][0], good)
+            self.assertTrue(rows[0][1])
+            self.assertIsNone(rows[0][2])
+            self.assertEqual(
+                rows[1],
+                (
+                    blocked,
+                    None,
+                    f"cannot classify workload result candidate {blocked}: "
+                    "Permission denied",
+                ),
+            )
+
+    def test_schema_errors_do_not_echo_invalid_values(self):
+        private_value = "PRIVATE-" + ("x" * 500)
+        result = sample_result()
+        result["experiment"] = {
+            "group": "sweep",
+            "metadata": {"prompt": private_value},
+        }
+        result["environment"]["recorded_at"] = "2026-13-99T99:99:99Z"
+
+        with self.assertRaises(WorkloadResultError) as raised:
+            wr.validate_schema_result(result)
+
+        message = str(raised.exception)
+        self.assertIn("$.experiment.metadata.prompt", message)
+        self.assertIn("$.environment.recorded_at", message)
+        self.assertNotIn(private_value, message)
+        self.assertNotIn("2026-13-99", message)
+        self.assertLessEqual(len(message), wr.SCHEMA_ERROR_MESSAGE_MAX_CHARS)
+
+    def test_schema_path_accepts_reference_timestamp_offset_without_colon(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = sample_result()
+            result["environment"]["recorded_at"] = "2026-01-01T00:00:00+0000"
+            path = Path(directory) / "result.json"
+            write_result(result, path)
+
+            self.assertEqual(wr.load_result(path), result)
+            self.assertEqual(list(wr.iter_result_files([path])), [(path, result, None)])
+
+    def test_load_and_directory_paths_use_extended_schema_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "result.json"
+            write_result(sample_result(), path)
+
+            with patch.object(
+                wr,
+                "validate_schema_result",
+                side_effect=lambda value: value,
+            ) as schema_validation:
+                loaded = wr.load_result(path)
+                scanned = list(wr.iter_result_files([root]))
+
+            self.assertEqual(scanned, [(path, loaded, None)])
+            self.assertEqual(schema_validation.call_count, 2)
+            self.assertEqual(
+                [call.args[0] for call in schema_validation.call_args_list],
+                [loaded, loaded],
+            )
+
     def test_frozen_v1_consumer_accepts_extension_skew_and_rejects_core_changes(self):
         if importlib.util.find_spec("jsonschema") is None:
             self.skipTest("jsonschema is not installed")
@@ -1297,7 +1572,11 @@ class TestCliHelpers(unittest.TestCase):
                 "workload=sample kind=benchmark producer=test status=partial runs=2 errors=0\n",
                 stdout.getvalue(),
             )
-            self.assertIn("INVALID: result must be an object", stderr.getvalue())
+            self.assertIn(
+                "INVALID: $: value must be of type object; "
+                "schema validation error count: 1",
+                stderr.getvalue(),
+            )
             grouped = Path(directory) / "grouped.json"
             write_result(
                 sample_result(),

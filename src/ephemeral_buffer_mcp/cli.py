@@ -278,6 +278,11 @@ def _report_success(response: dict) -> None:
         )
 
 
+def _normalized_exit_code(exit_code: int) -> int:
+    """Map a negative signal return to the conventional shell exit status."""
+    return 128 - exit_code if exit_code < 0 else exit_code
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Pipe output into Ephemeral Buffer MCP server for hybrid search and agent analysis."
@@ -368,7 +373,12 @@ def main():
                 f"\n[ephbuf] Command timed out after {args.timeout_seconds:g}s",
                 file=sys.stderr,
             )
-        sys.exit(exit_code if res.get("status") == "ok" else max(exit_code, 1))
+        normalized_exit_code = _normalized_exit_code(exit_code)
+        sys.exit(
+            normalized_exit_code
+            if res.get("status") == "ok"
+            else max(normalized_exit_code, 1)
+        )
 
     # Otherwise read from stdin (piped input)
     if not sys.stdin.isatty():

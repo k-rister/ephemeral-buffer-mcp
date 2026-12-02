@@ -482,10 +482,11 @@ prompts, transcripts, commands, captures, or user content. Do not commit agent
 records or generated captures; share only the aggregate summary after privacy
 review.
 
-The Codex runner writes records schema v12. Resume checks bind to the timeout,
+The Codex runner writes records schema v14. Resume checks bind to the timeout,
 effective sandbox, and privacy-safe MCP launch fingerprint so a staged run
-cannot mix execution protocols. Schema-v10 and schema-v11 records remain
-readable for summaries but cannot be resumed under v12.
+cannot mix execution protocols. Records from every schema version before v14
+remain readable for summaries but cannot be resumed or extended by the v14
+runner.
 
 The repository includes a Codex CLI adapter for executing that protocol. The
 selected Codex profile supplies the model. The adapter creates a fresh fixture
@@ -726,7 +727,7 @@ invocation flag remains separate. Records include exit code, failure reason,
 MCP-specific tool-call count, provider-reported input/output token counts, and
 every provider usage sample when Codex emits them. They break the observable
 context proxy into prompt and output byte components. Version-1 through
-version-12 records remain readable. Criterion scores are unavailable for
+version-14 records remain readable. Criterion scores are unavailable for
 versions 1 through 6; task-success and affirmative retrieval scores are
 unavailable for versions 1 through 5. Missing values are not inferred from
 invocation status or marker-only scoring. Missing provider metrics are

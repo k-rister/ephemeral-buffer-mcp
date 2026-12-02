@@ -12,8 +12,10 @@ tracking file names by hand.
 Failed, timed-out, and partial documents are listed with their status and
 errors; documents that do not satisfy the format are listed as ``invalid``
 with the reason and make the command exit with status 1, so a broken file is
-never mistaken for an absent one.  JSON files under a directory that are not
-workload results (producer records, schedules, manifests) are ignored.
+never mistaken for an absent one.  Parseable JSON files under a directory that
+are not workload results (producer records, schedules, manifests) are ignored;
+unreadable, invalid UTF-8, or malformed ``*.json`` candidates are reported as
+invalid.
 
 ``--format paths`` prints only the selected paths, in listing order, for use
 in shell substitution with ``compare_workload_results.py``.  ``--format json``
@@ -209,7 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="List coding-agent workload result documents by experiment group and metadata.",
         epilog=(
-            "Directories are searched recursively for *.json workload results; other JSON files are ignored. "
+            "Directories are searched recursively for *.json workload results; parseable non-result JSON is ignored, while unreadable or malformed JSON is reported as invalid. "
             f"Conventional metadata keys: {', '.join(wr.CANONICAL_METADATA)}."
         ),
     )

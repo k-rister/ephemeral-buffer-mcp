@@ -21,9 +21,17 @@ EPHEMERAL_TEST_EMBEDDINGS=1 .venv/bin/python -m benchmarks.benchmark_latency \
 The document is a `coding-agent-workload-result` (format version 1). It is
 tool- and task-agnostic: it records *what* was measured, never how, so a
 consumer does not need to know about embeddings, BM25, or any other producer
-mechanism. The reference validator is `benchmarks/workload_results.py` (also
-usable as a CLI, as above) and the same contract is published as JSON Schema
-in `benchmarks/schemas/workload_result.schema.json`.
+mechanism. The reference validator is `benchmarks.workload_results.py` (also
+usable as a CLI, as above). The same contract is published as JSON Schema in
+`benchmarks/schemas/workload_result.schema.json`; its `x-*` semantic
+annotations are interpreted by `WorkloadResultValidator`. A stock Draft 2020-12
+validator ignores those annotations. Raw `WorkloadResultValidator(SCHEMA)` is a
+schema building block, not a complete substitute for the reference validator:
+it does not enforce every reference invariant, including unique run IDs,
+`experiment.metadata.started_at` parsing, and finite values in every open
+numeric map. Schema-only consumers must use `validate_schema_result`, which
+runs the extended schema validator and the reference invariants; consumers that
+do not need JSON Schema may use the reference validator directly.
 
 The fixed result structure is closed. Adding a field to the result envelope,
 workload descriptor, run, measurement, phase, or experiment record requires a
@@ -303,8 +311,10 @@ AGENT_AB_EXPERIMENT=policy-ab AGENT_AB_VARIANT=summarize-first \
 ```
 
 **List.** `list_workload_results.py` searches files and directories
-(recursively) for result documents, ignores other JSON files such as records
-and schedules, and prints one row per document with its group, status, run
+(recursively) for result documents, ignores parseable JSON files that are not
+workload results (such as records and schedules), and reports unreadable,
+invalid UTF-8, or malformed `.json` candidates as invalid. It prints one row
+per document with its group, status, run
 count, time, and metadata. `--group NAME` and `--where KEY=VALUE` filter by
 group and metadata, `--workload NAME` and `--status STATUS` narrow further,
 `--field KEY` shows chosen metadata keys as columns, and `--runs` lists every

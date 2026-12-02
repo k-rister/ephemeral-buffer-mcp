@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/k-rister/ephemeral-buffer-mcp/workload_result.schema.json",
   "title": "Coding-agent workload result",
-  "description": "Versioned, tool-agnostic measurements of one benchmark, evaluation, or agent run. Fixed structural records are closed and versioned; designated data maps are extensible. workload_results.py is the reference validator; this schema covers the structure but cannot enforce unique run ids.",
+  "description": "Versioned, tool-agnostic measurements of one benchmark, evaluation, or agent run. Fixed structural records are closed and versioned; designated data maps are extensible. workload_results.py is the reference validator. The x-* semantic annotations require WorkloadResultValidator; stock Draft 2020-12 validators ignore them. Raw WorkloadResultValidator is a schema building block and does not enforce every reference invariant, such as unique run ids, experiment.metadata.started_at parsing, and finite values in every open numeric map. Complete consumers must use validate_schema_result or the reference validator.",
   "type": "object",
   "required": ["format", "format_version", "workload", "environment", "status", "errors", "measurements", "runs"],
   "additionalProperties": false,
@@ -37,7 +37,7 @@
         "recorded_at": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$",
+      "x-iso8601-timestamp": true,
           "description": "Timezone-aware ISO 8601 UTC timestamp"
         },
         "tool": {
@@ -66,10 +66,12 @@
         "metadata": {
           "type": "object",
           "description": "Extensible scalar metadata map",
+      "x-credential-redacted": true,
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {
             "type": ["string", "number", "boolean", "null"],
             "maxLength": 256,
+        "x-finite-number": true,
             "description": "Identifiers only, never prompts or content; keys that name credentials hold \"[redacted]\". Conventional keys: task_type, repository_revision, agent_configuration, model, tool_version, variant, environment, workload_size, started_at"
           }
         }
@@ -80,7 +82,7 @@
   "$defs": {
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "status": {"enum": ["success", "failure", "timeout", "error", "partial"]},
-    "statistic": {"type": ["number", "null"], "description": "null means unavailable, never zero"},
+    "statistic": {"type": ["number", "null"], "x-finite-number": true, "description": "null means unavailable, never zero"},
     "measurement": {
       "type": "object",
       "required": ["unit"],

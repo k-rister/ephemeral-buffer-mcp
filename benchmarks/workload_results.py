@@ -64,6 +64,8 @@ import statistics
 import subprocess
 import sys
 import tomllib
+import jsonschema
+from jsonschema.exceptions import ValidationError
 from importlib import metadata as _metadata
 from pathlib import Path
 from typing import Any, Iterable, TextIO
@@ -71,7 +73,11 @@ from typing import Any, Iterable, TextIO
 FORMAT = "coding-agent-workload-result"
 FORMAT_VERSION = 1
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "workload_result.schema.json"
+SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 PROJECT_NAME = "ephemeral-buffer-mcp"
+SCHEMA_ERROR_PATH_MAX_CHARS = 256
+SCHEMA_ERROR_MAX_COUNT = 10
+SCHEMA_ERROR_MESSAGE_MAX_CHARS = 4096
 
 UNITS = ("seconds", "bytes", "count", "tokens", "ratio", "per_second", "score")
 STATISTICS = ("value", "sum", "mean", "median", "min", "max", "p95", "stdev")
@@ -232,6 +238,126 @@ def parse_timestamp(text: str) -> _datetime.datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else None
+
+
+def _schema_iso8601_timestamp(validator, value, instance, schema):
+    if value and not (
+        isinstance(instance, str) and parse_timestamp(instance) is not None
+    ):
+        yield ValidationError("value must be a timezone-aware ISO 8601 timestamp")
+
+
+def _schema_finite_number(validator, value, instance, schema):
+    if value and isinstance(instance, float) and not math.isfinite(instance):
+        yield ValidationError("value must be a finite number")
+
+
+def _schema_credential_redacted(validator, value, instance, schema):
+    if not value or not isinstance(instance, dict):
+        return
+    for key, item in instance.items():
+        if isinstance(key, str) and is_sensitive_metadata_key(key) and item != REDACTED:
+            yield ValidationError(
+                "credential-like metadata key must be omitted or redacted"
+            )
+
+
+WorkloadResultValidator = jsonschema.validators.extend(
+    jsonschema.Draft202012Validator,
+    {
+        "x-iso8601-timestamp": _schema_iso8601_timestamp,
+        "x-finite-number": _schema_finite_number,
+        "x-credential-redacted": _schema_credential_redacted,
+    },
+)
+
+_SCHEMA_ERROR_MESSAGES = {
+    "required": "missing required property",
+    "type": "value type is invalid",
+    "minLength": "value is too short",
+    "maxLength": "value is too long",
+    "pattern": "value does not match the required format",
+    "format": "value does not match the required format",
+    "const": "value does not match the required constant",
+    "enum": "value is not one of the allowed values",
+    "additionalProperties": "unexpected property",
+    "propertyNames": "property name is invalid",
+    "minItems": "too few items",
+    "maxItems": "too many items",
+    "uniqueItems": "items must be unique",
+    "minimum": "value is below the minimum",
+    "maximum": "value is above the maximum",
+    "exclusiveMinimum": "value is at or below the exclusive minimum",
+    "exclusiveMaximum": "value is at or above the exclusive maximum",
+    "multipleOf": "value is not a multiple of the required value",
+    "x-iso8601-timestamp": "value must be a timezone-aware ISO 8601 timestamp",
+    "x-finite-number": "value must be a finite number",
+    "x-credential-redacted": (
+        "credential-like metadata key must be omitted or redacted"
+    ),
+}
+
+
+def _schema_error_detail(error: ValidationError) -> str:
+    validator = error.validator
+    value = error.validator_value
+    if validator == "required":
+        required = re.fullmatch(r"'([^']+)' is a required property", error.message)
+        if required:
+            return f"missing required property {required.group(1)!r}"
+    elif validator == "type":
+        expected = value if isinstance(value, list) else [value]
+        return "value must be of type " + " or ".join(str(item) for item in expected)
+    elif validator == "const":
+        return f"value does not match required constant {value!r}"
+    elif validator == "enum":
+        return "value must be one of " + ", ".join(repr(item) for item in value)
+    elif validator == "minLength":
+        return f"value must be at least {value} characters"
+    elif validator == "maxLength":
+        return f"value must be at most {value} characters"
+    elif validator == "anyOf":
+        return "at least one statistic is required"
+    return _SCHEMA_ERROR_MESSAGES.get(validator, "schema validation failed")
+
+
+def _schema_error_message(
+    errors: list[ValidationError], error_count: int, *, at_least: bool = False
+) -> str:
+    messages = [
+        f"{error.json_path[:SCHEMA_ERROR_PATH_MAX_CHARS]}: "
+        f"{_schema_error_detail(error)}"
+        for error in errors
+    ]
+    count = f"at least {error_count}" if at_least else str(error_count)
+    messages.append(f"schema validation error count: {count}")
+    return "; ".join(messages)[:SCHEMA_ERROR_MESSAGE_MAX_CHARS]
+
+
+def _collect_schema_errors(
+    errors: Iterable[ValidationError],
+) -> tuple[list[ValidationError], int, bool]:
+    retained: list[ValidationError] = []
+    count = 0
+    overflow = False
+    for error in errors:
+        count += 1
+        if count > SCHEMA_ERROR_MAX_COUNT:
+            overflow = True
+            break
+        retained.append(error)
+    return retained, count, overflow
+
+
+def validate_schema_result(result: Any) -> dict[str, Any]:
+    """Validate the structural schema and its semantic invariants."""
+    validator = WorkloadResultValidator(SCHEMA)
+    retained, count, overflow = _collect_schema_errors(validator.iter_errors(result))
+    if count:
+        raise WorkloadResultError(
+            _schema_error_message(retained, count, at_least=overflow)
+        )
+    return validate_result(result)
 
 
 def parse_key_value(text: str, where: str = "metadata") -> tuple[str, Any]:
@@ -937,9 +1063,9 @@ def load_result(path: Path) -> dict[str, Any]:
     """Read and validate a workload result file."""
     try:
         value = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeError) as exc:
         raise WorkloadResultError(f"cannot read workload result {path}: {exc}") from exc
-    return validate_result(value)
+    return validate_schema_result(value)
 
 
 def add_result_argument(parser: argparse.ArgumentParser) -> None:
@@ -1083,44 +1209,87 @@ def format_table(rows: list[list[str]], headers: list[str]) -> list[str]:
     return lines
 
 
+def _reject_json_constant(value: str):
+    raise ValueError(f"non-standard JSON constant {value}")
+
+
+def _walk_result_files(root: Path) -> Iterable[tuple[Path, str | None]]:
+    traversal_errors: list[OSError] = []
+    for directory, directories, filenames in os.walk(
+        root, onerror=traversal_errors.append
+    ):
+        directories.sort()
+        for filename in sorted(filenames):
+            if not filename.endswith(".json"):
+                continue
+            candidate = Path(directory) / filename
+            try:
+                is_file = candidate.is_file()
+            except OSError as exc:
+                reason = exc.strerror or str(exc)
+                yield (
+                    candidate,
+                    f"cannot classify workload result candidate {candidate}: {reason}",
+                )
+                continue
+            if is_file:
+                yield candidate, None
+            else:
+                yield (
+                    candidate,
+                    f"cannot classify workload result candidate {candidate}: "
+                    "not a regular file",
+                )
+    for error in traversal_errors:
+        failed_path = Path(error.filename or root)
+        reason = error.strerror or str(error)
+        yield (
+            failed_path,
+            f"cannot scan workload result directory {failed_path}: {reason}",
+        )
+
+
 def iter_result_files(
     paths: Iterable[str | os.PathLike[str]],
 ) -> Iterable[tuple[Path, dict[str, Any] | None, str | None]]:
     """Yield ``(path, result, error)`` for every result document under ``paths``.
 
     A file is loaded as written.  A directory is searched recursively for
-    ``*.json`` files, and only those that are ``coding-agent-workload-result``
-    documents are yielded; other JSON files (producer records, schedules,
-    manifests) are ignored.  A document that fails validation is yielded with
-    ``result`` set to ``None`` and the error text, never silently dropped.
+    ``*.json`` files; parseable files that are not ``coding-agent-workload-result``
+    documents are ignored.  Unreadable, invalid UTF-8, or malformed ``*.json``
+    candidates and documents that fail validation are yielded with ``result``
+    set to ``None`` and the error text, never silently dropped.
     """
     for item in paths:
         path = Path(item)
         if path.is_dir():
-            candidates = sorted(
-                candidate for candidate in path.rglob("*.json") if candidate.is_file()
-            )
+            entries = _walk_result_files(path)
             explicit = False
         else:
-            candidates = [path]
+            entries = [(path, None)]
             explicit = True
-        for candidate in candidates:
+        for candidate, scan_error in entries:
+            if scan_error is not None:
+                yield candidate, None, scan_error
+                continue
             try:
-                value = json.loads(candidate.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                if explicit:
-                    yield (
-                        candidate,
-                        None,
-                        f"cannot read workload result {candidate}: {exc}",
-                    )
+                value = json.loads(
+                    candidate.read_text(encoding="utf-8"),
+                    parse_constant=_reject_json_constant,
+                )
+            except (OSError, UnicodeError, ValueError) as exc:
+                yield (
+                    candidate,
+                    None,
+                    f"cannot read workload result {candidate}: {exc}",
+                )
                 continue
             if not explicit and not (
                 isinstance(value, dict) and value.get("format") == FORMAT
             ):
                 continue
             try:
-                yield candidate, validate_result(value), None
+                yield candidate, validate_schema_result(value), None
             except WorkloadResultError as exc:
                 yield candidate, None, str(exc)
 
