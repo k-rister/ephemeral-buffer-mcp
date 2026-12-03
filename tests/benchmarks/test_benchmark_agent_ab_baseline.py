@@ -180,6 +180,50 @@ class TestAgentAbBaseline(unittest.TestCase):
             "baseline records_schema_version must be an integer",
         )
 
+    def test_non_integer_baseline_scalar_fields_are_rejected_by_both_loaders(self):
+        summary = summary_fixture()
+        cases = (
+            ("repetitions", True, "baseline repetitions must be a positive integer"),
+            ("repetitions", 2.0, "baseline repetitions must be a positive integer"),
+            ("schema_version", True, "baseline schema version is invalid"),
+            ("schema_version", 1.0, "baseline schema version is invalid"),
+            (
+                "records_schema_version",
+                True,
+                "baseline records_schema_version must be an integer",
+            ),
+            (
+                "records_schema_version",
+                14.0,
+                "baseline records_schema_version must be an integer",
+            ),
+        )
+        for field, value, message in cases:
+            baseline = build_baseline(summary)
+            baseline[field] = value
+            with self.subTest(field=field, value=value):
+                self.assert_threshold_rejected_by_both_loaders(
+                    summary, baseline, message
+                )
+
+    def test_invalid_baseline_protocol_metadata_is_rejected_by_both_loaders(self):
+        summary = summary_fixture()
+        cases = (
+            ("not-an-object", "baseline protocol metadata is required"),
+            ({}, "baseline protocol field model_config is required"),
+            (
+                {"model_config": "model"},
+                "baseline protocol field repository_fixture is required",
+            ),
+        )
+        for protocol, message in cases:
+            baseline = build_baseline(summary)
+            baseline["protocol"] = protocol
+            with self.subTest(protocol=protocol):
+                self.assert_threshold_rejected_by_both_loaders(
+                    summary, baseline, message
+                )
+
     def test_nonfinite_baseline_metrics_cannot_bypass_higher_is_better_gate(self):
         summary = summary_fixture()
         changed = copy.deepcopy(summary)
