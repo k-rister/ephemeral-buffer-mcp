@@ -319,8 +319,9 @@ environment changes, or arbitrary shell logic, so normal command validation
 and user intent checks remain necessary.
 
 For all capture tools, `content_type` accepts `auto` (default), `diff`, `log`, or `text`; other values are rejected.
-An omitted `label` is empty for `capture_text`, the file basename for
-`capture_file`, and `consolidated captures` for `consolidate_captures`.
+An omitted `label` is generated as `Capture #N` for `capture_text`, where `N`
+is the capture sequence number; the file basename is used for `capture_file`,
+and `consolidated captures` is used for `consolidate_captures`.
 `execute_and_capture` prefixes its label with `cmd: `; when the label is
 omitted, it is derived from the first 40 characters of the command, with an
 ellipsis when the command is longer.
