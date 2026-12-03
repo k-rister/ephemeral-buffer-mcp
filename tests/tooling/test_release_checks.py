@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -470,6 +471,46 @@ class TestReleaseChecks(unittest.TestCase):
     def test_cli_requires_a_tag(self):
         with self.assertRaises(SystemExit):
             run([])
+
+    def test_cli_defaults_are_anchored_to_the_repository_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous_directory = os.getcwd()
+            os.chdir(directory)
+            try:
+                with (
+                    patch(
+                        "scripts.release_checks.package_version",
+                        return_value="1.2.3",
+                    ) as package_version,
+                    patch(
+                        "scripts.release_checks.validate_metadata"
+                    ) as validate_metadata,
+                    patch(
+                        "scripts.release_checks.validate_distribution_metadata"
+                    ) as validate_distribution,
+                    patch(
+                        "scripts.release_checks.git",
+                        side_effect=["tag", "main", ""],
+                    ),
+                    patch("scripts.release_checks.is_ancestor", return_value=True),
+                    patch("sys.stdout", io.StringIO()),
+                ):
+                    result = run(["--tag", "v1.2.3"])
+            finally:
+                os.chdir(previous_directory)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            package_version.call_args.args[0], REPOSITORY_ROOT / "pyproject.toml"
+        )
+        self.assertEqual(
+            validate_distribution.call_args.args[0],
+            REPOSITORY_ROOT / "pyproject.toml",
+        )
+        self.assertEqual(
+            validate_metadata.call_args.args[2],
+            (REPOSITORY_ROOT / "CHANGELOG.md").read_text(encoding="utf-8"),
+        )
 
     def test_script_entrypoint_runs_successfully(self):
         tag = f"v{package_version(REPOSITORY_ROOT / 'pyproject.toml')}"

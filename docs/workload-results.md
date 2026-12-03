@@ -78,9 +78,10 @@ Consumers should treat unrecognized entries in those maps as opaque data.
 - `workload.name` identifies the measurement and `workload.parameters` holds
   everything needed to repeat it (sizes, seeds, modes, option overrides);
   `environment` explains why two results may legitimately differ.
-- `environment.recorded_at` is a timezone-aware ISO 8601 UTC timestamp, such as
-  `2026-09-18T15:00:00+00:00` or `2026-09-18T15:00:00Z`; a value without a UTC
-  offset is rejected.
+- `environment.recorded_at` is a timezone-aware ISO 8601 timestamp with any UTC
+  offset (`Z` accepted), such as `2026-09-18T15:00:00+00:00`,
+  `2026-09-18T10:00:00-05:00`, or `2026-09-18T15:00:00Z`; a value without an
+  offset is rejected. Ordering normalizes timestamps to UTC.
 - Each **run** is one comparable unit of work with a stable `id`, descriptive
   `labels` (`cache_state`, `mode`, `task_id`, `repetition`, `line_count`,
   `profile`, ...), a `status` of `success`, `failure`, `timeout`, `error`, or
@@ -378,11 +379,13 @@ document claims the requested group; stale or broken files in other groups do
 not block the comparison (the listing still reports them). Several group
 references into one directory scan it once.
 
-**Sensitive metadata.** Metadata keys that name credentials (`token`, `key`,
-`password`, `secret`, `credentials`, `authorization`, `bearer`, or any
-`*_token` or `*_key`) are stored as `[redacted]` by every producer, the
-validator rejects a document that carries a real value under such a key, and
-`--redact KEY` stores `[redacted]` for any other key whose value should not
+**Sensitive metadata.** Metadata keys are treated as credentials when they are
+exactly `token` or `key`, end with `_token` or `_key`, or contain one of the
+underscore-separated parts `secret`, `secrets`, `password`, `passwd`,
+`credential`, `credentials`, `apikey`, `authorization`, or `bearer`. Such keys
+are stored as `[redacted]` by every producer, the validator rejects a document
+that carries a real value under such a key, and `--redact KEY` stores
+`[redacted]` for any other key whose value should not
 leave the machine (the key stays visible so readers know it was set). The
 listing tool's `--redact KEY` masks a value in its output without changing the
 file. Metadata that should not be recorded at all is simply not passed; the

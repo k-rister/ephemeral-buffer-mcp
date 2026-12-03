@@ -32,6 +32,7 @@ class _Metrics:
 class TestToolInstrumentation(unittest.TestCase):
     def test_mcp_dispatch_uses_raw_client_argument_names(self):
         context = create_service_context()
+        self.addCleanup(context.close)
         app = create_mcp_server(context)
         events = []
         oversized_query = "x" * (SEARCH_QUERY_MAX_BYTES + 1)

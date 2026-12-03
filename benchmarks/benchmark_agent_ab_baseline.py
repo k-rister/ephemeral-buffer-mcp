@@ -109,6 +109,30 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
+def _is_strict_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_protocol(protocol: Any, where: str) -> None:
+    if not isinstance(protocol, dict):
+        raise ValueError(f"{where} protocol metadata is required")
+    for field in (
+        "model_config",
+        "repository_fixture",
+        "environment",
+        "reset_policy",
+        "agent_adapter",
+    ):
+        if not isinstance(protocol.get(field), str) or not protocol[field].strip():
+            raise ValueError(f"{where} protocol field {field} is required")
+    for field in ("embedding_mode", "embedding_model", "embedding_cache"):
+        value = protocol.get(field)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError(
+                f"{where} protocol field {field} must be a non-empty identifier"
+            )
+
+
 def _assert_private(value: Any) -> None:
     if isinstance(value, dict):
         if FORBIDDEN_KEYS.intersection(value):
@@ -149,33 +173,12 @@ def _summary_metric(summary: dict[str, Any], mode: str, metric: str) -> float | 
 def _validate_summary(summary: dict[str, Any]) -> None:
     if summary.get("benchmark") != "agent-ab":
         raise ValueError("summary benchmark must be agent-ab")
-    if not isinstance(summary.get("protocol"), dict):
-        raise ValueError("summary protocol metadata is required")
-    for field in (
-        "model_config",
-        "repository_fixture",
-        "environment",
-        "reset_policy",
-        "agent_adapter",
-    ):
-        if (
-            not isinstance(summary["protocol"].get(field), str)
-            or not summary["protocol"][field].strip()
-        ):
-            raise ValueError(f"summary protocol field {field} is required")
-    if not isinstance(summary.get("repetitions"), int) or summary["repetitions"] < 1:
-        raise ValueError("summary repetitions must be positive")
+    _validate_protocol(summary.get("protocol"), "summary")
+    if not _is_strict_integer(summary.get("repetitions")) or summary["repetitions"] < 1:
+        raise ValueError("summary repetitions must be a positive integer")
     records_schema_version = summary.get("records_schema_version", 1)
-    if isinstance(records_schema_version, bool) or not isinstance(
-        records_schema_version, int
-    ):
+    if not _is_strict_integer(records_schema_version):
         raise ValueError("summary records_schema_version must be an integer")
-    for field in ("embedding_mode", "embedding_model", "embedding_cache"):
-        value = summary["protocol"].get(field)
-        if value is not None and (not isinstance(value, str) or not value.strip()):
-            raise ValueError(
-                f"summary protocol field {field} must be a non-empty identifier"
-            )
     _assert_private(summary)
 
 
@@ -319,18 +322,24 @@ def compare_summary(
 def load_baseline_dict(baseline: dict[str, Any]) -> dict[str, Any]:
     """Validate an in-memory baseline using the same rules as file loading."""
     if (
-        baseline.get("schema_version") != SCHEMA_VERSION
-        or baseline.get("benchmark") != BENCHMARK
+        not _is_strict_integer(baseline.get("schema_version"))
+        or baseline["schema_version"] != SCHEMA_VERSION
     ):
-        raise ValueError("baseline schema or benchmark name is invalid")
+        raise ValueError("baseline schema version is invalid")
+    if baseline.get("benchmark") != BENCHMARK:
+        raise ValueError("baseline benchmark name is invalid")
+    _validate_protocol(baseline.get("protocol"), "baseline")
+    if (
+        not _is_strict_integer(baseline.get("repetitions"))
+        or baseline["repetitions"] < 1
+    ):
+        raise ValueError("baseline repetitions must be a positive integer")
     if not isinstance(baseline.get("metrics"), dict) or not isinstance(
         baseline.get("thresholds"), dict
     ):
         raise ValueError("baseline metrics and thresholds are required")
     records_schema_version = baseline.get("records_schema_version", 1)
-    if isinstance(records_schema_version, bool) or not isinstance(
-        records_schema_version, int
-    ):
+    if not _is_strict_integer(records_schema_version):
         raise ValueError("baseline records_schema_version must be an integer")
     _validate_thresholds(baseline["thresholds"])
     for mode in MODES:

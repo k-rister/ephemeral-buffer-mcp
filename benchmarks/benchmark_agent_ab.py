@@ -1008,6 +1008,10 @@ def validate_records(
     ):
         raise ValueError("records task_rubric_version does not match schedule")
     records_schema_version = payload.get("records_schema_version", 1)
+    if isinstance(records_schema_version, bool) or not isinstance(
+        records_schema_version, int
+    ):
+        raise ValueError("records schema version must be an integer")
     if records_schema_version not in range(1, RECORDS_SCHEMA_VERSION + 1):
         raise ValueError("records schema version is unsupported")
     _validate_protocol(payload.get("protocol"), records_schema_version)

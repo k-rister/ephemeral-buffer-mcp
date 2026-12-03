@@ -4,6 +4,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Tighten agent A/B integer and protocol validation, anchor release-check
+  defaults to the repository root, and clarify capture-label, timestamp, and
+  sensitive-key documentation.
 - Reject conflicting benchmark run-mode options, compare agent A/B environment and
   reset-policy metadata, and advertise only macOS and Linux package support.
 - Add a scoped mypy 2.4.1 pilot for protocol and payload contract modules,

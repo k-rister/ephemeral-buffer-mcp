@@ -243,8 +243,12 @@ def run(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--main-ref", default="origin/main", help="Fetched default-branch ref"
     )
-    parser.add_argument("--pyproject", type=Path, default=Path("pyproject.toml"))
-    parser.add_argument("--changelog", type=Path, default=Path("CHANGELOG.md"))
+    parser.add_argument(
+        "--pyproject", type=Path, default=REPOSITORY_ROOT / "pyproject.toml"
+    )
+    parser.add_argument(
+        "--changelog", type=Path, default=REPOSITORY_ROOT / "CHANGELOG.md"
+    )
     args = parser.parse_args(argv)
 
     try:

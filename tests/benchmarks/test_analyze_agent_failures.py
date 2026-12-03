@@ -11,8 +11,6 @@ from benchmarks.analyze_agent_failures import (
     build_analysis,
 )
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-
 
 def records_payload(runs, schedule=None):
     if schedule is None:

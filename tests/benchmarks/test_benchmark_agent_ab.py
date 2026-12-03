@@ -1335,6 +1335,16 @@ class TestAgentAbBenchmark(unittest.TestCase):
         ):
             validate_records(payload, schedule)
 
+    def test_records_schema_version_requires_a_true_integer(self):
+        schedule, payload = _scored_records_payload()
+        for value in (True, 1.0, "1"):
+            payload["records_schema_version"] = value
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    ValueError, "records schema version must be an integer"
+                ):
+                    validate_records(payload, schedule)
+
     def test_line_reference_diagnostics_are_validated_and_legacy_v11_is_readable(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         record = next(

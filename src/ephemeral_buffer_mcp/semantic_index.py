@@ -911,7 +911,7 @@ class SemanticIndexCoordinator:
         The caller holds ``self._lock``.  A running job finishes on its own
         and skips publishing for an evicted capture.  A cancelled job runs no
         worker cleanup, so its waiters are released here: one past its budget
-        has already answered, and ``_await_semantic_index`` keeps a bounded
+        has already answered, and ``await_semantic_index`` keeps a bounded
         waiter from indexing inline.  Reached from eviction, ``clear``, and
         ``shutdown``; the capture is still buffered when clearing all captures
         (it is marked evicted right after) or at shutdown (it then stays
