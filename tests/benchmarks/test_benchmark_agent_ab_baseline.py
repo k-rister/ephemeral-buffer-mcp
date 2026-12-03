@@ -224,6 +224,21 @@ class TestAgentAbBaseline(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("protocol.embedding_mode changed", result["regressions"][0])
 
+    def test_compare_rejects_environment_and_reset_policy_changes(self):
+        changes = (
+            ("environment", "different-environment"),
+            ("reset_policy", "different-reset-policy"),
+        )
+        for field, value in changes:
+            with self.subTest(field=field):
+                summary = summary_fixture()
+                baseline = build_baseline(summary)
+                changed = copy.deepcopy(summary)
+                changed["protocol"][field] = value
+                result = compare_summary(changed, baseline)
+                self.assertFalse(result["passed"])
+                self.assertIn(f"protocol.{field} changed", result["regressions"][0])
+
     def test_compare_rejects_rubric_version_change(self):
         summary = summary_fixture()
         baseline = build_baseline(summary)

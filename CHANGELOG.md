@@ -4,6 +4,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Reject conflicting benchmark run-mode options, compare agent A/B environment and
+  reset-policy metadata, and advertise only macOS and Linux package support.
 - Add a scoped mypy 2.4.1 pilot for protocol and payload contract modules,
   including the Pydantic plugin, CI enforcement, and typed contract helpers.
 - Normalize CLI signal exits, close execution reservation and record-status gaps,

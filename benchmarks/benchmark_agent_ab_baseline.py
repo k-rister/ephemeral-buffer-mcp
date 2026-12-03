@@ -265,6 +265,8 @@ def compare_summary(
     for field in (
         "model_config",
         "repository_fixture",
+        "environment",
+        "reset_policy",
         "agent_adapter",
         "embedding_mode",
         "embedding_model",

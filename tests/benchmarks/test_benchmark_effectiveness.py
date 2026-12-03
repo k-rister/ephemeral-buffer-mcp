@@ -414,11 +414,53 @@ class TestEffectivenessBenchmark(unittest.TestCase):
         self.assertEqual(result["workload"]["parameters"]["mode"], "baseline")
         self.assertEqual(json.loads(stderr.getvalue())["mode"], "baseline")
 
-    def test_summary_and_ab_runs_are_mutually_exclusive(self):
-        argv = ["benchmark_effectiveness.py", "--summary", "--ab-runs", "1"]
-        with patch("sys.argv", argv):
-            with self.assertRaises(SystemExit):
-                benchmark_effectiveness.main()
+    def test_run_mode_arguments_are_mutually_exclusive(self):
+        argvs = (
+            ["benchmark_effectiveness.py", "--summary", "--ab-runs", "1"],
+            ["benchmark_effectiveness.py", "--summary", "--consolidation-runs", "1"],
+            [
+                "benchmark_effectiveness.py",
+                "--ab-runs",
+                "1",
+                "--consolidation-runs",
+                "1",
+            ],
+        )
+        for argv in argvs:
+            with self.subTest(argv=argv):
+                with (
+                    patch("sys.argv", argv),
+                    patch("sys.stderr", new_callable=io.StringIO),
+                ):
+                    with self.assertRaises(SystemExit):
+                        benchmark_effectiveness.main()
+
+    def test_cli_dispatches_selected_run_mode(self):
+        cases = (
+            ("run_benchmark", (("both",), {}), []),
+            ("run_summary_benchmark", ((), {}), ["--summary"]),
+            (
+                "run_ab_evaluation",
+                ((3, 20260907), {}),
+                ["--ab-runs", "3"],
+            ),
+            (
+                "run_consolidation_benchmark",
+                ((4, 20260907), {}),
+                ["--consolidation-runs", "4"],
+            ),
+        )
+        for function_name, expected_call, arguments in cases:
+            with self.subTest(function_name=function_name):
+                with patch("sys.argv", ["benchmark_effectiveness.py", *arguments]):
+                    with patch.object(
+                        benchmark_effectiveness,
+                        function_name,
+                        return_value={"selected": function_name},
+                    ) as selected:
+                        benchmark_effectiveness.main()
+                self.assertEqual(selected.call_args.args, expected_call[0])
+                self.assertEqual(selected.call_args.kwargs, expected_call[1])
 
 
 if __name__ == "__main__":

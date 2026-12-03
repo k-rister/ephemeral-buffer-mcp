@@ -1360,7 +1360,7 @@ def main() -> None:
         action="store_true",
         help="Measure compact capture summaries for representative agent outcomes",
     )
-    parser.add_argument(
+    run_mode.add_argument(
         "--consolidation-runs",
         type=int,
         help="Run sequential-vs-consolidated evaluation this many times",

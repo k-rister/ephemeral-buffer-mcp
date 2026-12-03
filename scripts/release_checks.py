@@ -24,6 +24,10 @@ CHANGELOG_HEADING = re.compile(
     r"^##\s+(?:\[(?P<bracketed>[^\]]+)\]|(?P<plain>\S+))(?:\s+-\s+(?P<label>.*))?\s*$"
 )
 CHANGELOG_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SUPPORTED_OPERATING_SYSTEM_CLASSIFIERS = {
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+}
 
 
 def tag_version(tag: str) -> str:
@@ -88,7 +92,22 @@ def validate_distribution_metadata(
             raise ReleaseCheckError(
                 f"{expected_names[kind]} must require Python >=3.11"
             )
-        if "Programming Language :: Python :: 3.10" in project.get("classifiers", []):
+        classifiers = project.get("classifiers", [])
+        if not isinstance(classifiers, list):
+            raise ReleaseCheckError(
+                f"{expected_names[kind]} classifiers must be a list"
+            )
+        operating_system_classifiers = {
+            classifier
+            for classifier in classifiers
+            if isinstance(classifier, str)
+            and classifier.startswith("Operating System ::")
+        }
+        if operating_system_classifiers != SUPPORTED_OPERATING_SYSTEM_CLASSIFIERS:
+            raise ReleaseCheckError(
+                f"{expected_names[kind]} must advertise only macOS and Linux support"
+            )
+        if "Programming Language :: Python :: 3.10" in classifiers:
             raise ReleaseCheckError(
                 f"{expected_names[kind]} must not advertise Python 3.10 support"
             )
