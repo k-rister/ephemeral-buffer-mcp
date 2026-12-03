@@ -81,6 +81,17 @@ class TestReleaseChecks(unittest.TestCase):
             with project_path.open("rb") as stream:
                 project = release_checks.tomllib.load(stream)["project"]
             self.assertEqual(project["requires-python"], ">=3.11")
+            self.assertEqual(
+                {
+                    classifier
+                    for classifier in project["classifiers"]
+                    if classifier.startswith("Operating System ::")
+                },
+                {
+                    "Operating System :: MacOS",
+                    "Operating System :: POSIX :: Linux",
+                },
+            )
             self.assertNotIn(
                 "Programming Language :: Python :: 3.10", project["classifiers"]
             )
@@ -91,6 +102,7 @@ class TestReleaseChecks(unittest.TestCase):
             core = temporary / "core.toml"
             core.write_text(
                 '[project]\nname="ephemeral-buffer-mcp-core"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
+                'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["mcp>=2.3.0,<3", "urllib3>=2.8.0"]\n'
                 '[project.optional-dependencies]\nsemantic=["filelock>=4.2.1,<5", '
                 '"huggingface-hub>=0.20,<3", "numpy>=1.24.0", '
@@ -101,12 +113,14 @@ class TestReleaseChecks(unittest.TestCase):
             full = temporary / "full.toml"
             full.write_text(
                 '[project]\nname="ephemeral-buffer-mcp"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
+                'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["ephemeral-buffer-mcp-core[semantic]==1.2.3"]\n',
                 encoding="utf-8",
             )
             lexical = temporary / "lexical.toml"
             lexical.write_text(
                 '[project]\nname="ephemeral-buffer-mcp-lexical"\nversion="1.2.2"\nrequires-python=">=3.11"\n'
+                'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["ephemeral-buffer-mcp-core==1.2.3"]\n',
                 encoding="utf-8",
             )
@@ -128,6 +142,8 @@ class TestReleaseChecks(unittest.TestCase):
                     "Programming Language :: Python :: 3",
                     "Programming Language :: Python :: 3.11",
                     "Programming Language :: Python :: 3.12",
+                    "Operating System :: MacOS",
+                    "Operating System :: POSIX :: Linux",
                 ],
                 "core_dependencies": ["mcp>=2.3.0,<3", "urllib3>=2.8.0"],
                 "semantic_extra": [
@@ -181,8 +197,36 @@ class TestReleaseChecks(unittest.TestCase):
             ),
             ({"requires_python": ">=3.10"}, "must require Python >=3.11"),
             (
-                {"classifiers": ["Programming Language :: Python :: 3.10"]},
+                {
+                    "classifiers": [
+                        "Operating System :: MacOS",
+                        "Operating System :: POSIX :: Linux",
+                        "Programming Language :: Python :: 3.10",
+                    ]
+                },
                 "must not advertise Python 3.10 support",
+            ),
+            (
+                {"classifiers": ["Operating System :: OS Independent"]},
+                "must advertise only macOS and Linux support",
+            ),
+            (
+                {"classifiers": "Operating System :: MacOS"},
+                "classifiers must be a list",
+            ),
+            (
+                {"classifiers": ["Operating System :: MacOS"]},
+                "must advertise only macOS and Linux support",
+            ),
+            (
+                {
+                    "classifiers": [
+                        "Operating System :: MacOS",
+                        "Operating System :: POSIX :: Linux",
+                        "Operating System :: Microsoft :: Windows",
+                    ]
+                },
+                "must advertise only macOS and Linux support",
             ),
             ({"core_dependencies": []}, "only the base runtime dependencies"),
             ({"semantic_extra": []}, "must declare the supported ONNX runtime stack"),
