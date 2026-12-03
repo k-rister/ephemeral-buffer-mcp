@@ -319,9 +319,11 @@ environment changes, or arbitrary shell logic, so normal command validation
 and user intent checks remain necessary.
 
 For all capture tools, `content_type` accepts `auto` (default), `diff`, `log`, or `text`; other values are rejected.
-An omitted `label` is empty for `capture_text`, `capture_file`, and
-`consolidate_captures`; `execute_and_capture` prefixes a supplied label with
-`cmd: `. Labels are never derived from the command itself.
+An omitted `label` is empty for `capture_text`, the file basename for
+`capture_file`, and `consolidated captures` for `consolidate_captures`.
+`execute_and_capture` prefixes its label with `cmd: `; when the label is
+omitted, it is derived from the first 40 characters of the command, with an
+ellipsis when the command is longer.
 `max_output_bytes` defaults to the configured buffer limit; values above it are rejected.
 `timeout_seconds` must be finite and positive. It bounds command runtime;
 timeout retains output collected through the deadline and returns exit code 124
