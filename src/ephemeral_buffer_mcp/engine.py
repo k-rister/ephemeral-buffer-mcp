@@ -306,6 +306,12 @@ def synchronized(method):
 DIFF_GIT_RE = re.compile(r"^diff --git (.+)$")
 DIFF_PATH_TOKEN_RE = re.compile(r'"(?:\\.|[^"])*"|[^\s]+')
 HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+class GitPathDecodeError(ValueError):
+    """Raised when a Git-quoted path contains an invalid byte escape."""
+
+
 BENIGN_SIGNAL_RE = re.compile(
     r"(\b0\s*(errors?|failures?|failed|warnings?)\b|"
     r"\b(errors?|failures?|failed|warnings?)\s*[:=]\s*0\b|"
@@ -375,10 +381,16 @@ def _decode_git_path(token: str) -> str:
         if token[index] in "01234567" and index + 2 < len(token):
             octal = token[index : index + 3]
             if all(char in "01234567" for char in octal):
-                decoded.append(int(octal, 8))
+                byte_value = int(octal, 8)
+                if byte_value > 255:
+                    raise GitPathDecodeError(f"octal escape \\{octal} is not a byte")
+                decoded.append(byte_value)
                 index += 3
                 continue
-        decoded.append(escape_bytes.get(token[index], ord(token[index])))
+        byte_value = escape_bytes.get(token[index], ord(token[index]))
+        if byte_value > 255:
+            raise GitPathDecodeError(f"escape \\{token[index]} is not a byte")
+        decoded.append(byte_value)
         index += 1
     return decoded.decode("utf-8", errors="replace")
 
@@ -432,8 +444,11 @@ def _parse_git_diff_paths(line: str) -> Optional[Tuple[str, str]]:
             old_token = header[: delimiter.start()]
             new_token = header[delimiter.start() + 1 :]
             if old_token and new_token:
-                old_path = _decode_git_path(old_token)
-                new_path = _decode_git_path(new_token)
+                try:
+                    old_path = _decode_git_path(old_token)
+                    new_path = _decode_git_path(new_token)
+                except GitPathDecodeError:
+                    continue
                 candidates.append((old_path, new_path))
         matching_paths = [
             candidate
@@ -452,7 +467,10 @@ def _parse_git_diff_paths(line: str) -> Optional[Tuple[str, str]]:
         if len(candidates) == 1:
             return candidates[0]
         return None
-    return _decode_git_path(tokens[0]), _decode_git_path(tokens[1])
+    try:
+        return _decode_git_path(tokens[0]), _decode_git_path(tokens[1])
+    except GitPathDecodeError:
+        return None
 
 
 def _parse_unified_file_path(line: str, header: str) -> Optional[str]:
@@ -469,7 +487,10 @@ def _parse_unified_file_path(line: str, header: str) -> Optional[str]:
         value = value.partition("\t")[0]
     if not value:
         return None
-    return _decode_git_path(value)
+    try:
+        return _decode_git_path(value)
+    except GitPathDecodeError:
+        return None
 
 
 def parse_unified_diff(lines: List[str]) -> Optional[Dict[str, Any]]:

@@ -91,6 +91,12 @@ def extended_sample_result():
 
 
 class TestMeasurements(unittest.TestCase):
+    def test_numeric_validation_rejects_integers_outside_float_range(self):
+        self.assertTrue(wr._is_number(1))
+        self.assertTrue(wr._is_number(1.5))
+        self.assertFalse(wr._is_number(10**10000))
+        self.assertFalse(wr._is_number(True))
+
     def test_measurement_records_unit_statistics_samples_and_note(self):
         value = measurement("bytes", value=10, mean=2.5, samples=4, note="proxy")
         self.assertEqual(

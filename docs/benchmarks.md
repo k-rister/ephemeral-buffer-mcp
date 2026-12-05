@@ -482,11 +482,12 @@ prompts, transcripts, commands, captures, or user content. Do not commit agent
 records or generated captures; share only the aggregate summary after privacy
 review.
 
-The Codex runner writes records schema v14. Resume checks bind to the timeout,
-effective sandbox, and privacy-safe MCP launch fingerprint so a staged run
-cannot mix execution protocols. Records from every schema version before v14
-remain readable for summaries but cannot be resumed or extended by the v14
-runner.
+The Codex runner writes records schema v15. Resume checks bind to the timeout,
+effective sandbox, privacy-safe MCP launch fingerprint, and a SHA-256
+fingerprint of the complete normalized task manifest—including prompts and
+evaluation criteria—so a staged run cannot mix execution protocols or task
+definitions. Records from every schema version before v15 remain readable for
+summaries but cannot be resumed or extended by the v15 runner.
 
 The repository includes a Codex CLI adapter for executing that protocol. The
 selected Codex profile supplies the model. The adapter creates a fresh fixture
@@ -777,7 +778,9 @@ version 3 phrase-only state names. No successful response does not prove that
 a tool was called, and no criterion match does not prove that semantically
 useful evidence was absent. Older summaries show these new fields as
 unavailable.
-Version 13 adds per-run MCP tool failure events containing the tool name, one
+Version 15 adds the complete task-manifest fingerprint to the resume protocol
+while retaining the separate response-schema fingerprint. Version 13 adds
+per-run MCP tool failure events containing the tool name, one
 fixed category (`validation`, `timeout`, `socket`, `embedding`, `eviction`, or
 `other`), whether a failure came from an error result or an exception, and the
 duration in milliseconds. Version 14 enriches those events with the structured

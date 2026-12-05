@@ -549,11 +549,12 @@ def redact_summary(summary: dict[str, Any], keys: Iterable[str]) -> dict[str, An
 
 
 def _is_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 def nearest_rank(values: list[float], percentile: float = 0.95) -> float:

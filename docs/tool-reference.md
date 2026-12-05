@@ -15,7 +15,7 @@ sections for full workflows.
 | Tool | Purpose |
 | :--- | :--- |
 | `execute_and_capture(command, cwd=None, label='', content_type='auto', max_output_bytes=None, timeout_seconds=None, structured_metrics=None)` | Synchronously executes a shell command with bounded capture and returns a compact versioned JSON summary containing status, duration, sizes, approximate token counts, truncation, warnings/errors, and optional structured metrics. Log and plain-text output also includes bounded head and tail previews; review them before searching, and report requested signals, test names, line numbers, and assertion text directly when they appear. Search for earlier details or retrieve a slice only when needed evidence is missing or truncated. `content_type` accepts `auto`, `diff`, `log`, or `text`; other values are rejected before the command runs. Use when expected to finish within the client's tool-call window and noisy output benefits from later search; cancellation or caller disconnection requests subprocess cleanup. |
-| `preflight_command(command, cwd=None)` | Performs content-free path, symlink, local Git-root, and executable-resolution diagnostics without executing the requested command. |
+| `preflight_command(command, cwd=None)` | Performs content-free path, symlink, local Git-root, and executable-resolution diagnostics without executing the requested command. Each input is limited to 8,192 UTF-8 bytes. |
 | `start_execution(phases, execution_id=None, label='', resume_policy='safe', cwd=None, timeout_seconds=None, max_output_bytes=None)` | Persists and starts a sequential, durably checkpointed execution, then returns its ID and current status promptly. Use when expected duration may approach or exceed the client's tool-call window, even for one command as one phase; follow with `get_execution` and `get_execution_output`. Requires Linux recovery support and has a combined capacity of eight active or queued executions. |
 | `resume_execution(execution_id, retry_failed=False, confirm_unsafe=False)` | Resumes from the first incomplete phase and returns promptly; use `get_execution` to follow progress. Retries and unsafe side effects require explicit controls. |
 | `cancel_execution(execution_id)` | Requests cancellation of active durable work by ID. Completed phases remain checkpointed; process cleanup uses the existing interruption and fencing path. |
@@ -201,7 +201,8 @@ handling.
 responses. Their MCP failures use JSON text shaped as
 `{"status":"error","error":{"code":"...","message":"..."}}`.
 Configuration failures use `index_budget_disabled` when the setting is off and
-`invalid_index_budget` for rejected values. Unexpected preflight failures use
+`invalid_index_budget` for rejected values. Preflight inputs above 8,192 UTF-8
+bytes return `preflight_input_too_large`; unexpected preflight failures use
 `preflight_failed`. Direct Python calls keep their existing error strings or
 preflight error JSON, and MCP argument validation remains the SDK's response.
 
@@ -417,13 +418,15 @@ fields are supplied, they must agree.
 The command is run beneath a Linux subreaper supervisor that adopts and
 terminates descendants which escape the original process group. The supervisor
 identity and a durable phase launch marker are checkpointed while a phase runs.
-During restart recovery, the supervisor is signalled through a pidfd, then the
-remaining processes carrying that phase marker are found and terminated before
-the original process group is checked for absence. Resume stays blocked if
-identity lookup, marker scanning, supervisor termination, descendant cleanup,
-or group absence cannot be confirmed. Linux process start and boot identities
-are revalidated while the pidfd is pinned, protecting recovery from signalling
-a reused process ID. A phase marks its launch fence before spawning the
+During restart recovery, descendants are pinned by process identity before the
+supervisor is signalled. The supervisor receives a three-second SIGTERM window
+before SIGKILL; recovery then terminates remaining marker-bearing processes,
+the pinned descendant snapshot, and any newly observed descendants before the
+original process group is checked for absence. Resume stays blocked if identity
+lookup, marker scanning, supervisor termination, descendant cleanup, or group
+absence cannot be confirmed. Linux process start and boot identities are
+revalidated while pidfds are pinned, protecting recovery from signalling reused
+process IDs. A phase marks its launch fence before spawning the
 command, so a crash before process identity is persisted also fails closed.
 An unreadable process environment makes the marker scan inconclusive and keeps
 recovery blocked, including when the process belongs to another user.

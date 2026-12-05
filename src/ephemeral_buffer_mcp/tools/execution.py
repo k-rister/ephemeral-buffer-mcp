@@ -69,6 +69,9 @@ from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
 from .registry import register_tool
 
 
+MAX_PREFLIGHT_INPUT_BYTES = 8192
+
+
 class ExecutionPhaseInput(BaseModel):
     """Schema contract for one phase exposed through the MCP tool."""
 
@@ -186,6 +189,15 @@ def _resolve_preflight_cwd(cwd: Optional[str]) -> dict[str, Any]:
     }
 
 
+def _preflight_input_too_large(command: str, cwd: Optional[str]) -> bool:
+    """Return whether a preflight request input exceeds its UTF-8 budget."""
+    return any(
+        len(value.encode("utf-8")) > MAX_PREFLIGHT_INPUT_BYTES
+        for value in (command, cwd)
+        if value is not None
+    )
+
+
 def _resolve_preflight_executable(
     tokens: list[str], resolved_cwd: str
 ) -> dict[str, Any]:
@@ -250,6 +262,12 @@ def preflight_command(
     cannot be verified here. The requested command is never executed.
     """
     try:
+        if _preflight_input_too_large(command, cwd):
+            return _execution_error_json(
+                "preflight_input_too_large",
+                f"preflight_command inputs must not exceed "
+                f"{MAX_PREFLIGHT_INPUT_BYTES:,} UTF-8 bytes",
+            )
         working_directory = _resolve_preflight_cwd(cwd)
         try:
             tokens = shlex.split(command)

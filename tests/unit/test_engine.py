@@ -48,6 +48,7 @@ from ephemeral_buffer_mcp.engine import (
     _bounded_preview,
     _CaptureState,
     _decode_git_path,
+    GitPathDecodeError,
     _parse_git_diff_paths,
     _parse_unified_file_path,
     detect_content_type,
@@ -467,6 +468,25 @@ class TestEngineClassification(unittest.TestCase):
         self.assertEqual(_decode_git_path("trailing\\"), "trailing\\")
         self.assertEqual(_decode_git_path(r"unknown\q"), "unknownq")
         self.assertIsNone(_parse_git_diff_paths("diff --git a/only-one-path"))
+
+    def test_invalid_git_path_escapes_do_not_crash_diff_parsers(self):
+        for token in (r"octal\777", r"unicode\€"):
+            with self.subTest(token=token):
+                with self.assertRaises(GitPathDecodeError):
+                    _decode_git_path(token)
+        self.assertIsNone(_parse_git_diff_paths(r'diff --git "\777" "\777"'))
+        self.assertIsNone(_parse_git_diff_paths(r'diff --git "\777" old file b/new'))
+        self.assertIsNone(_parse_unified_file_path(r'--- "\777"', "--- "))
+        self.assertIsNone(
+            parse_unified_diff(
+                [
+                    r'diff --git "\777" "\777"',
+                    "@@ -1 +1 @@",
+                    "-old",
+                    "+new",
+                ]
+            )
+        )
 
     def test_content_type_hints_and_label_detection(self):
         self.assertEqual(

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional, Tuple
 
 from .logging_utils import get_logger, log_event
+from .process_tree import process_descendants as _supervisor_descendants
 
 LOGGER = get_logger("capture")
 PROCESS_MARKER_ENV = "EPHEMERAL_EXECUTION_PROCESS_MARKER"
@@ -803,38 +804,6 @@ def _marker_processes_absent(marker: str) -> Optional[bool]:
         if time.monotonic() >= deadline:
             return None if processes is None else False
         time.sleep(0.01)
-
-
-def _supervisor_descendants(root_pid: int) -> Optional[set[int]]:
-    """Return all descendants of a supervisor from Linux proc metadata."""
-    try:
-        process_names = os.listdir("/proc")
-    except OSError:
-        return None
-    parents = {}
-    for process_name in process_names:
-        if not process_name.isdigit():
-            continue
-        process_id = int(process_name)
-        try:
-            stat_line = Path(f"/proc/{process_id}/stat").read_text(encoding="ascii")
-            remainder = stat_line[stat_line.rfind(") ") + 2 :].split()
-            if len(remainder) > 1:
-                parents[process_id] = int(remainder[1])
-        except (OSError, UnicodeError, ValueError):
-            continue
-    children = {}
-    for process_id, parent_id in parents.items():
-        children.setdefault(parent_id, set()).add(process_id)
-    descendants = set()
-    pending = list(children.get(root_pid, set()))
-    while pending:
-        process_id = pending.pop()
-        if process_id in descendants:  # pragma: no cover - proc parent maps are unique.
-            continue
-        descendants.add(process_id)
-        pending.extend(children.get(process_id, set()))
-    return descendants
 
 
 def _supervisor_reap() -> bool:

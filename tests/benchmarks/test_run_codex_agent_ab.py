@@ -2663,6 +2663,8 @@ class TestCodexAgentRunner(unittest.TestCase):
             timeout=10,
             allow_mcp_approvals=False,
             dry_run=False,
+            output=Path("unused-records.json"),
+            resume=False,
         )
         result = subprocess_result(
             stdout=json.dumps(
@@ -2676,10 +2678,12 @@ class TestCodexAgentRunner(unittest.TestCase):
             )
             + "\n"
         )
+        args.mcp_module = ""
+        args.mcp_server_script = __file__
         with (
             patch(
                 "benchmarks.run_codex_agent_ab._run_codex_process", return_value=result
-            ),
+            ) as run,
             patch.dict(
                 os.environ,
                 {
@@ -2696,13 +2700,28 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertTrue(
             all(item["criterion_passes"] == [True, True] for item in payload["runs"])
         )
-        self.assertEqual(payload["records_schema_version"], 14)
+        self.assertEqual(payload["records_schema_version"], 15)
         self.assertEqual(payload["protocol"]["agent_adapter"], "codex-cli")
         self.assertFalse(payload["protocol"]["structured_final_answers"])
         self.assertIsNone(payload["protocol"]["max_tool_calls"])
         self.assertRegex(
             payload["protocol"]["answer_schema_sha256"], r"^sha256:[0-9a-f]{64}$"
         )
+        self.assertRegex(
+            payload["protocol"]["task_manifest_sha256"], r"^sha256:[0-9a-f]{64}$"
+        )
+        args.output = Path("unused-records.json")
+        args.resume = True
+        changed_manifest = copy.deepcopy(manifest)
+        changed_manifest["targeted-inspection"]["prompt"] += " changed"
+        with tempfile.TemporaryDirectory() as directory:
+            args.output = Path(directory) / "records.json"
+            args.output.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "different model/configuration protocol"
+            ):
+                run_schedule(schedule, changed_manifest, args)
+        self.assertEqual(run.call_count, 8)
         result = records_workload_result(payload, producer="run_codex_agent_ab.py")
         self.assertEqual(result["workload"]["producer"], "run_codex_agent_ab.py")
         self.assertEqual(

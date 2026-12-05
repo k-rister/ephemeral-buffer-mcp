@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from .capture_utils import PROCESS_MARKER_ENV
+from .process_tree import process_descendants
+from .process_tree import proc_identity as _proc_identity
 
 try:
     import fcntl
@@ -19,6 +21,7 @@ except ImportError:  # pragma: no cover - durable process recovery requires Linu
     fcntl = None
 
 PROCESS_CONTAINMENT_SUBREAPER = "linux-subreaper"
+SUBREAPER_TERMINATION_TIMEOUT_SECONDS = 3.0
 
 
 @dataclass(frozen=True)
@@ -27,23 +30,6 @@ class CleanupOutcome:
 
     confirmed: bool
     blocked_reason_code: Optional[str] = None
-
-
-def _proc_identity(process_id: int) -> Tuple[Optional[str], Optional[str]]:
-    """Return Linux process start and boot identities when available."""
-    boot_id = None
-    start_time = None
-    try:
-        boot_id = (
-            Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
-        )
-        stat_line = Path(f"/proc/{process_id}/stat").read_text(encoding="ascii")
-        remainder = stat_line[stat_line.rfind(") ") + 2 :].split()
-        if len(remainder) > 19:
-            start_time = remainder[19]
-    except (OSError, UnicodeError, ValueError):
-        return None, None
-    return start_time, boot_id
 
 
 def _process_group_absent(error: OSError) -> bool:
@@ -206,6 +192,7 @@ def _terminate_pidfd(
     *,
     expected_identity: Optional[Tuple[str, str]] = None,
     expected_group: Optional[int] = None,
+    termination_timeout: float = 1.0,
 ) -> bool:
     """Signal a pinned process without exposing a reusable numeric PID race."""
     pidfd_open = getattr(os, "pidfd_open", None)
@@ -262,7 +249,7 @@ def _terminate_pidfd(
                     )
                 )
             )
-        if not _pidfd_terminated(pidfd, 1):
+        if not _pidfd_terminated(pidfd, termination_timeout):
             try:
                 pidfd_send_signal(pidfd, signal.SIGKILL)
             except ProcessLookupError:
@@ -399,6 +386,47 @@ def _terminate_marker_processes_or_confirm_group_absent(
     return _process_group_is_absent(process_group_id, expected_leader=expected_leader)
 
 
+def _snapshot_descendant_identities(
+    root_pid: int,
+) -> Optional[Dict[int, Tuple[str, str]]]:
+    """Pin a supervisor's descendants before signaling the supervisor."""
+    descendants = process_descendants(root_pid)
+    if descendants is None:
+        return None
+    identities: Dict[int, Tuple[str, str]] = {}
+    for process_id in descendants:
+        identity = _proc_identity(process_id)
+        if not identity[0] or not identity[1]:
+            return None
+        identities[process_id] = identity
+    return identities
+
+
+def _terminate_descendant_snapshot(
+    identities: Dict[int, Tuple[str, str]],
+) -> bool:
+    """Terminate a pre-snapshot process tree, including newly observed children."""
+    known = dict(identities)
+    pending = set(identities)
+    while pending:
+        process_id = pending.pop()
+        children = process_descendants(process_id)
+        if children is None:
+            return False
+        for child_id in children:
+            if child_id in known:
+                continue
+            child_identity = _proc_identity(child_id)
+            if not child_identity[0] or not child_identity[1]:
+                return False
+            known[child_id] = child_identity
+            pending.add(child_id)
+        identity = known[process_id]
+        if not _terminate_pidfd(process_id, expected_identity=identity):
+            return False
+    return True
+
+
 def _terminate_stale_process_outcome(phase: Dict[str, Any]) -> CleanupOutcome:
     """Stop a stale command and retain a stable reason if its fence remains."""
 
@@ -497,14 +525,21 @@ def _terminate_stale_process_outcome(phase: Dict[str, Any]) -> CleanupOutcome:
     if isinstance(marker, str) and marker:
         # Stop the pinned supervisor, clean its marked descendants, and then
         # require the original process group to have no live members.
+        descendant_identities = _snapshot_descendant_identities(process_id)
+        if descendant_identities is None:
+            return CleanupOutcome(False, "PROCESS_STATE_UNVERIFIABLE")
         if not _terminate_pidfd(
             process_id,
             expected_identity=(expected_start, expected_boot),
+            termination_timeout=SUBREAPER_TERMINATION_TIMEOUT_SECONDS,
         ):
             return CleanupOutcome(False, "PROCESS_CLEANUP_UNCONFIRMED")
+        if not _terminate_marker_processes(marker):
+            return CleanupOutcome(False, "PROCESS_NOT_CONFIRMED_GONE")
+        if not _terminate_descendant_snapshot(descendant_identities):
+            return CleanupOutcome(False, "PROCESS_NOT_CONFIRMED_GONE")
         return result(
-            _terminate_marker_processes(marker)
-            and _process_group_is_absent(
+            _process_group_is_absent(
                 process_group_id,
                 expected_leader=(process_id, (expected_start, expected_boot)),
             ),
