@@ -24,7 +24,7 @@ from benchmarks.agent_ab_statistics import (
 
 SCHEMA_VERSION = 2
 SUMMARY_SCHEMA_VERSION = 8
-RECORDS_SCHEMA_VERSION = 14
+RECORDS_SCHEMA_VERSION = 15
 TASK_FIXTURE_VERSION = 5
 TASK_RUBRIC_VERSION = 6
 MODES = ("control", "mcp")
@@ -162,6 +162,7 @@ PROTOCOL_FIELDS = (
     "effective_sandbox",
     "mcp_launch_fingerprint",
     "mcp_server_policy",
+    "task_manifest_sha256",
 )
 LEGACY_PROTOCOL_FIELDS = PROTOCOL_FIELDS[:5]
 CONTEXT_PROXY_NOTE = (
@@ -937,6 +938,14 @@ def _validate_protocol(protocol: Any, records_schema_version: int = 1) -> None:
             raise ValueError(
                 "records protocol answer_schema_sha256 must be a SHA-256 fingerprint"
             )
+        if records_schema_version >= 15:
+            manifest_fingerprint = protocol.get("task_manifest_sha256")
+            if not isinstance(manifest_fingerprint, str) or not re.fullmatch(
+                r"sha256:[0-9a-f]{64}", manifest_fingerprint
+            ):
+                raise ValueError(
+                    "records protocol task_manifest_sha256 must be a SHA-256 fingerprint"
+                )
         max_tool_calls = protocol.get("max_tool_calls")
         if max_tool_calls is not None and (
             isinstance(max_tool_calls, bool)

@@ -81,6 +81,7 @@ def _scored_records_payload(repetitions=2, design=None, powered=False):
         repetitions=repetitions, design=design, powered=powered
     )
     payload["records_schema_version"] = RECORDS_SCHEMA_VERSION
+    payload["protocol"]["task_manifest_sha256"] = "sha256:" + "2" * 64
     for record in payload["runs"]:
         context_bytes = record.pop("context_bytes")
         record.update(
@@ -136,6 +137,7 @@ def _scored_records_payload(repetitions=2, design=None, powered=False):
 def _legacy_v6_records_payload():
     schedule, payload = _scored_records_payload(design={"selected_repetitions": 20})
     payload["records_schema_version"] = 6
+    payload["protocol"].pop("task_manifest_sha256")
     for record in payload["runs"]:
         record.pop("criterion_passes")
         record.pop("line_reference_diagnostics")
@@ -151,6 +153,7 @@ def _legacy_v6_records_payload():
 def _legacy_v10_records_payload():
     schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
     payload["records_schema_version"] = 10
+    payload["protocol"].pop("task_manifest_sha256")
     payload["task_rubric_version"] = 4
     schedule["task_rubric_version"] = 4
     for record in payload["runs"]:
@@ -167,6 +170,7 @@ def _legacy_v12_records_payload():
     schedule["task_fixture_version"] = 4
     payload["protocol"].pop("structured_final_answers")
     payload["protocol"].pop("answer_schema_sha256")
+    payload["protocol"].pop("task_manifest_sha256")
     payload["protocol"].pop("max_tool_calls")
     for record in payload["runs"]:
         record.pop("mcp_tool_failures")
@@ -177,6 +181,7 @@ def _legacy_v12_records_payload():
 def _legacy_v13_records_payload():
     schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
     payload["records_schema_version"] = 13
+    payload["protocol"].pop("task_manifest_sha256")
     for record in payload["runs"]:
         record.pop("mcp_invocation_timeout")
     return schedule, payload
@@ -206,6 +211,15 @@ def _legacy_v5_records_payload():
 
 
 class TestAgentAbBenchmark(unittest.TestCase):
+    def test_current_protocol_requires_a_task_manifest_fingerprint(self):
+        schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
+        payload["protocol"].pop("task_manifest_sha256")
+
+        with self.assertRaisesRegex(
+            ValueError, "task_manifest_sha256 must be a SHA-256 fingerprint"
+        ):
+            validate_records(payload, schedule)
+
     def test_historical_rubric_v5_records_remain_readable_under_schema_v12(self):
         schedule, payload = _legacy_v12_records_payload()
         schedule["task_rubric_version"] = 5

@@ -1420,6 +1420,11 @@ class TestServerTools(unittest.TestCase):
         absolute = json.loads(server.preflight_command(f"{sys.executable} --version"))
         self.assertEqual(absolute["command"]["executable"]["status"], "resolved")
 
+        error = json.loads(server.preflight_command("x" * 8193))
+        self.assertEqual(error["status"], "error")
+        self.assertEqual(error["error"]["code"], "preflight_input_too_large")
+        self.assertLessEqual(len(json.dumps(error).encode("utf-8")), 1024)
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             executable = root / "tool"

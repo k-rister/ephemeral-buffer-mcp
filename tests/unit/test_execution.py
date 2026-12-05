@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 import ephemeral_buffer_mcp.execution as execution
 import ephemeral_buffer_mcp.process_control as process_control
+import ephemeral_buffer_mcp.process_tree as process_tree
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
 from ephemeral_buffer_mcp.execution import (
     MAX_EXECUTION_PHASES,
@@ -1107,6 +1108,234 @@ class TestPhaseExecutionManager(unittest.TestCase):
         outcome = process_control._terminate_stale_process_outcome({})
         self.assertFalse(outcome.confirmed)
         self.assertEqual(outcome.blocked_reason_code, "PROCESS_IDENTITY_INCOMPLETE")
+
+    def test_process_tree_helpers_parse_proc_metadata_and_fail_closed(self):
+        with patch.object(process_tree.Path, "read_text", side_effect=OSError("gone")):
+            self.assertEqual(process_tree.proc_identity(123), (None, None))
+        with patch.object(
+            process_tree.Path,
+            "read_text",
+            side_effect=["boot-id\n", "123 (name) S 1"],
+        ):
+            self.assertEqual(process_tree.proc_identity(123), (None, "boot-id"))
+        stat_line = f"123 (name) {' '.join(str(i) for i in range(21))}"
+        with patch.object(
+            process_tree.Path, "read_text", side_effect=["boot-id\n", stat_line]
+        ):
+            self.assertEqual(process_tree.proc_identity(123), ("19", "boot-id"))
+        with patch.object(process_tree.os, "listdir", side_effect=OSError("gone")):
+            self.assertIsNone(process_tree.process_descendants(123))
+        with (
+            patch.object(
+                process_tree.os, "listdir", return_value=["1", "not-a-pid", "2"]
+            ),
+            patch.object(
+                process_tree.Path,
+                "read_text",
+                side_effect=[OSError("gone"), "2 (name) S 1 20"],
+            ),
+        ):
+            self.assertEqual(process_tree.process_descendants(1), {2})
+        with (
+            patch.object(process_tree.os, "listdir", return_value=["1", "2", "3"]),
+            patch.object(
+                process_tree.Path,
+                "read_text",
+                side_effect=[
+                    "1 (name) S 3 20",
+                    "2 (name) S 1 20",
+                    "3 (name) S 2 20",
+                ],
+            ),
+        ):
+            self.assertEqual(process_tree.process_descendants(1), {1, 2, 3})
+
+    def test_subreaper_recovery_snapshots_and_terminates_descendants_in_order(self):
+        phase = {
+            "process_id": 123,
+            "process_group_id": 456,
+            "process_start_time": "start",
+            "process_boot_id": "boot",
+            "process_launch_token": "marker",
+            "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
+        }
+        calls = []
+
+        def snapshot(process_id):
+            calls.append(("snapshot", process_id))
+            return {789: ("child-start", "boot")}
+
+        def terminate(process_id, **kwargs):
+            calls.append(("terminate", process_id, kwargs.get("termination_timeout")))
+            return True
+
+        def marker(marker_value):
+            calls.append(("marker", marker_value))
+            return True
+
+        def descendant_snapshot(identities):
+            calls.append(("descendant-snapshot", tuple(sorted(identities))))
+            return True
+
+        def group_absent(process_group_id, expected_leader=None):
+            calls.append(("group", process_group_id, expected_leader))
+            return True
+
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(
+                process_control,
+                "_snapshot_descendant_identities",
+                side_effect=snapshot,
+            ),
+            patch.object(process_control, "_terminate_pidfd", side_effect=terminate),
+            patch.object(
+                process_control,
+                "_terminate_marker_processes",
+                side_effect=marker,
+            ),
+            patch.object(
+                process_control,
+                "_terminate_descendant_snapshot",
+                side_effect=descendant_snapshot,
+            ),
+            patch.object(
+                process_control,
+                "_process_group_is_absent",
+                side_effect=group_absent,
+            ),
+        ):
+            outcome = process_control._terminate_stale_process_outcome(phase)
+
+        self.assertTrue(outcome.confirmed)
+        self.assertEqual(
+            calls,
+            [
+                ("snapshot", 123),
+                ("terminate", 123, 3.0),
+                ("marker", "marker"),
+                ("descendant-snapshot", (789,)),
+                ("group", 456, (123, ("start", "boot"))),
+            ],
+        )
+
+    def test_terminate_descendant_snapshot_expands_children_and_fails_closed(self):
+        identities = {123: ("parent-start", "boot")}
+        self.assertTrue(process_control._terminate_descendant_snapshot({}))
+
+        with patch.object(process_control, "process_descendants", return_value=None):
+            self.assertFalse(process_control._terminate_descendant_snapshot(identities))
+
+        for identity, terminated in (
+            ((None, None), True),
+            (("child-start", "boot"), False),
+            (("child-start", "boot"), True),
+        ):
+            with (
+                patch.object(
+                    process_control,
+                    "process_descendants",
+                    side_effect=[{124}, set()],
+                ),
+                patch.object(process_control, "_proc_identity", return_value=identity),
+                patch.object(
+                    process_control, "_terminate_pidfd", return_value=terminated
+                ) as terminate,
+            ):
+                self.assertEqual(
+                    process_control._terminate_descendant_snapshot(identities),
+                    identity[0] is not None and terminated,
+                )
+            if identity[0] is not None:
+                self.assertEqual(terminate.call_count, 1 if not terminated else 2)
+
+    def test_terminate_descendant_snapshot_skips_already_known_children(self):
+        identities = {
+            123: ("parent-start", "boot"),
+            124: ("known-child-start", "boot"),
+        }
+        with (
+            patch.object(
+                process_control,
+                "process_descendants",
+                side_effect=lambda process_id: {124, 125}
+                if process_id == 123
+                else set(),
+            ),
+            patch.object(
+                process_control, "_proc_identity", return_value=("new-start", "boot")
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+        ):
+            self.assertTrue(process_control._terminate_descendant_snapshot(identities))
+
+    def test_snapshot_descendant_identities_pins_every_descendant(self):
+        with patch.object(process_control, "process_descendants", return_value=None):
+            self.assertIsNone(process_control._snapshot_descendant_identities(123))
+        for identity in ((None, "boot"), ("start", None), ("start", "boot")):
+            with (
+                patch.object(
+                    process_control, "process_descendants", return_value={124}
+                ),
+                patch.object(process_control, "_proc_identity", return_value=identity),
+            ):
+                self.assertEqual(
+                    process_control._snapshot_descendant_identities(123),
+                    None if None in identity else {124: identity},
+                )
+
+    def test_subreaper_recovery_fails_closed_at_each_cleanup_stage(self):
+        phase = {
+            "process_id": 123,
+            "process_group_id": 456,
+            "process_start_time": "start",
+            "process_boot_id": "boot",
+            "process_launch_token": "marker",
+            "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
+        }
+        cases = (
+            (None, True, True, True, True, "PROCESS_STATE_UNVERIFIABLE"),
+            ({}, True, False, True, True, "PROCESS_NOT_CONFIRMED_GONE"),
+            ({}, True, True, False, True, "PROCESS_NOT_CONFIRMED_GONE"),
+            ({}, False, True, True, True, "PROCESS_CLEANUP_UNCONFIRMED"),
+        )
+        for snapshot, terminated, marker, descendants, group, reason in cases:
+            with self.subTest(reason=reason):
+                with (
+                    patch.object(
+                        process_control,
+                        "_proc_identity",
+                        return_value=("start", "boot"),
+                    ),
+                    patch.object(
+                        process_control,
+                        "_snapshot_descendant_identities",
+                        return_value=snapshot,
+                    ),
+                    patch.object(
+                        process_control, "_terminate_pidfd", return_value=terminated
+                    ),
+                    patch.object(
+                        process_control,
+                        "_terminate_marker_processes",
+                        return_value=marker,
+                    ),
+                    patch.object(
+                        process_control,
+                        "_terminate_descendant_snapshot",
+                        return_value=descendants,
+                    ),
+                    patch.object(
+                        process_control,
+                        "_process_group_is_absent",
+                        return_value=group,
+                    ),
+                ):
+                    outcome = process_control._terminate_stale_process_outcome(phase)
+                self.assertFalse(outcome.confirmed)
+                self.assertEqual(outcome.blocked_reason_code, reason)
 
     def test_recovery_terminates_stale_process_group_before_resume(self):
         manager = self.manager()

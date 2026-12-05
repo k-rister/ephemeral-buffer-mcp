@@ -86,6 +86,7 @@ def summary_fixture():
             "mcp_launch_fingerprint": "sha256:" + "0" * 64,
             "structured_final_answers": False,
             "answer_schema_sha256": "sha256:" + "1" * 64,
+            "task_manifest_sha256": "sha256:" + "2" * 64,
             "max_tool_calls": None,
         },
         "schedule": schedule,

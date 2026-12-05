@@ -203,6 +203,13 @@ def _answer_schema_fingerprint(manifest: dict[str, dict[str, Any]]) -> str:
     return "sha256:" + hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
+def _task_manifest_fingerprint(manifest: dict[str, dict[str, Any]]) -> str:
+    serialized = json.dumps(
+        manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "sha256:" + hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def _load_manifest(path: Path) -> dict[str, dict[str, Any]]:
     payload = _read_json(path)
     if payload.get("fixture_version") != TASK_FIXTURE_VERSION:
@@ -2058,6 +2065,7 @@ def run_schedule(
             getattr(args, "structured_final_answers", False)
         ),
         "answer_schema_sha256": _answer_schema_fingerprint(manifest),
+        "task_manifest_sha256": _task_manifest_fingerprint(manifest),
         "max_tool_calls": max_tool_calls,
         "timeout_seconds": args.timeout,
         "effective_sandbox": (

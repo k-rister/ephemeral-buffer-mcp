@@ -399,12 +399,14 @@ directory metadata is synchronized after atomic record replacement so a
 completed phase checkpoint survives normal host-crash recovery.
 
 On restart, a phase left in `started` is recovered as `interrupted`. Recovery
-signals the persisted supervisor through a pidfd, scans for processes carrying
-the phase's durable launch marker, and terminates marked descendants that
-remain, including descendants that escaped the original process group. It
-permits resume only after marker cleanup succeeds and the original process
-group is confirmed absent; if identity lookup, marker scanning, supervisor
-termination, or group absence cannot be confirmed, the fence remains pending.
+pins descendant identities before signaling the persisted supervisor through a
+pidfd, gives the supervisor a three-second SIGTERM window before SIGKILL, scans
+for processes carrying the phase's durable launch marker, and terminates both
+marked and pinned descendants, including descendants that escaped the original
+process group or were observed later. It permits resume only after marker and
+descendant cleanup succeeds and the original process group is confirmed absent;
+if identity lookup, marker scanning, supervisor termination, descendant
+cleanup, or group absence cannot be confirmed, the fence remains pending.
 An unreadable process environment makes the marker scan inconclusive and keeps
 recovery blocked, including when the process belongs to another user.
 Linux process start and boot identities are revalidated while the pidfd is

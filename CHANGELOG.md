@@ -4,6 +4,17 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Pin the full supervisor descendant tree before stale-process recovery,
+  wait through both subreaper cleanup windows, and terminate surviving
+  descendants with verified process identities.
+- Limit each `preflight_command` input to 8,192 UTF-8 bytes and return the
+  bounded `preflight_input_too_large` error code.
+- Return controlled diff-parser failures for invalid Git-quoted path byte
+  escapes instead of crashing, and reject benchmark integers outside the
+  finite-float range.
+- Advance agent A/B records to schema version 15 and bind resume to a
+  SHA-256 fingerprint of the complete task manifest, prompts, and evaluation
+  criteria.
 - Tighten agent A/B integer and protocol validation, anchor release-check
   defaults to the repository root, and clarify capture-label, timestamp, and
   sensitive-key documentation.
