@@ -279,6 +279,31 @@ def _capture_text_core(
     return _with_socket_command_outcome(result, metadata)
 
 
+def _capture_text_guarded(
+    content: str,
+    label: str = "",
+    content_type: CaptureContentType = "auto",
+    structured_metrics: Optional[Dict[str, Any]] = None,
+    __ingest_metadata: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Return a capture failure envelope instead of an unhandled exception."""
+    try:
+        return _capture_text_core(
+            content,
+            label=label,
+            content_type=content_type,
+            structured_metrics=structured_metrics,
+            __ingest_metadata=__ingest_metadata,
+        )
+    except Exception as exc:
+        return json.dumps(
+            _capture_failed_payload(exc),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+
 @_instrument_tool("capture_text")
 def _socket_capture_text(
     content: str,
@@ -289,21 +314,13 @@ def _socket_capture_text(
 ) -> str:
     """Keep the legacy socket failure envelope inside capture instrumentation."""
     metadata = __ingest_metadata or {}
-    try:
-        return _capture_text_core(
-            content,
-            label=label,
-            content_type=content_type,
-            structured_metrics=structured_metrics,
-            __ingest_metadata=__ingest_metadata,
-        )
-    except Exception as exc:
-        result = json.dumps(
-            _capture_failed_payload(exc),
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+    result = _capture_text_guarded(
+        content,
+        label=label,
+        content_type=content_type,
+        structured_metrics=structured_metrics,
+        __ingest_metadata=__ingest_metadata,
+    )
     return _with_socket_command_outcome(result, metadata)
 
 
@@ -332,7 +349,7 @@ def capture_text(
     versioned JSON summary; optional named metrics are retained in
     ``structured_metrics``.
     """
-    return _capture_text_core(
+    return _capture_text_guarded(
         content,
         label=label,
         content_type=content_type,

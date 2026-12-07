@@ -60,6 +60,11 @@ converts results to MCP responses, and fits responses to their size limits.
 that entry is `capture_text`. Its request adapter maps the framed socket payload
 to the capture handler, and its response adapter maps the handler result to the
 socket wire format. The socket transport does not expose the MCP tool set.
+MCP middleware rejects raw stdio lines that are not valid UTF-8 and JSON-RPC
+request IDs whose compact UTF-8 JSON serialization exceeds 256 bytes or cannot
+be encoded as UTF-8, returning a bounded error response with the sentinel ID
+`0`. Socket admission is bounded by the client read
+timeout so a queued connection cannot hold a worker indefinitely.
 
 `mcpserver_adapter.py` contains the MCP SDK compatibility boundary. Tool
 registration uses MCPServer's public `add_tool` API. Optional validation-failure
@@ -142,7 +147,9 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   publishes registered output schemas, and reports when optional capabilities
   degrade.
 - `mcp_response.py` — defines transport-neutral structured tool results,
-  publishes their composed output schema, and measures response size.
+  publishes their composed output schema, and measures response size. Title
+  metadata is removed from generated envelope schemas only; payload schemas and
+  their `$defs` retain legitimate `title` properties.
 
 ### Runtime and response support
 
@@ -238,7 +245,14 @@ capture is reported as an empty buffer only when no captures remain.
 Durable execution records use a separate state directory and quota. The
 aggregate state quota defaults to 4 GiB, with a configurable checkpoint
 reserve for atomic writes. Capture eviction does not remove durable execution
-records.
+records. Background creation and resume persist a `worker_scheduled` marker
+before the scheduling handoff completes; retirement refuses the record until
+the worker acquires the execution lease and clears the marker, and synchronous
+resume refuses while that background work is active or queued. Retirement writes a durable
+journal after archiving and before unlinking state files, so partially removed
+records can be completed by a later retirement retry. The journal reserves the
+execution ID until retry cleanup removes it, preventing a recreated record from
+being deleted by the earlier retirement.
 
 The shared runtime imports without NumPy, ONNX Runtime, Hugging Face Hub, or
 Tokenizers. The default `ephemeral-buffer-mcp` distribution installs these

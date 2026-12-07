@@ -7,12 +7,14 @@ import os
 import re
 import stat
 import sys
+import threading
 import time
 import traceback
 import uuid
 from typing import Any
 
 LOGGER_NAME = "ephemeral_buffer"
+_LOGGER_INITIALIZATION_LOCK = threading.RLock()
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$")
 _MAX_SAFE_FRAMES = 64
 
@@ -136,7 +138,9 @@ class _PrivateFileHandler(logging.FileHandler):
 def get_logger(component: str) -> logging.Logger:
     """Return a configured component logger with JSON output to stderr."""
     logger = logging.getLogger(f"{LOGGER_NAME}.{component}")
-    if not logger.handlers:
+    with _LOGGER_INITIALIZATION_LOCK:
+        if logger.handlers:
+            return logger
         formatter = _JsonFormatter()
         stream_handler = logging.StreamHandler(sys.stderr)
         stream_handler.setFormatter(formatter)

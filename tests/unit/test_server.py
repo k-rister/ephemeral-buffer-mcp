@@ -1358,6 +1358,10 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(
             formatting_tools.bounded_summary_text("value", 0, "[cut]"), ("", True)
         )
+        self.assertEqual(
+            formatting_tools.bounded_summary_text("failure \ud800", 1024, "[cut]"),
+            ("failure \ufffd", False),
+        )
 
     def test_preflight_reports_repo_executable_and_does_not_run_command(self):
         result = json.loads(
@@ -1634,12 +1638,30 @@ class TestServerTools(unittest.TestCase):
             "Error: content_type must be one of: auto, diff, log, or text.",
         )
 
-    def test_capture_text_keeps_non_socket_ingest_exceptions(self):
+    def test_capture_text_converts_ingest_exceptions_to_failure_payload(self):
         with patch.object(
             capture_tools, "_capture_text", side_effect=RuntimeError("ingestion failed")
         ):
-            with self.assertRaisesRegex(RuntimeError, "ingestion failed"):
-                server.capture_text("content")
+            result = server.capture_text("content")
+
+        payload = json.loads(result)
+        self.assertEqual(payload["status"], "capture_failed")
+        self.assertEqual(payload["capture_status"], "failed")
+        self.assertIn("ingestion failed", payload["capture_error"])
+
+    def test_capture_failure_sanitizes_unpaired_surrogates(self):
+        with patch.object(
+            capture_tools,
+            "_capture_text",
+            side_effect=RuntimeError("failure \ud800"),
+        ):
+            result = server.capture_text("content")
+
+        payload = json.loads(result)
+        self.assertEqual(payload["status"], "capture_failed")
+        self.assertEqual(payload["capture_status"], "failed")
+        self.assertIn("\ufffd", payload["capture_error"])
+        self.assertNotIn("\ud800", payload["capture_error"])
 
     def test_socket_capture_text_converts_ingest_exceptions_to_failure_payload(self):
         metadata = {
@@ -3170,7 +3192,7 @@ class TestServerTools(unittest.TestCase):
         ).encode("utf-8")
         description_characters = sum(len(tool.description or "") for tool in mcp_tools)
         # Payload-versioned tools publish their full structured output schemas.
-        self.assertLess(len(compact_catalog), 100000)
+        self.assertLess(len(compact_catalog), 110000)
         self.assertLess(description_characters, 7000)
         self.assertLess(len(mcp_transport._mcp_instructions()), 200)
 
@@ -6031,6 +6053,68 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gate._active, 0)
         self.assertTrue(writer.closed)
 
+    async def test_socket_admission_deadline_rejects_before_gate_acquisition(self):
+        class Context:
+            def __init__(self):
+                self.finished = []
+
+            def register_tool_call(self, _name):
+                return "socket-call", None
+
+            def finish_tool_call(self, call_id):
+                self.finished.append(call_id)
+
+        class NeverAcquiredGate:
+            async def acquire(self, _name):
+                raise AssertionError("admission gate must not be acquired")
+
+        context = Context()
+        writer = FakeWriter()
+        payload = encode_frame(json.dumps({"text": "hello"}).encode())
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", context),
+            patch.object(
+                socket_transport, "admission_gate", return_value=NeverAcquiredGate()
+            ),
+            patch.object(socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0),
+        ):
+            await socket_transport.handle_socket_client(FakeReader(payload), writer)
+
+        response = response_json(writer)
+        self.assertEqual(response["code"], "socket_admission_timeout")
+        self.assertEqual(context.finished, ["socket-call"])
+        self.assertTrue(writer.closed)
+
+    async def test_socket_admission_timeout_after_waiting_for_gate(self):
+        class Context:
+            def __init__(self):
+                self.finished = []
+
+            def register_tool_call(self, _name):
+                return "socket-call", None
+
+            def finish_tool_call(self, call_id):
+                self.finished.append(call_id)
+
+        class SlowGate:
+            async def acquire(self, _name):
+                await asyncio.sleep(1)
+
+        context = Context()
+        writer = FakeWriter()
+        payload = encode_frame(json.dumps({"text": "hello"}).encode())
+        with (
+            patch.object(socket_transport, "DEFAULT_SERVICES", context),
+            patch.object(socket_transport, "admission_gate", return_value=SlowGate()),
+            patch.object(socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0.01),
+        ):
+            await socket_transport.handle_socket_client(FakeReader(payload), writer)
+
+        response = response_json(writer)
+        self.assertEqual(response["code"], "socket_admission_timeout")
+        self.assertEqual(context.finished, ["socket-call"])
+        self.assertTrue(writer.closed)
+
     async def test_read_timeout_response_disconnect_does_not_escape_handler(self):
         class BrokenWriter(FakeWriter):
             async def drain(self):
@@ -6872,6 +6956,103 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertIsNone(socket_transport.start_socket_server())
 
         self.assertEqual(socket_transport._socket_lifecycle()[0], "disabled")
+
+    def test_duplicate_socket_startup_is_rejected_before_mutation(self):
+        with (
+            patch.object(
+                socket_transport,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+            ),
+            patch.object(socket_transport, "_SOCKET_STATE", "ready"),
+            patch.object(socket_transport.threading, "Thread") as thread,
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, "socket server is already starting or ready"
+            ):
+                socket_transport.start_socket_server()
+
+            thread.assert_not_called()
+            self.assertEqual(socket_transport._socket_lifecycle()[0], "ready")
+
+    def test_socket_startup_retry_clears_stale_startup_event(self):
+        startup_event = threading.Event()
+        startup_event.set()
+        with (
+            patch.object(
+                socket_transport,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+            ),
+            patch.object(socket_transport, "_SOCKET_STATE", "failed"),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
+            patch.object(socket_transport.threading, "Thread") as thread,
+        ):
+            socket_transport.start_socket_server()
+
+            thread.assert_called_once()
+            thread.return_value.start.assert_called_once()
+            self.assertEqual(socket_transport._socket_lifecycle()[0], "starting")
+            self.assertFalse(startup_event.is_set())
+
+    def test_socket_startup_retry_clears_stale_failure(self):
+        startup_event = threading.Event()
+        startup_event.set()
+        with (
+            patch.object(
+                socket_transport,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+            ),
+            patch.object(socket_transport, "_SOCKET_STATE", "failed"),
+            patch.object(
+                socket_transport,
+                "_SOCKET_FAILURE",
+                "RuntimeError: previous startup failed",
+            ),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
+            patch.object(socket_transport.threading, "Thread") as thread,
+        ):
+            socket_transport.start_socket_server()
+
+            thread.assert_called_once()
+            thread.return_value.start.assert_called_once()
+            self.assertEqual(socket_transport._socket_lifecycle()[0], "starting")
+            self.assertIsNone(socket_transport._socket_lifecycle()[1])
+            self.assertFalse(startup_event.is_set())
+
+    def test_socket_startup_thread_failure_allows_retry(self):
+        startup_event = threading.Event()
+        startup_event.set()
+        with (
+            patch.object(
+                socket_transport,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+            ),
+            patch.object(socket_transport, "_SOCKET_STATE", "not-started"),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
+            patch.object(socket_transport.threading, "Thread") as thread,
+        ):
+            thread.side_effect = RuntimeError("cannot create thread")
+            with self.assertRaisesRegex(RuntimeError, "cannot create thread"):
+                socket_transport.start_socket_server()
+
+            self.assertEqual(socket_transport._socket_lifecycle()[0], "failed")
+            self.assertEqual(
+                socket_transport._socket_lifecycle()[1],
+                "RuntimeError: cannot create thread",
+            )
+            self.assertTrue(startup_event.is_set())
+
+            thread.side_effect = None
+            socket_transport.start_socket_server()
+
+            self.assertEqual(thread.call_count, 2)
+            thread.return_value.start.assert_called_once()
+            self.assertEqual(socket_transport._socket_lifecycle()[0], "starting")
+            self.assertIsNone(socket_transport._socket_lifecycle()[1])
+            self.assertFalse(startup_event.is_set())
 
     def test_allow_stdio_without_socket_uses_startup_snapshot(self):
         with patch.object(

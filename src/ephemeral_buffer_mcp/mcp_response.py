@@ -83,15 +83,15 @@ def structured_content(envelope: ToolResponseEnvelope) -> Dict[str, Any]:
     return result
 
 
-def _strip_schema_titles(schema: Any) -> None:
-    """Drop optional title metadata to keep the composed tool catalog bounded."""
+def _strip_envelope_schema_titles(schema: Any) -> None:
+    """Drop title metadata from generated MCP envelope schemas only."""
     if isinstance(schema, dict):
         schema.pop("title", None)
         for value in schema.values():
-            _strip_schema_titles(value)
+            _strip_envelope_schema_titles(value)
     elif isinstance(schema, list):
         for value in schema:
-            _strip_schema_titles(value)
+            _strip_envelope_schema_titles(value)
 
 
 def structured_tool_output_schema(
@@ -102,6 +102,7 @@ def structured_tool_output_schema(
     payload = deepcopy(payload_schema)
     definitions = payload.pop("$defs", {})
     error_schema = ToolErrorEnvelope.model_json_schema()
+    _strip_envelope_schema_titles(error_schema)
 
     schema: Dict[str, Any] = {
         "additionalProperties": False,
@@ -120,7 +121,6 @@ def structured_tool_output_schema(
             },
             "data": {
                 "anyOf": [
-                    payload,
                     {
                         "additionalProperties": False,
                         "maxProperties": 0,
@@ -147,9 +147,10 @@ def structured_tool_output_schema(
         ],
         "type": "object",
     }
+    _strip_envelope_schema_titles(schema)
+    schema["properties"]["data"]["anyOf"].insert(0, payload)
     if definitions:
         schema["$defs"] = definitions
-    _strip_schema_titles(schema)
     return schema
 
 

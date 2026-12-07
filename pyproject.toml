@@ -23,7 +23,8 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
 ]
 dependencies = [
-    "mcp>=2.3.0,<3",
+    "anyio>=4.9,<5",
+    "mcp==2.3.0",
     "urllib3>=2.8.0"
 ]
 

@@ -244,7 +244,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mcp-spec: ["mcp==2.3.0", "mcp>=2.3.0,<3"]
+        mcp-spec: ["mcp==2.3.0"]
     env:
       EPHEMERAL_TEST_EMBEDDINGS: "1"
       EPHEMERAL_REQUIRE_ISOLATION: "1"

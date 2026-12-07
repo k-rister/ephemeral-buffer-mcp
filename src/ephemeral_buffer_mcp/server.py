@@ -162,6 +162,7 @@ async def _run_admitted_tool_call(
     on_admission_error,
     shutdown_message: str,
     busy_message: str,
+    admission_deadline: Optional[float] = None,
 ):
     """Share service tracking, admission, cancellation scope, and cleanup."""
     registered_call = service_context.register_tool_call(tool_name)
@@ -179,7 +180,45 @@ async def _run_admitted_tool_call(
 
     call_id, cancellation_event = registered_call
     try:
-        ticket = await admission_gate_factory(lane).acquire(work_type)
+        if admission_deadline is None:
+            ticket = await admission_gate_factory(lane).acquire(work_type)
+        else:
+            remaining = admission_deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                service_context.finish_tool_call(call_id)
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "tool_call_rejected_admission_timeout",
+                    call_id=call_id,
+                    tool=tool_name,
+                    lane=lane,
+                )
+                return await on_rejection(
+                    "socket_admission_timeout",
+                    "Socket request was not admitted before the client timeout.",
+                    call_id,
+                )
+            try:
+                ticket = await asyncio.wait_for(
+                    admission_gate_factory(lane).acquire(work_type),
+                    timeout=remaining,
+                )
+            except asyncio.TimeoutError:
+                service_context.finish_tool_call(call_id)
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "tool_call_rejected_admission_timeout",
+                    call_id=call_id,
+                    tool=tool_name,
+                    lane=lane,
+                )
+                return await on_rejection(
+                    "socket_admission_timeout",
+                    "Socket request was not admitted before the client timeout.",
+                    call_id,
+                )
     except AdmissionBusyError:
         service_context.finish_tool_call(call_id)
         log_event(

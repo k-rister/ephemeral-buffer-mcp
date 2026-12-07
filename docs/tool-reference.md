@@ -81,7 +81,10 @@ CLI receives an error from an earlier v1 server that omits `code`, it assigns
 `socket_request_failed` while preserving the server's message.
 Known socket error codes include `server_starting`, `server_shutting_down`,
 `server_busy`, `socket_admission_failed`, `socket_read_timeout`,
-`invalid_socket_payload`, and the fallback `socket_request_failed`. Unknown
+`socket_admission_timeout`, `invalid_socket_payload`, and the fallback
+`socket_request_failed`. Socket admission is bounded by the configured client
+read timeout; a request that cannot be admitted before that deadline is
+rejected without reading its payload. Unknown
 response fields are ignored, while required fields and their types are
 validated.
 
@@ -135,6 +138,11 @@ diagnostics tools, and admission or shutdown rejections. Existing error text
 and fields are preserved; successful legacy text remains unchanged. A captured
 command with a nonzero exit code is still a successful MCP call when capture
 succeeds.
+
+The MCP transport rejects a JSON-RPC request ID when its compact UTF-8 JSON
+serialization exceeds 256 bytes or cannot be encoded as UTF-8. Rejections use a
+bounded JSON-RPC error response with request ID `0`; the rejected ID is not
+echoed. IDs at or below the byte boundary are accepted.
 
 Every registered tool declares its MCP result policy explicitly: either a
 `structured_envelope` or `legacy_text` result. Categories such as `execution`,
@@ -394,6 +402,17 @@ configure `EPHEMERAL_SESSION_ID`, `EPHEMERAL_SOCKET_PATH`, or
 `EPHEMERAL_EXECUTION_STATE_DIR` when state must survive a server restart. If a
 background task fails outside normal phase handling, `get_execution` reports a
 `background_error` with the recorded execution state.
+A newly scheduled or resumed worker records a `worker_scheduled` marker before
+its scheduling handoff completes. Retirement refuses the execution until the
+worker acquires the execution lease and clears that marker. The worker's
+durable owner token then remains through execution, and retirement continues to
+refuse the record until successful completion or failure cleanup removes it.
+While background work is active or queued, synchronous `resume_execution`
+returns an execution-busy response and leaves the marker in place.
+Failed scheduling cleanup is tied to the worker's cancellation slot, so one
+submission cannot remove a replacement submission's retirement guard. Cleanup
+is also tied to a durable per-submission owner token, so one manager cannot
+remove another manager's marker while that manager still has work queued.
 
 Execution IDs are limited to 256 UTF-8 bytes, labels to 1 KiB, working
 directories to 4 KiB, and each phase command to 16 KiB. Phase names are limited
@@ -432,7 +451,7 @@ An unreadable process environment makes the marker scan inconclusive and keeps
 recovery blocked, including when the process belongs to another user.
 Older in-progress records without these identity fields are recovered as
 fence-pending. Resume and `retire_executions` refuse them. If process absence
-can be confirmed, follow the [manual recovery procedure in OPERATIONS.md](../OPERATIONS.md#manual-recovery-for-fence-pending-records-and-unreadable-reservations);
+can be confirmed, follow the [manual recovery procedure in OPERATIONS.md](../OPERATIONS.md#manual-recovery-for-blocked-execution-state);
 otherwise leave the record fenced.
 
 Execution responses include a human-readable `summary`, machine-readable
@@ -478,9 +497,23 @@ automatic expiry. Use `get_execution_capacity()` to inspect usage, then call
 `retire_executions(execution_ids)` to preview which records can be retired and
 how many bytes their record/summary pairs occupy. Actual retirement requires
 `dry_run=False` and a new `archive_path` outside the state directory. Active,
-started, or fence-pending records are refused. For a fence-pending record or
-unreadable checkpoint reservation, follow the [manual recovery procedure in
-OPERATIONS.md](../OPERATIONS.md#manual-recovery-for-fence-pending-records-and-unreadable-reservations).
+started, scheduled-worker, or fence-pending records are refused. After the
+archive is durable, EB records a private retirement journal before removing
+state files; if removal partially fails, retrying the same execution IDs can
+finish cleanup using that journal and archive. The journal records the archive
+digest, byte size, and member metadata, and retries verify those values before
+cleanup. A retry reports an execution as retired once its record and summary
+pair has been removed, even when reservation or journal cleanup remains to be
+retried. While that journal remains, the execution ID cannot be reused;
+successful retry cleanup removes the journal and makes the ID available again.
+For a fence-pending record, unreadable checkpoint reservation, or
+pending-retirement journal failure, follow the [manual recovery
+procedure in OPERATIONS.md](../OPERATIONS.md#manual-recovery-for-blocked-execution-state).
+Each retired item reports its own `archive_path` and whether it came from a
+pending-retirement retry. The top-level path remains the archive requested for
+newly archived records (or the first pending archive when every selected record
+is already pending). Oversized compact responses omit archive paths only after
+trying to preserve them, while retaining execution IDs and byte accounting.
 State records and execution
 leases use the same namespace precedence documented above: explicit state
 directory, explicit socket path, then session ID. Without an identity, each

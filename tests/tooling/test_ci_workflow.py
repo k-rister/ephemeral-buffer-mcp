@@ -195,11 +195,11 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn("tests.unit.test_transport_decomposition", source)
         self.assertIn("tests.unit.test_semantic_index", source)
 
-    def test_mcp_sdk_compatibility_matrix_checks_supported_2x_endpoints(self):
+    def test_mcp_sdk_compatibility_matrix_checks_verified_release(self):
         source = CI_WORKFLOW.read_text()
 
         self.assertIn("mcp-sdk-compatibility:", source)
-        self.assertIn('mcp-spec: ["mcp==2.3.0", "mcp>=2.3.0,<3"]', source)
+        self.assertIn('mcp-spec: ["mcp==2.3.0"]', source)
         self.assertIn("tests.unit.test_mcpserver_adapter", source)
 
     def test_ci_compiles_and_executes_workload_result_tooling(self):

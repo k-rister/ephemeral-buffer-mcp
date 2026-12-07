@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Optional
+
+_SURROGATE_PATTERN = re.compile(r"[\ud800-\udfff]")
 
 
 def bounded_summary_text(value: str, max_bytes: int, marker: str) -> tuple[str, bool]:
-    """Bound UTF-8 text metadata included alongside an execution summary."""
+    """Bound UTF-8 text and replace unpaired surrogates with U+FFFD."""
+    value = _SURROGATE_PATTERN.sub("\ufffd", value)
     encoded = value.encode("utf-8")
     if len(encoded) <= max_bytes:
         return value, False

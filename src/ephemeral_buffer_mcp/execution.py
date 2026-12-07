@@ -14,6 +14,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import sys
@@ -71,7 +72,10 @@ MAX_EXECUTION_LIST_LIMIT = 100
 MAX_EXECUTION_OUTPUT_CHUNK_BYTES = 8 * 1024
 MAX_EXECUTION_RECORD_PREVIEW_BYTES = 8 * 1024
 MAX_EXECUTION_RETIRE_BATCH = 20
+MAX_ARCHIVE_PATH_BYTES = 4096
+ARCHIVE_DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 JSON_OUTPUT_EXPANSION_BOUND = 6
+WORKER_OWNER_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 CommandRunner = Callable[
     [str, Optional[str], int, Optional[float]], Tuple[str, int, bool, int, bool]
 ]
@@ -120,6 +124,14 @@ class ExecutionListDiagnostic(dict):
     def response(self) -> Dict[str, Any]:
         """Return this diagnostic mapping as a plain dictionary response."""
         return self
+
+
+class _BackgroundCancellation(threading.Event):
+    """Cancellation event carrying the durable owner of one worker submission."""
+
+    def __init__(self, owner_token: str) -> None:
+        super().__init__()
+        self.owner_token = owner_token
 
 
 BLOCKED_REASON_REMEDIES = {
@@ -335,6 +347,20 @@ def _validate_execution_record(
         raise _record_error(execution_id, "execution_status is invalid")
     if not isinstance(record.get("partial"), bool):
         raise _record_error(execution_id, "partial must be a boolean")
+    if "worker_scheduled" in record and not isinstance(
+        record["worker_scheduled"], bool
+    ):
+        raise _record_error(execution_id, "worker_scheduled must be a boolean")
+    if record.get("worker_scheduled") is True or "worker_owner" in record:
+        worker_owner = record.get("worker_owner")
+        if (
+            not isinstance(worker_owner, str)
+            or WORKER_OWNER_PATTERN.fullmatch(worker_owner) is None
+        ):
+            raise _record_error(
+                execution_id,
+                "worker_owner must be a 32-character lowercase hexadecimal token",
+            )
     if record.get("resume_policy") not in RESUME_POLICIES:
         raise _record_error(execution_id, "resume_policy is invalid")
     phases = record.get("phases")
@@ -547,6 +573,18 @@ def _validate_max_output(value: Any, field_name: str, limit: int) -> int:
     return value
 
 
+def _validate_archive_path_text(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("archive_path must be a non-empty path")
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("archive_path must be valid UTF-8") from exc
+    if len(encoded) > MAX_ARCHIVE_PATH_BYTES:
+        raise ValueError("archive_path is too long")
+    return value
+
+
 def _validate_text(
     value: Any, field_name: str, max_bytes: int, allow_empty: bool = False
 ) -> str:
@@ -723,6 +761,132 @@ class ExecutionStore:
     def _reservation_path(self, execution_id: str) -> Path:
         digest = self._filename(execution_id)[:-5]
         return self.state_dir / f".checkpoint-{digest}.json"
+
+    def _remove_checkpoint_reservation(self, execution_id: str) -> None:
+        reservation = self._reservation_path(execution_id)
+        self._reject_symlink(reservation, "checkpoint reservation")
+        try:
+            reservation.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _retirement_journal_path(self, execution_id: str) -> Path:
+        digest = self._filename(execution_id)[:-5]
+        return self.state_dir / f".retirement-{digest}.json"
+
+    def _read_retirement_journal(self, execution_id: str) -> Optional[Dict[str, Any]]:
+        if not self._validate_state_dir(require_exists=False):
+            return None
+        path = self._retirement_journal_path(execution_id)
+        descriptor = -1
+        try:
+            self._reject_symlink(path, "retirement journal")
+            path_info = path.stat(follow_symlinks=False)
+            if not stat.S_ISREG(path_info.st_mode):
+                raise ValueError("retirement journal is not a regular file")
+            if path_info.st_size > MAX_EXECUTION_STATE_BYTES:
+                raise ValueError("retirement journal exceeds the size limit")
+
+            open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            open_flags |= getattr(os, "O_NONBLOCK", 0)
+            descriptor = os.open(path, open_flags)
+            descriptor_info = os.fstat(descriptor)
+            if not stat.S_ISREG(descriptor_info.st_mode):
+                raise ValueError("retirement journal is not a regular file")
+            if descriptor_info.st_size > MAX_EXECUTION_STATE_BYTES:
+                raise ValueError("retirement journal exceeds the size limit")
+
+            with os.fdopen(descriptor, "rb") as stream:
+                descriptor = -1
+                raw = stream.read(MAX_EXECUTION_STATE_BYTES + 1)
+            if len(raw) > MAX_EXECUTION_STATE_BYTES:
+                raise ValueError("retirement journal exceeds the size limit")
+            journal = json.loads(raw.decode("utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+            raise ValueError(
+                f"Execution '{execution_id}' has an invalid retirement journal"
+            ) from exc
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+        if (
+            not isinstance(journal, dict)
+            or journal.get("execution_id") != execution_id
+            or not isinstance(journal.get("archive_path"), str)
+        ):
+            raise ValueError(
+                f"Execution '{execution_id}' has an invalid retirement journal"
+            )
+        try:
+            journal["archive_path"] = _validate_archive_path_text(
+                journal["archive_path"]
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Execution '{execution_id}' has an invalid retirement journal"
+            ) from exc
+        for size_key in ("record_bytes", "summary_bytes"):
+            if size_key not in journal:
+                continue
+            size = journal[size_key]
+            if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+                raise ValueError(
+                    f"Execution '{execution_id}' has an invalid retirement journal"
+                )
+        if "archive" in journal:
+            try:
+                journal["archive"] = self._validate_archive_metadata(journal["archive"])
+            except ValueError as exc:
+                raise ValueError(
+                    f"Execution '{execution_id}' has an invalid retirement journal"
+                ) from exc
+        journal["path"] = path
+        return journal
+
+    def _write_retirement_journal(
+        self,
+        execution_id: str,
+        archive_path: Path,
+        record_bytes: Optional[int] = None,
+        summary_bytes: Optional[int] = None,
+        archive_metadata: Optional[Dict[str, Any]] = None,
+    ) -> Path:
+        path = self._retirement_journal_path(execution_id)
+        self._reject_symlink(path, "retirement journal")
+        if path.exists():
+            raise ValueError(
+                f"Execution '{execution_id}' already has a retirement journal"
+            )
+        journal = {
+            "archive_path": str(archive_path),
+            "execution_id": execution_id,
+        }
+        if record_bytes is not None:
+            journal["record_bytes"] = record_bytes
+        if summary_bytes is not None:
+            journal["summary_bytes"] = summary_bytes
+        if archive_metadata is not None:
+            journal["archive"] = self._validate_archive_metadata(archive_metadata)
+        encoded = json.dumps(journal, sort_keys=True).encode("utf-8")
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=self.state_dir,
+                delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            self._fsync_directory(self.state_dir)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+        return path
 
     def _managed_file_sizes(self) -> Tuple[int, int, int, int]:
         """Return record, summary, record-count, and atomic-temp byte totals."""
@@ -1413,6 +1577,61 @@ class ExecutionStore:
             "summary_bytes": 0,
             "projected_reclaimed_bytes": 0,
         }
+        journal = self._read_retirement_journal(execution_id)
+        if journal is not None:
+            archive_path = Path(journal["archive_path"])
+            try:
+                remaining_record_bytes = self._pending_retirement_file_size(record_path)
+                remaining_summary_bytes = self._pending_retirement_file_size(
+                    summary_path
+                )
+            except (OSError, ValueError) as exc:
+                item.update(
+                    {
+                        "archive_path": str(archive_path),
+                        "pending_retirement": True,
+                        "eligible": False,
+                        "reason": (
+                            "pending retirement state is unreadable: "
+                            f"{type(exc).__name__}"
+                        ),
+                    }
+                )
+                return item, None, record_path, summary_path
+            journal_record_bytes = journal.get("record_bytes")
+            journal_summary_bytes = journal.get("summary_bytes")
+            if journal_record_bytes is None:
+                journal_record_bytes = remaining_record_bytes
+            if journal_summary_bytes is None:
+                journal_summary_bytes = remaining_summary_bytes
+            item.update(
+                {
+                    "archive_path": str(archive_path),
+                    "pending_retirement": True,
+                    "record_bytes": journal_record_bytes,
+                    "summary_bytes": journal_summary_bytes,
+                    "projected_reclaimed_bytes": (
+                        journal_record_bytes + journal_summary_bytes
+                    ),
+                }
+            )
+            archive_reason = self._retirement_archive_reason(journal, archive_path)
+            if archive_reason is not None:
+                item.update(
+                    {
+                        "eligible": False,
+                        "reason": archive_reason,
+                    }
+                )
+            else:
+                item.update(
+                    {
+                        "eligible": True,
+                        "reason": "retirement is pending completion",
+                    }
+                )
+            return item, None, record_path, summary_path
+
         try:
             self._reject_symlink(record_path, "record file")
             self._reject_symlink(summary_path, "summary file")
@@ -1452,6 +1671,7 @@ class ExecutionStore:
                 "label": label,
                 "execution_status": status,
                 "updated_at": updated_at,
+                "pending_retirement": False,
                 "record_bytes": record_size,
                 "summary_bytes": summary_size,
                 "projected_reclaimed_bytes": record_size + summary_size,
@@ -1467,21 +1687,63 @@ class ExecutionStore:
                     f"execution lease state is uncertain: {type(exc).__name__}"
                 )
                 return item, record_metadata, record_path, summary_path
-        if record.get("execution_status") == "running" or any(
-            phase.get("status") == "started"
-            or phase.get("process_fence_pending") is True
-            for phase in record["phases"]
+        if (
+            record.get("execution_status") == "running"
+            or record.get("worker_scheduled") is True
+            or record.get("worker_owner") is not None
+            or any(
+                phase.get("status") == "started"
+                or phase.get("process_fence_pending") is True
+                for phase in record["phases"]
+            )
         ):
             item["reason"] = "execution is started or fence-pending"
             return item, record_metadata, record_path, summary_path
         item["eligible"] = True
         return item, record_metadata, record_path, summary_path
 
+    def _retirement_archive_reason(
+        self,
+        journal: Dict[str, Any],
+        archive_path: Path,
+    ) -> Optional[str]:
+        metadata = journal.get("archive")
+        if metadata is None:
+            return "retirement journal lacks archive integrity metadata"
+        try:
+            actual = self._archive_metadata(archive_path)
+        except FileNotFoundError:
+            return "retirement archive is missing"
+        except (OSError, ValueError, tarfile.TarError) as exc:
+            return f"retirement archive is unreadable: {type(exc).__name__}"
+        if actual["digest"] != metadata["digest"]:
+            return "retirement archive digest does not match"
+        if actual["size"] != metadata["size"]:
+            return "retirement archive size does not match"
+        if set(actual["members"]) != set(metadata["members"]):
+            return "retirement archive members do not match"
+        for name, expected in metadata["members"].items():
+            actual_member = actual["members"].get(name)
+            if (
+                actual_member is None
+                or actual_member["digest"] != expected["digest"]
+                or actual_member["size"] != expected["size"]
+            ):
+                return "retirement archive member does not match"
+        return None
+
+    def _pending_retirement_file_size(self, path: Path) -> int:
+        self._reject_symlink(path, "pending retirement state file")
+        try:
+            info = path.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            return 0
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("pending retirement state file is not a regular file")
+        return info.st_size
+
     def _validate_archive_path(self, archive_path: str) -> Path:
-        if not isinstance(archive_path, str) or not archive_path.strip():
-            raise ValueError("archive_path must be a non-empty path")
-        if len(archive_path.encode("utf-8")) > 4096:
-            raise ValueError("archive_path is too long")
+        archive_path = _validate_archive_path_text(archive_path)
         target = Path(os.path.abspath(os.path.expanduser(archive_path)))
         parent = target.parent
         self._reject_symlink_components(parent)
@@ -1528,6 +1790,100 @@ class ExecutionStore:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         return digest.hexdigest()
+
+    @staticmethod
+    def _validate_archive_metadata(metadata: Any) -> Dict[str, Any]:
+        if not isinstance(metadata, dict):
+            raise ValueError("archive metadata must be an object")
+        digest = metadata.get("digest")
+        size = metadata.get("size")
+        members = metadata.get("members")
+        if (
+            not isinstance(digest, str)
+            or ARCHIVE_DIGEST_PATTERN.fullmatch(digest) is None
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 0
+            or not isinstance(members, dict)
+            or not members
+        ):
+            raise ValueError("archive metadata is invalid")
+        for name, member in members.items():
+            if (
+                not isinstance(name, str)
+                or not name
+                or len(name.encode("utf-8")) > MAX_ARCHIVE_PATH_BYTES
+                or not isinstance(member, dict)
+                or not isinstance(member.get("digest"), str)
+                or ARCHIVE_DIGEST_PATTERN.fullmatch(member["digest"]) is None
+                or not isinstance(member.get("size"), int)
+                or isinstance(member["size"], bool)
+                or member["size"] < 0
+            ):
+                raise ValueError("archive member metadata is invalid")
+        return metadata
+
+    def _archive_metadata(self, archive_path: Path) -> Dict[str, Any]:
+        self._reject_symlink(archive_path, "retirement archive")
+        path_info = archive_path.stat(follow_symlinks=False)
+        if not stat.S_ISREG(path_info.st_mode):
+            raise ValueError("retirement archive is not a regular file")
+        descriptor = -1
+        try:
+            descriptor = os.open(
+                archive_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            )
+            descriptor_info = os.fstat(descriptor)
+            if not stat.S_ISREG(descriptor_info.st_mode):
+                raise ValueError("retirement archive is not a regular file")
+            if descriptor_info.st_size != path_info.st_size:
+                raise ValueError("retirement archive changed while being read")
+            with os.fdopen(descriptor, "rb") as stream:
+                descriptor = -1
+                digest = hashlib.sha256()
+                size = 0
+                while True:
+                    chunk = stream.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    size += len(chunk)
+                if size != descriptor_info.st_size:
+                    raise ValueError("retirement archive changed while being read")
+                stream.seek(0)
+                members: Dict[str, Dict[str, Any]] = {}
+                with tarfile.open(fileobj=stream, mode="r:") as archive:
+                    for member in archive.getmembers():
+                        if not member.isfile():
+                            raise ValueError("retirement archive member is not a file")
+                        if member.name in members:
+                            raise ValueError("retirement archive member is duplicated")
+                        member_stream = archive.extractfile(member)
+                        if member_stream is None:
+                            raise ValueError("retirement archive member is unreadable")
+                        member_digest = hashlib.sha256()
+                        member_size = 0
+                        while True:
+                            chunk = member_stream.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            member_digest.update(chunk)
+                            member_size += len(chunk)
+                        if member_size != member.size:
+                            raise ValueError("retirement archive member is truncated")
+                        members[member.name] = {
+                            "digest": member_digest.hexdigest(),
+                            "size": member.size,
+                        }
+                metadata = {
+                    "digest": digest.hexdigest(),
+                    "size": size,
+                    "members": members,
+                }
+                return self._validate_archive_metadata(metadata)
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
 
     def _write_archive_temp(
         self,
@@ -1647,7 +2003,16 @@ class ExecutionStore:
             }
         if archive_path is None:
             raise ValueError("archive_path is required when dry_run is false")
-        archive_target = self._validate_archive_path(archive_path)
+        pending_initial = [
+            entry for entry in initial if entry[0].get("pending_retirement") is True
+        ]
+        normal_initial = [
+            entry for entry in initial if entry[0].get("pending_retirement") is not True
+        ]
+        if pending_initial and not normal_initial:
+            archive_target = Path(pending_initial[0][0]["archive_path"])
+        else:
+            archive_target = self._validate_archive_path(archive_path)
         if any(not item["eligible"] for item in initial_items):
             return {
                 "status": "refused",
@@ -1697,92 +2062,175 @@ class ExecutionStore:
                             if entry[0]["eligible"]
                         ),
                     }
-                for item, record, record_path, summary_path in refreshed:
-                    snapshots.append((item, record, record_path, summary_path))
 
-                archive_digests: Dict[str, str] = {}
-                temporary_archive = self._write_archive_temp(
-                    archive_target,
-                    snapshots,
-                    source_digests=archive_digests,
-                )
-                with self._record_lease():
-                    # The per-record leases keep these pairs stable. Confirm
-                    # their contents under the writer lock without reacquiring the
-                    # store's thread lock in the opposite order from save().
-                    for item, _, record_path, summary_path in snapshots:
-                        self._reject_symlink(record_path, "record file")
-                        self._reject_symlink(summary_path, "summary file")
-                        record_member = f"records/{record_path.name}"
-                        summary_member = f"records/{summary_path.name}"
-                        if (
-                            record_path.stat(follow_symlinks=False).st_size
-                            != item["record_bytes"]
-                            or summary_path.stat(follow_symlinks=False).st_size
-                            != item["summary_bytes"]
-                            or archive_digests.get(record_member)
-                            != self._file_digest(record_path)
-                            or archive_digests.get(summary_member)
-                            != self._file_digest(summary_path)
-                        ):
-                            raise ValueError(
-                                "selected execution state changed during retirement"
-                            )
-                        reservation = self._reservation_path(item["execution_id"])
-                        self._reject_symlink(reservation, "checkpoint reservation")
-                        try:
-                            reservation_info = reservation.stat(follow_symlinks=False)
-                        except FileNotFoundError:
-                            pass
-                        else:
-                            if not stat.S_ISREG(reservation_info.st_mode):
+                pending_refreshed = [
+                    entry
+                    for entry in refreshed
+                    if entry[0].get("pending_retirement") is True
+                ]
+                normal_refreshed = [
+                    entry
+                    for entry in refreshed
+                    if entry[0].get("pending_retirement") is not True
+                ]
+                retired = []
+                removal_errors = []
+
+                archive_target_used = archive_target
+                if normal_refreshed:
+                    snapshots = [
+                        (item, record, record_path, summary_path)
+                        for item, record, record_path, summary_path in normal_refreshed
+                    ]
+                    archive_digests: Dict[str, str] = {}
+                    temporary_archive = self._write_archive_temp(
+                        archive_target,
+                        snapshots,
+                        source_digests=archive_digests,
+                    )
+                    with self._record_lease():
+                        # The per-record leases keep these pairs stable. Confirm
+                        # their contents under the writer lock without reacquiring the
+                        # store's thread lock in the opposite order from save().
+                        for item, _, record_path, summary_path in snapshots:
+                            self._reject_symlink(record_path, "record file")
+                            self._reject_symlink(summary_path, "summary file")
+                            record_member = f"records/{record_path.name}"
+                            summary_member = f"records/{summary_path.name}"
+                            if (
+                                record_path.stat(follow_symlinks=False).st_size
+                                != item["record_bytes"]
+                                or summary_path.stat(follow_symlinks=False).st_size
+                                != item["summary_bytes"]
+                                or archive_digests.get(record_member)
+                                != self._file_digest(record_path)
+                                or archive_digests.get(summary_member)
+                                != self._file_digest(summary_path)
+                            ):
                                 raise ValueError(
-                                    "checkpoint reservation is not a regular file"
+                                    "selected execution state changed during retirement"
                                 )
-                    os.link(temporary_archive, archive_target)
-                    temporary_archive.unlink()
-                    temporary_archive = None
-                    self._fsync_directory(archive_target.parent)
-                    retired = []
-                    removal_errors = []
-                    for item, _, record_path, summary_path in snapshots:
-                        try:
-                            summary_path.unlink()
-                            record_path.unlink()
-                        except (OSError, ValueError) as exc:
-                            removal_errors.append(
-                                {
-                                    "execution_id": item["execution_id"],
-                                    "error": type(exc).__name__,
-                                }
-                            )
-                            continue
-                        retired.append(item)
-                        reservation = self._reservation_path(item["execution_id"])
-                        try:
+                            reservation = self._reservation_path(item["execution_id"])
                             self._reject_symlink(reservation, "checkpoint reservation")
                             try:
-                                reservation.unlink()
+                                reservation_info = reservation.stat(
+                                    follow_symlinks=False
+                                )
                             except FileNotFoundError:
                                 pass
-                        except (OSError, ValueError) as exc:
-                            removal_errors.append(
-                                {
-                                    "execution_id": item["execution_id"],
-                                    "error": type(exc).__name__,
-                                }
+                            else:
+                                if not stat.S_ISREG(reservation_info.st_mode):
+                                    raise ValueError(
+                                        "checkpoint reservation is not a regular file"
+                                    )
+                        os.link(temporary_archive, archive_target)
+                        temporary_archive.unlink()
+                        temporary_archive = None
+                        self._fsync_directory(archive_target.parent)
+                        archive_metadata = self._archive_metadata(archive_target)
+                        for item, _, record_path, summary_path in snapshots:
+                            self._write_retirement_journal(
+                                item["execution_id"],
+                                archive_target,
+                                record_bytes=item["record_bytes"],
+                                summary_bytes=item["summary_bytes"],
+                                archive_metadata=archive_metadata,
                             )
+                        for item, _, record_path, summary_path in snapshots:
+                            try:
+                                summary_path.unlink()
+                                record_path.unlink()
+                            except (OSError, ValueError) as exc:
+                                removal_errors.append(
+                                    {
+                                        "execution_id": item["execution_id"],
+                                        "error": type(exc).__name__,
+                                    }
+                                )
+                                continue
+                            item["archive_path"] = str(archive_target)
+                            item["pending_retirement"] = False
+                            retired.append(item)
+                            try:
+                                self._remove_checkpoint_reservation(
+                                    item["execution_id"]
+                                )
+                            except (OSError, ValueError) as exc:
+                                removal_errors.append(
+                                    {
+                                        "execution_id": item["execution_id"],
+                                        "error": type(exc).__name__,
+                                    }
+                                )
+                                continue
+                            journal_path = self._retirement_journal_path(
+                                item["execution_id"]
+                            )
+                            try:
+                                journal_path.unlink()
+                            except FileNotFoundError:
+                                pass
+                            except OSError as exc:
+                                removal_errors.append(
+                                    {
+                                        "execution_id": item["execution_id"],
+                                        "error": type(exc).__name__,
+                                    }
+                                )
+                elif pending_refreshed:
+                    archive_target_used = Path(pending_refreshed[0][0]["archive_path"])
+
+                for item, _, record_path, summary_path in pending_refreshed:
                     try:
-                        self._fsync_directory(self.state_dir)
+                        for path in (record_path, summary_path):
+                            try:
+                                path.unlink()
+                            except FileNotFoundError:
+                                pass
                     except OSError as exc:
                         removal_errors.append(
-                            {"execution_id": None, "error": type(exc).__name__}
+                            {
+                                "execution_id": item["execution_id"],
+                                "error": type(exc).__name__,
+                            }
                         )
+                        continue
+                    retired.append(item)
+                    try:
+                        self._remove_checkpoint_reservation(item["execution_id"])
+                    except (OSError, ValueError) as exc:
+                        removal_errors.append(
+                            {
+                                "execution_id": item["execution_id"],
+                                "error": type(exc).__name__,
+                            }
+                        )
+                        continue
+                    journal_path = self._retirement_journal_path(item["execution_id"])
+                    try:
+                        journal_path.unlink()
+                    except FileNotFoundError:
+                        pass
+                    except OSError as exc:
+                        removal_errors.append(
+                            {
+                                "execution_id": item["execution_id"],
+                                "error": type(exc).__name__,
+                            }
+                        )
+                        continue
+
+                try:
+                    self._fsync_directory(self.state_dir)
+                except OSError as exc:
+                    removal_errors.append(
+                        {"execution_id": None, "error": type(exc).__name__}
+                    )
                 return {
                     "status": "partial" if removal_errors else "ok",
                     "dry_run": False,
-                    "archive_path": str(archive_target),
-                    "archive_bytes": archive_target.stat().st_size,
+                    "archive_path": str(archive_target_used),
+                    "archive_bytes": archive_target_used.stat().st_size,
                     "retired_count": len(retired),
                     "retired": retired,
                     "removal_errors": removal_errors,
@@ -2287,6 +2735,7 @@ class PhaseExecutionManager:
         self.process_cleanup = process_cleanup
         self._lock = threading.RLock()
         self._active_lock = threading.RLock()
+        self._retirement_lock = threading.RLock()
         self._active_cancellations: Dict[str, threading.Event] = {}
         self._background_futures = {}
         self._background_failures: Dict[str, str] = {}
@@ -2624,6 +3073,7 @@ class PhaseExecutionManager:
         max_output_bytes: Optional[int],
         *,
         reserve_first_phase: bool = False,
+        worker_scheduled: bool = False,
     ):
         """Create a record and retain its lease through the caller's work."""
         self._ensure_runner_capabilities()
@@ -2636,7 +3086,16 @@ class PhaseExecutionManager:
             timeout_seconds,
             max_output_bytes,
         )
-        with self.store.lease(record["execution_id"]):
+        if worker_scheduled:
+            record["worker_scheduled"] = True
+            record["worker_owner"] = uuid.uuid4().hex
+        with ExitStack() as lease_stack:
+            lease_stack.enter_context(self.store.lease(record["execution_id"]))
+            if self.store._read_retirement_journal(record["execution_id"]) is not None:
+                raise ValueError(
+                    f"Execution '{record['execution_id']}' has a pending retirement "
+                    "and cannot be recreated"
+                )
             try:
                 self.store.load(record["execution_id"], recover=False)
             except KeyError:
@@ -2651,6 +3110,8 @@ class PhaseExecutionManager:
                     if reserve_first_phase:
                         self.store.release_checkpoint(record["execution_id"])
                     raise
+                if worker_scheduled:
+                    lease_stack.close()
                 try:
                     yield record
                 except BaseException:
@@ -3070,81 +3531,275 @@ class PhaseExecutionManager:
             )
             return self._public(completed)
 
+    def _reject_pending_retirement(self, execution_id: str) -> None:
+        if self.store._read_retirement_journal(execution_id) is not None:
+            raise ValueError(
+                f"Execution '{execution_id}' has a pending retirement and cannot be resumed"
+            )
+
+    def _reject_active_background(self, execution_id: str) -> None:
+        with self._active_lock:
+            background_active = (
+                execution_id in self._active_cancellations
+                or execution_id in self._background_futures
+            )
+        if background_active:
+            raise ExecutionBusyError(
+                f"Execution '{execution_id}' has background work active or queued"
+            )
+
+    @staticmethod
+    def _worker_owner_matches(record: Dict[str, Any], owner_token: str) -> bool:
+        record_owner = record.get("worker_owner")
+        if owner_token:
+            return record_owner == owner_token
+        return record_owner is None
+
+    def _clear_worker_scheduled(self, execution_id: str) -> None:
+        with self.store.lease(execution_id):
+            record = self.store.load(execution_id, recover=False)
+            if record.get("worker_scheduled") is not True:
+                return
+            record.pop("worker_scheduled", None)
+            record.pop("worker_owner", None)
+            self.store.save(record)
+
+    def _clear_worker_scheduled_if_unclaimed(
+        self,
+        execution_id: str,
+        owner_token: str,
+    ) -> None:
+        with self.store.lease(execution_id):
+            with self._active_lock:
+                if self._active_cancellations.get(execution_id) is not None:
+                    return
+                record = self.store.load(execution_id, recover=False)
+                if not self._worker_owner_matches(record, owner_token):
+                    return
+                if record.pop("worker_scheduled", None) is not None:
+                    record.pop("worker_owner", None)
+                    self.store.save(record)
+
+    def _remove_unsubmitted_background_slot(
+        self,
+        execution_id: str,
+        cancellation_event: threading.Event,
+    ) -> None:
+        with self._active_lock:
+            if self._active_cancellations.get(execution_id) is cancellation_event:
+                self._active_cancellations.pop(execution_id, None)
+
+    def _release_unsubmitted_background(
+        self,
+        execution_id: str,
+        cancellation_event: threading.Event,
+        *,
+        clear_marker: bool,
+        owner_token: str,
+    ) -> None:
+        with self._active_lock:
+            if self._active_cancellations.get(execution_id) is not cancellation_event:
+                return
+            if not clear_marker:
+                self._active_cancellations.pop(execution_id, None)
+                return
+
+        with self.store.lease(execution_id):
+            with self._active_lock:
+                if (
+                    self._active_cancellations.get(execution_id)
+                    is not cancellation_event
+                ):
+                    return
+                record = self.store.load(execution_id, recover=False)
+                if not self._worker_owner_matches(record, owner_token):
+                    self._active_cancellations.pop(execution_id, None)
+                    return
+                marker_removed = (
+                    clear_marker and record.pop("worker_scheduled", None) is not None
+                )
+                if marker_removed:
+                    record.pop("worker_owner", None)
+                    self.store.save(record)
+                self._active_cancellations.pop(execution_id, None)
+
+    def _reserve_background_resume(
+        self,
+        execution_id: str,
+        cancellation_event: threading.Event,
+        owner_token: str,
+    ) -> None:
+        with self.store.lease(execution_id):
+            self._reject_pending_retirement(execution_id)
+            record = self.store.load(execution_id, recover=False)
+            record["worker_scheduled"] = True
+            record["worker_owner"] = owner_token
+            self.store.save(record)
+            with self._active_lock:
+                if self._closing:
+                    raise RuntimeError("durable execution manager is shutting down")
+                current_cancellation = self._active_cancellations.get(execution_id)
+                if current_cancellation is not None:
+                    raise ExecutionBusyError(
+                        f"Execution '{execution_id}' is already active"
+                    )
+                if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
+                    raise ExecutionBusyError(
+                        f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
+                    )
+                self._background_failures.pop(execution_id, None)
+                self._active_cancellations[execution_id] = cancellation_event
+
     def _submit_background(
         self,
         execution_id: str,
         *,
         resume: bool,
         options: Dict[str, Any],
+        owner_token: Optional[str] = None,
     ) -> str:
         """Schedule one durable execution and return its ID promptly."""
         execution_id = _validate_text(
             execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
         )
-        with self._active_lock:
-            if self._closing:
-                raise RuntimeError("durable execution manager is shutting down")
-            if execution_id in self._active_cancellations:
-                raise ExecutionBusyError(
-                    f"Execution '{execution_id}' is already active"
-                )
-            if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
-                raise ExecutionBusyError(
-                    f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
-                )
-            self._background_failures.pop(execution_id, None)
-            cancellation_event = threading.Event()
-            self._active_cancellations[execution_id] = cancellation_event
+        with self._retirement_lock:
+            with self._active_lock:
+                if self._closing:
+                    raise RuntimeError("durable execution manager is shutting down")
+                if execution_id in self._active_cancellations:
+                    raise ExecutionBusyError(
+                        f"Execution '{execution_id}' is already active"
+                    )
+                if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
+                    raise ExecutionBusyError(
+                        f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
+                    )
 
-            def run_background():
-                try:
-                    with self.store.lease(execution_id):
-                        try:
-                            record = self.store.load(execution_id, recover=False)
-                            self._clear_background_error(record)
-                            if resume and self.store._recover_started(record):
-                                record["updated_at"] = _now()
-                                self.store.save(record)
-                            completed = self._run(
-                                record,
-                                retry_failed=options.get("retry_failed", False),
-                                confirm_unsafe=options.get("confirm_unsafe", False),
-                                output_handler=options.get("output_handler"),
-                                cancellation_event=cancellation_event,
-                            )
-                            return self._public(completed)
-                        except BaseException:
-                            with suppress(Exception):
-                                self.store.release_checkpoint(execution_id)
-                            raise
-                except BaseException as exc:
-                    self._record_background_failure(execution_id, exc)
-                    raise
-
+            marker_cleanup_required = not resume
+            worker_submitted = False
+            slot_published = False
+            owner_token = owner_token if owner_token is not None else uuid.uuid4().hex
+            cancellation_event = _BackgroundCancellation(owner_token)
             try:
-                future = self._background_executor.submit(run_background)
-            except BaseException:
-                if self._active_cancellations.get(execution_id) is cancellation_event:
-                    self._active_cancellations.pop(execution_id, None)
-                raise
-            self._background_futures[execution_id] = future
-            future.add_done_callback(
-                lambda done,
-                active_id=execution_id,
-                active_future=future,
-                active_cancellation=cancellation_event: self._finish_background(
-                    active_id, active_future, active_cancellation
-                )
-            )
-        return execution_id
+                if resume:
+                    marker_cleanup_required = True
+                    self._reserve_background_resume(
+                        execution_id, cancellation_event, owner_token
+                    )
+                    slot_published = True
+                else:
+                    with self._active_lock:
+                        if self._closing:
+                            raise RuntimeError(
+                                "durable execution manager is shutting down"
+                            )
+                        current_cancellation = self._active_cancellations.get(
+                            execution_id
+                        )
+                        if (
+                            current_cancellation is not None
+                            and current_cancellation is not cancellation_event
+                        ):
+                            raise ExecutionBusyError(
+                                f"Execution '{execution_id}' is already active"
+                            )
+                        if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
+                            raise ExecutionBusyError(
+                                f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
+                            )
+                        self._background_failures.pop(execution_id, None)
+                        self._active_cancellations[execution_id] = cancellation_event
+                        slot_published = True
 
-    def _record_background_failure(self, execution_id: str, exc: BaseException) -> None:
+                def run_background():
+                    try:
+                        with self.store.lease(execution_id):
+                            try:
+                                self._reject_pending_retirement(execution_id)
+                                record = self.store.load(execution_id, recover=False)
+                                if record.get("worker_owner") != owner_token:
+                                    return self._public(record)
+                                record.pop("worker_scheduled", None)
+                                self._clear_background_error(record)
+                                if resume and self.store._recover_started(record):
+                                    record["updated_at"] = _now()
+                                self.store.save(record)
+                                completed = self._run(
+                                    record,
+                                    retry_failed=options.get("retry_failed", False),
+                                    confirm_unsafe=options.get("confirm_unsafe", False),
+                                    output_handler=options.get("output_handler"),
+                                    cancellation_event=cancellation_event,
+                                )
+                                completed.pop("worker_owner", None)
+                                completed["updated_at"] = _now()
+                                self.store.save(completed)
+                                return self._public(completed)
+                            except BaseException:
+                                with suppress(Exception):
+                                    self.store.release_checkpoint(execution_id)
+                                raise
+                    except BaseException as exc:
+                        self._record_background_failure(execution_id, exc, owner_token)
+                        raise
+
+                try:
+                    future = self._background_executor.submit(run_background)
+                except BaseException:
+                    worker_submitted = False
+                    raise
+                worker_submitted = True
+                self._background_futures[execution_id] = future
+                future.add_done_callback(
+                    lambda done,
+                    active_id=execution_id,
+                    active_future=future,
+                    active_cancellation=cancellation_event: self._finish_background(
+                        active_id, active_future, active_cancellation
+                    )
+                )
+            except BaseException:
+                if worker_submitted:
+                    self._remove_unsubmitted_background_slot(
+                        execution_id, cancellation_event
+                    )
+                elif slot_published:
+                    try:
+                        self._release_unsubmitted_background(
+                            execution_id,
+                            cancellation_event,
+                            clear_marker=marker_cleanup_required,
+                            owner_token=owner_token,
+                        )
+                    except Exception:
+                        with suppress(Exception):
+                            self._remove_unsubmitted_background_slot(
+                                execution_id, cancellation_event
+                            )
+                elif marker_cleanup_required:
+                    with suppress(Exception):
+                        self._clear_worker_scheduled_if_unclaimed(
+                            execution_id, owner_token
+                        )
+                raise
+            return execution_id
+
+    def _record_background_failure(
+        self,
+        execution_id: str,
+        exc: BaseException,
+        owner_token: str,
+    ) -> None:
         message = _bounded_error(f"{type(exc).__name__}: {exc}")
-        with self._active_lock:
-            self._background_failures[execution_id] = message
+        owner_verified = False
         try:
             with self.store.lease(execution_id):
                 record = self.store.load(execution_id, recover=False)
+                if not self._worker_owner_matches(record, owner_token):
+                    return
+                owner_verified = True
+                if record.pop("worker_scheduled", None) is not None:
+                    record.pop("worker_owner", None)
                 record["background_error"] = message
                 if record.get("execution_status") in {"pending", "running"}:
                     record["execution_status"] = "partial"
@@ -3152,9 +3807,12 @@ class PhaseExecutionManager:
                 record["updated_at"] = _now()
                 self.store.save(record)
         except BaseException:
-            # Preserve the in-memory diagnostic when the state store itself is
-            # unavailable; the done callback still consumes the future error.
+            if owner_verified:
+                with self._active_lock:
+                    self._background_failures[execution_id] = message
             return
+        with self._active_lock:
+            self._background_failures[execution_id] = message
 
     def _finish_background(
         self,
@@ -3162,43 +3820,65 @@ class PhaseExecutionManager:
         future,
         cancellation_event: threading.Event,
     ) -> None:
+        owner_token = getattr(cancellation_event, "owner_token", "")
         if future.cancelled():
             try:
-                self._record_cancelled_before_start(execution_id)
-            except BaseException as exc:
-                with self._active_lock:
-                    self._background_failures[execution_id] = _bounded_error(
-                        "CancelledError: execution was cancelled before its worker started; "
-                        f"the interrupted state could not be saved: {type(exc).__name__}: {exc}"
-                    )
+                self._record_cancelled_before_start(execution_id, owner_token)
+            except BaseException:
+                pass
         else:
             error = future.exception()
             if error is not None:
                 with self._active_lock:
                     recorded = execution_id in self._background_failures
                 if not recorded:
-                    self._record_background_failure(execution_id, error)
+                    self._record_background_failure(execution_id, error, owner_token)
         with self._active_lock:
             if self._background_futures.get(execution_id) is future:
                 self._background_futures.pop(execution_id, None)
             if self._active_cancellations.get(execution_id) is cancellation_event:
                 self._active_cancellations.pop(execution_id, None)
 
-    def _record_cancelled_before_start(self, execution_id: str) -> None:
+    def _record_cancelled_before_start(
+        self,
+        execution_id: str,
+        owner_token: str,
+    ) -> bool:
         """Persist shutdown cancellation for work whose queued future never ran."""
         with self.store.lease(execution_id):
+            release_reservation = True
+            owner_verified = False
             try:
                 record = self.store.load(execution_id, recover=False)
+                if not self._worker_owner_matches(record, owner_token):
+                    release_reservation = False
+                    return False
+                owner_verified = True
+                worker_marker_removed = record.pop("worker_scheduled", None) is not None
+                if worker_marker_removed:
+                    record.pop("worker_owner", None)
                 phase = self._first_incomplete(record)
-                if phase is not None and phase["status"] == "pending":
+                phase_interrupted = phase is not None and phase["status"] == "pending"
+                if phase_interrupted:
                     phase["status"] = "interrupted"
                     phase["error"] = "execution cancelled before the phase started"
                     _phase_event(phase, "interrupted", reason="requested cancellation")
                     self._refresh_overall_status(record)
+                if worker_marker_removed or phase_interrupted:
                     record["updated_at"] = _now()
                     self.store.save(record)
+                return True
+            except BaseException as exc:
+                if owner_verified:
+                    with self._active_lock:
+                        self._background_failures[execution_id] = _bounded_error(
+                            "CancelledError: execution was cancelled before its worker started; "
+                            f"the interrupted state could not be saved: {type(exc).__name__}: {exc}"
+                        )
+                raise
             finally:
-                self.store.release_checkpoint(execution_id)
+                if release_reservation:
+                    self.store.release_checkpoint(execution_id)
 
     def start_background(
         self,
@@ -3213,35 +3893,38 @@ class PhaseExecutionManager:
         output_handler: Optional[OutputHandler] = None,
     ) -> Dict[str, Any]:
         """Persist a new execution, schedule it, and return its ID before phases finish."""
-        with self._active_lock:
-            if self._closing:
-                raise RuntimeError("durable execution manager is shutting down")
-            if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
-                raise ExecutionBusyError(
-                    f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
-                )
-            with self._create_and_lease(
-                phases,
-                execution_id,
-                label,
-                resume_policy,
-                cwd,
-                timeout_seconds,
-                max_output_bytes,
-                reserve_first_phase=True,
-            ) as record:
-                normalized_id = record["execution_id"]
-            try:
-                normalized_id = self._submit_background(
-                    normalized_id,
-                    resume=False,
-                    options={"output_handler": output_handler},
-                )
-            except BaseException:
-                with suppress(Exception):
-                    with self.store.lease(normalized_id):
-                        self.store.release_checkpoint(normalized_id)
-                raise
+        with self._retirement_lock:
+            with self._active_lock:
+                if self._closing:
+                    raise RuntimeError("durable execution manager is shutting down")
+                if len(self._background_futures) >= MAX_BACKGROUND_EXECUTIONS:
+                    raise ExecutionBusyError(
+                        f"durable execution capacity is full ({MAX_BACKGROUND_EXECUTIONS} active or queued)"
+                    )
+                with self._create_and_lease(
+                    phases,
+                    execution_id,
+                    label,
+                    resume_policy,
+                    cwd,
+                    timeout_seconds,
+                    max_output_bytes,
+                    reserve_first_phase=True,
+                    worker_scheduled=True,
+                ) as record:
+                    normalized_id = record["execution_id"]
+                    try:
+                        normalized_id = self._submit_background(
+                            normalized_id,
+                            resume=False,
+                            options={"output_handler": output_handler},
+                            owner_token=record["worker_owner"],
+                        )
+                    except BaseException:
+                        with suppress(Exception):
+                            with self.store.lease(normalized_id):
+                                self.store.release_checkpoint(normalized_id)
+                        raise
         return self.public(normalized_id)
 
     def resume_background(
@@ -3256,10 +3939,8 @@ class PhaseExecutionManager:
         execution_id = _validate_text(
             execution_id, "execution_id", MAX_EXECUTION_ID_BYTES
         )
-        self.store.load(execution_id, recover=False)
-        with self._active_lock:
-            if self._closing:
-                raise RuntimeError("durable execution manager is shutting down")
+        with self._retirement_lock:
+            self.store.load(execution_id, recover=False)
             execution_id = self._submit_background(
                 execution_id,
                 resume=True,
@@ -3326,12 +4007,20 @@ class PhaseExecutionManager:
         # Avoid creating a durable lease file for a request that cannot resolve
         # to an execution record. The second read under the lease closes the
         # normal create/resume race without leaking files for typos.
+        self._reject_pending_retirement(execution_id)
         self.store.load(execution_id, recover=False)
+        self._reject_active_background(execution_id)
         with self.store.lease(execution_id):
+            self._reject_pending_retirement(execution_id)
+            self._reject_active_background(execution_id)
             record = self.store.load(execution_id, recover=False)
+            worker_marker_removed = record.pop("worker_scheduled", None) is not None
+            record.pop("worker_owner", None)
             self._clear_background_error(record)
-            if self.store._recover_started(record):
+            recover_started = self.store._recover_started(record)
+            if recover_started:
                 record["updated_at"] = _now()
+            if worker_marker_removed or recover_started:
                 self.store.save(record)
             completed = self._run(
                 record,
@@ -3527,8 +4216,9 @@ class PhaseExecutionManager:
         dry_run: bool = True,
     ) -> Dict[str, Any]:
         """Preview or archive and retire explicit durable execution records."""
-        return self.store.retire(
-            execution_ids,
-            archive_path=archive_path,
-            dry_run=dry_run,
-        )
+        with self._retirement_lock:
+            return self.store.retire(
+                execution_ids,
+                archive_path=archive_path,
+                dry_run=dry_run,
+            )

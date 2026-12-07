@@ -4375,6 +4375,18 @@
           "additionalProperties": true,
           "description": "Retirement summary that keeps the durable execution identity.",
           "properties": {
+            "archive_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Archive Path"
+            },
             "eligible": {
               "title": "Eligible",
               "type": "boolean"
@@ -4382,6 +4394,18 @@
             "execution_id": {
               "title": "Execution Id",
               "type": "string"
+            },
+            "pending_retirement": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pending Retirement"
             },
             "projected_reclaimed_bytes": {
               "title": "Projected Reclaimed Bytes",
@@ -4475,6 +4499,18 @@
           "additionalProperties": true,
           "description": "Bounded completed retirement retaining retired execution identities.",
           "properties": {
+            "archive_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Archive Path"
+            },
             "archive_bytes": {
               "title": "Archive Bytes",
               "type": "integer"
@@ -4541,6 +4577,18 @@
         "ExecutionRetirementItem": {
           "additionalProperties": true,
           "properties": {
+            "archive_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Archive Path"
+            },
             "eligible": {
               "title": "Eligible",
               "type": "boolean"
@@ -4572,6 +4620,18 @@
               ],
               "default": null,
               "title": "Label"
+            },
+            "pending_retirement": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pending Retirement"
             },
             "projected_reclaimed_bytes": {
               "title": "Projected Reclaimed Bytes",
