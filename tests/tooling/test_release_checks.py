@@ -106,7 +106,7 @@ class TestReleaseChecks(unittest.TestCase):
                 '[project]\nname="ephemeral-buffer-mcp-core"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
-                '[project.optional-dependencies]\nsemantic=["filelock>=4.2.1,<5", '
+                '[project.optional-dependencies]\nsemantic=["filelock>=4.3,<5", '
                 '"huggingface-hub>=0.20,<3", "numpy>=1.24.0", '
                 '"onnxruntime>=1.17,<2", '
                 '"tokenizers>=0.15,<1"]\n',
@@ -153,7 +153,7 @@ class TestReleaseChecks(unittest.TestCase):
                     "urllib3>=2.8.0",
                 ],
                 "semantic_extra": [
-                    "filelock>=4.2.1,<5",
+                    "filelock>=4.3,<5",
                     "huggingface-hub>=0.20,<3",
                     "numpy>=1.24.0",
                     "onnxruntime>=1.17,<2",
