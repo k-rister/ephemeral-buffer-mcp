@@ -16,7 +16,7 @@ class TestOperationsDocs(unittest.TestCase):
     def test_manual_recovery_identity_gates_every_removal(self):
         source = (REPOSITORY_ROOT / "OPERATIONS.md").read_text(encoding="utf-8")
         section = source.split(
-            "### Manual recovery for fence-pending records and unreadable reservations",
+            "### Manual recovery for blocked execution state",
             1,
         )[1].split("\n### ", 1)[0]
         match = re.search(

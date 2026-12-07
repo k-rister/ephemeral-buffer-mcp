@@ -390,6 +390,9 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
     startup_gated = _SOCKET_STARTUP_GATED
     startup_probe_address = _SOCKET_STARTUP_PROBE_ADDRESS
     startup_probe_token = _SOCKET_STARTUP_PROBE_TOKEN
+    admission_deadline = (
+        asyncio.get_running_loop().time() + SOCKET_CLIENT_READ_TIMEOUT_SECONDS
+    )
 
     async def _handle():
         probe_address = startup_probe_address
@@ -546,6 +549,7 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             on_admission_error=on_admission_error,
             shutdown_message="The service is shutting down; retry after it restarts.",
             busy_message="Socket work capacity is full; retry this request shortly.",
+            admission_deadline=admission_deadline,
         )
 
     # StreamReaderProtocol ignores the connection callback's return value.
@@ -702,10 +706,20 @@ def run_socket_server():
 
 def start_socket_server():
     """Start the IPC listener explicitly and return its background thread."""
+    global _SOCKET_STATE, _SOCKET_FAILURE
     if SETTINGS.disable_socket_server.value:
         _set_socket_state("disabled")
         return None
-    _set_socket_state("starting")
-    socket_thread = threading.Thread(target=run_socket_server, daemon=True)
-    socket_thread.start()
+    with _SOCKET_STATE_LOCK:
+        if _SOCKET_STATE in {"starting", "ready"}:
+            raise RuntimeError("socket server is already starting or ready")
+        _SOCKET_STATE = "starting"
+        _SOCKET_FAILURE = None
+        _SOCKET_STARTUP_EVENT.clear()
+    try:
+        socket_thread = threading.Thread(target=run_socket_server, daemon=True)
+        socket_thread.start()
+    except BaseException as exc:
+        _set_socket_state("failed", f"{type(exc).__name__}: {exc}")
+        raise
     return socket_thread

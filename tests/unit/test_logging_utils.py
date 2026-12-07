@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import stat
+import threading
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -218,6 +219,35 @@ class TestLoggingUtils(unittest.TestCase):
 
         self.assertEqual(len(logger.handlers), 1)
         self.assertIsInstance(logger.handlers[0], logging.StreamHandler)
+
+    def test_concurrent_logger_initialization_attaches_one_handler(self):
+        thread_count = 16
+        barrier = threading.Barrier(thread_count)
+        errors = []
+
+        def initialize_logger():
+            try:
+                barrier.wait(timeout=30)
+                logging_utils.get_logger("test_file_logging")
+            except BaseException as exc:
+                errors.append(exc)
+
+        with patch.dict(
+            logging_utils.os.environ,
+            {"EPHEMERAL_LOG_LEVEL": "INFO"},
+            clear=True,
+        ):
+            threads = [
+                threading.Thread(target=initialize_logger) for _ in range(thread_count)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+            logger = logging.getLogger(f"{logging_utils.LOGGER_NAME}.test_file_logging")
+            self.assertEqual(errors, [])
+            self.assertEqual(len(logger.handlers), 1)
 
     def test_invalid_log_file_metadata_is_rejected_and_descriptor_closed(self):
         invalid_metadata = (

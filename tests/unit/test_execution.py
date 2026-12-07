@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import Future
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -65,6 +66,30 @@ class TestPhaseExecutionManager(unittest.TestCase):
         value = {"name": name, "command": command}
         value.update(overrides)
         return value
+
+    def partial_retirement(self, manager, execution_id, archive_path):
+        record_path = manager.store._path(execution_id)
+        original_unlink = Path.unlink
+
+        def fail_record_unlink(path, *args, **kwargs):
+            if path == record_path:
+                raise PermissionError("record removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", fail_record_unlink):
+            return manager.retire(
+                [execution_id],
+                archive_path=str(archive_path),
+                dry_run=False,
+            )
+
+    @staticmethod
+    def pending_archive(archive_path):
+        with tarfile.open(archive_path, "w") as archive:
+            info = tarfile.TarInfo("pending.txt")
+            info.size = 1
+            archive.addfile(info, io.BytesIO(b"x"))
+        return archive_path
 
     def test_success_persists_output_and_fresh_manager_skips_completed_phases(self):
         runner = Runner()
@@ -884,6 +909,43 @@ class TestPhaseExecutionManager(unittest.TestCase):
         path.write_text("[]", encoding="utf-8")
         non_object = manager.public("preview-shapes")
         self.assertTrue(non_object["record_preview_truncated"])
+
+    def test_worker_scheduling_metadata_is_validated(self):
+        manager = self.manager()
+        execution_id = "invalid-worker-scheduled-marker"
+        manager.create(
+            [self.phase("validate-marker", "validate-marker")],
+            execution_id=execution_id,
+        )
+        path = manager.store._path(execution_id)
+        record = manager.store._read_record(execution_id)
+
+        for invalid_marker in (1, "true", None):
+            with self.subTest(worker_scheduled=invalid_marker):
+                record["worker_scheduled"] = invalid_marker
+                record.pop("worker_owner", None)
+                path.write_text(json.dumps(record), encoding="utf-8")
+                with self.assertRaisesRegex(
+                    execution.ExecutionRecordError,
+                    "worker_scheduled must be a boolean",
+                ):
+                    manager.store.load(execution_id, recover=False)
+
+        for invalid_owner in (None, 1, "not-a-token", "A" * 32, "a" * 31):
+            with self.subTest(worker_owner=invalid_owner):
+                record["worker_scheduled"] = True
+                record["worker_owner"] = invalid_owner
+                path.write_text(json.dumps(record), encoding="utf-8")
+                with self.assertRaisesRegex(
+                    execution.ExecutionRecordError,
+                    "worker_owner must be a 32-character lowercase hexadecimal token",
+                ):
+                    manager.store.load(execution_id, recover=False)
+
+        record["worker_scheduled"] = False
+        record["worker_owner"] = "a" * 32
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.assertEqual(manager.store.load(execution_id, recover=False), record)
 
     def test_record_listing_helpers_handle_unencodable_ids_and_stat_errors(self):
         manager = self.manager()
@@ -3337,6 +3399,8 @@ class TestPhaseExecutionManager(unittest.TestCase):
             manager.public("missing")
         with self.assertRaisesRegex(KeyError, "not found"):
             manager.resume("missing")
+        with self.assertRaisesRegex(KeyError, "not found"):
+            manager.resume_background("missing")
         self.assertFalse(manager.store._lock_path("missing").exists())
         manager.create([self.phase("x", "x")], execution_id="lookup")
         self.assertEqual(
@@ -3465,6 +3529,10 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 manager.store.list()
             with self.assertRaisesRegex(ValueError, "state directory"):
                 manager.store.is_locked("symlink-state")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                manager.resume("symlink-state")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                manager.retire(["symlink-state"])
 
             real_parent = root / "real-parent"
             real_parent.mkdir()
@@ -3511,6 +3579,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             absent = ExecutionStore(Path(directory) / "absent")
             self.assertFalse(absent.is_locked("missing"))
+            self.assertIsNone(absent._read_retirement_journal("missing"))
 
     def test_store_rejects_memory_and_relative_state_directories(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3867,8 +3936,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 os.chmod(archive_directory, parent_mode)
 
             foreign_uid = os.stat(archive_directory).st_uid + 1
-            with patch(
-                "ephemeral_buffer_mcp.execution.os.getuid", return_value=foreign_uid
+            with (
+                patch.object(manager.store, "_validate_state_dir", return_value=True),
+                patch(
+                    "ephemeral_buffer_mcp.execution.os.getuid",
+                    return_value=foreign_uid,
+                ),
             ):
                 with self.assertRaisesRegex(ValueError, "owned by the current user"):
                     manager.retire(
@@ -4500,13 +4573,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
             with patch.object(
                 store, "_fsync_directory", side_effect=fail_state_directory_fsync
             ):
-                fsync_result = manager.retire(
-                    [fsync_id],
-                    archive_path=str(archive_root / "fsync.tar"),
-                    dry_run=False,
-                )
-            self.assertEqual(fsync_result["status"], "partial")
-            self.assertEqual(fsync_result["retired_count"], 1)
+                with self.assertRaisesRegex(OSError, "state directory fsync failed"):
+                    manager.retire(
+                        [fsync_id],
+                        archive_path=str(archive_root / "fsync.tar"),
+                        dry_run=False,
+                    )
+            self.assertTrue(store._path(fsync_id).exists())
+            self.assertTrue(store._retirement_journal_path(fsync_id).exists())
 
     def test_manual_recovery_archive_and_capacity_after_removing_fenced_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -4624,6 +4698,1075 @@ class TestPhaseExecutionManager(unittest.TestCase):
                         archive_path=str(Path(archive_directory) / "retire-temp.tar"),
                         dry_run=False,
                     )
+
+    def test_retirement_journal_allows_cleanup_retry_after_partial_removal(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-retry"
+        manager.create([self.phase("retry", "retry")], execution_id=execution_id)
+        record_path = store._path(execution_id)
+        journal_path = store._retirement_journal_path(execution_id)
+        original_unlink = Path.unlink
+
+        def fail_record_unlink(path, *args, **kwargs):
+            if path == record_path:
+                raise PermissionError("record removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "retirement-journal.tar"
+            with patch.object(Path, "unlink", fail_record_unlink):
+                partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+            self.assertEqual(partial["status"], "partial")
+            self.assertEqual(partial["retired_count"], 0)
+            self.assertTrue(archive_path.is_file())
+            self.assertTrue(record_path.exists())
+            self.assertTrue(journal_path.exists())
+
+            retried = manager.retire(
+                [execution_id],
+                archive_path=str(archive_path),
+                dry_run=False,
+            )
+
+        self.assertEqual(retried["status"], "ok")
+        self.assertEqual(retried["retired_count"], 1)
+        self.assertFalse(record_path.exists())
+        self.assertFalse(store._summary_path(execution_id).exists())
+        self.assertFalse(journal_path.exists())
+
+    def test_pending_retirement_retry_rejects_digest_mismatch(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "pending-retirement-digest-mismatch"
+        manager.create([self.phase("digest", "digest")], execution_id=execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "digest-mismatch.tar"
+            partial = self.partial_retirement(manager, execution_id, archive_path)
+            self.assertEqual(partial["status"], "partial")
+
+            journal_path = store._retirement_journal_path(execution_id)
+            journal = json.loads(journal_path.read_text(encoding="utf-8"))
+            journal["archive"]["digest"] = "0" * 64
+            journal_path.write_text(json.dumps(journal), encoding="utf-8")
+
+            retried = manager.retire(
+                [execution_id],
+                archive_path=str(archive_path),
+                dry_run=False,
+            )
+
+        item = retried["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "retirement archive digest does not match")
+        self.assertTrue(store._path(execution_id).exists())
+        self.assertTrue(store._retirement_journal_path(execution_id).exists())
+
+    def test_pending_retirement_retry_rejects_truncated_archive(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "pending-retirement-truncated-archive"
+        manager.create([self.phase("truncate", "truncate")], execution_id=execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "truncated.tar"
+            partial = self.partial_retirement(manager, execution_id, archive_path)
+            self.assertEqual(partial["status"], "partial")
+
+            original_bytes = archive_path.read_bytes()
+            archive_path.write_bytes(original_bytes[: max(1, len(original_bytes) // 2)])
+
+            retried = manager.retire(
+                [execution_id],
+                archive_path=str(archive_path),
+                dry_run=False,
+            )
+
+        item = retried["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertIn(
+            item["reason"],
+            (
+                "retirement archive digest does not match",
+                "retirement archive size does not match",
+                "retirement archive is unreadable: ReadError",
+            ),
+        )
+        self.assertTrue(store._path(execution_id).exists())
+        self.assertTrue(store._retirement_journal_path(execution_id).exists())
+
+    def test_pending_retirement_retry_rejects_wrong_expected_members(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "pending-retirement-wrong-members"
+        manager.create([self.phase("members", "members")], execution_id=execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "wrong-members.tar"
+            partial = self.partial_retirement(manager, execution_id, archive_path)
+            self.assertEqual(partial["status"], "partial")
+
+            journal_path = store._retirement_journal_path(execution_id)
+            journal = json.loads(journal_path.read_text(encoding="utf-8"))
+            journal["archive"]["members"] = {
+                "unexpected.txt": next(iter(journal["archive"]["members"].values()))
+            }
+            journal_path.write_text(json.dumps(journal), encoding="utf-8")
+
+            retried = manager.retire(
+                [execution_id],
+                archive_path=str(archive_path),
+                dry_run=False,
+            )
+
+        item = retried["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "retirement archive members do not match")
+        self.assertTrue(store._path(execution_id).exists())
+        self.assertTrue(store._retirement_journal_path(execution_id).exists())
+
+    def test_pending_retirement_retry_rejects_size_and_member_mismatches(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "pending-retirement-member-metadata"
+        manager.create(
+            [self.phase("member-metadata", "member-metadata")],
+            execution_id=execution_id,
+        )
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "member-metadata.tar"
+            self.partial_retirement(manager, execution_id, archive_path)
+            journal_path = store._retirement_journal_path(execution_id)
+
+            for field, expected_reason in (
+                ("size", "retirement archive size does not match"),
+                ("digest", "retirement archive member does not match"),
+            ):
+                with self.subTest(field=field):
+                    journal = json.loads(journal_path.read_text(encoding="utf-8"))
+                    journal["archive"]["size"] = store._archive_metadata(archive_path)[
+                        "size"
+                    ]
+                    if field == "size":
+                        journal["archive"]["size"] += 1
+                    else:
+                        member = next(iter(journal["archive"]["members"].values()))
+                        member["digest"] = "0" * 64
+                    journal_path.write_text(json.dumps(journal), encoding="utf-8")
+
+                    retried = manager.retire(
+                        [execution_id],
+                        archive_path=str(archive_path),
+                        dry_run=False,
+                    )
+
+                    item = retried["items"][0]
+                    self.assertFalse(item["eligible"])
+                    self.assertEqual(item["reason"], expected_reason)
+
+        self.assertTrue(store._path(execution_id).exists())
+        self.assertTrue(store._retirement_journal_path(execution_id).exists())
+
+    def test_retirement_journal_rejects_invalid_archive_metadata(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-invalid-archive-metadata"
+        manager.create(
+            [self.phase("invalid-metadata", "invalid-metadata")],
+            execution_id=execution_id,
+        )
+        journal_path = store._retirement_journal_path(execution_id)
+        journal_path.write_text(
+            json.dumps(
+                {
+                    "archive_path": "/tmp/archive.tar",
+                    "execution_id": execution_id,
+                    "archive": None,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+            manager.retire([execution_id])
+
+    def test_archive_metadata_validation_rejects_invalid_shapes(self):
+        with self.assertRaisesRegex(ValueError, "archive metadata is invalid"):
+            ExecutionStore._validate_archive_metadata(
+                {"digest": "0" * 64, "size": 0, "members": {}}
+            )
+        with self.assertRaisesRegex(ValueError, "archive member metadata is invalid"):
+            ExecutionStore._validate_archive_metadata(
+                {
+                    "digest": "0" * 64,
+                    "size": 1,
+                    "members": {
+                        "member": {"digest": "invalid", "size": 1},
+                    },
+                }
+            )
+
+    def test_archive_metadata_rejects_nonregular_and_racing_descriptors(self):
+        manager = self.manager()
+        store = manager.store
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            directory = Path(archive_directory) / "directory"
+            directory.mkdir()
+            archive_path = self.pending_archive(Path(archive_directory) / "archive.tar")
+
+            with self.assertRaisesRegex(ValueError, "not a regular file"):
+                store._archive_metadata(directory)
+
+            directory_descriptor = os.open(directory, os.O_RDONLY)
+            with patch.object(execution.os, "open", return_value=directory_descriptor):
+                with self.assertRaisesRegex(ValueError, "not a regular file"):
+                    store._archive_metadata(archive_path)
+
+            changed_descriptor = SimpleNamespace(
+                st_mode=execution.stat.S_IFREG,
+                st_size=archive_path.stat().st_size + 1,
+            )
+            with patch.object(execution.os, "fstat", return_value=changed_descriptor):
+                with self.assertRaisesRegex(
+                    ValueError, "retirement archive changed while being read"
+                ):
+                    store._archive_metadata(archive_path)
+
+    def test_archive_metadata_rejects_invalid_members(self):
+        manager = self.manager()
+        store = manager.store
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "archive.tar"
+            directory_archive = Path(archive_directory) / "directory.tar"
+            duplicate_archive = Path(archive_directory) / "duplicate.tar"
+
+            self.pending_archive(archive_path)
+            with tarfile.open(directory_archive, "w") as archive:
+                info = tarfile.TarInfo("directory")
+                info.type = tarfile.DIRTYPE
+                archive.addfile(info)
+            with tarfile.open(duplicate_archive, "w") as archive:
+                for _ in range(2):
+                    info = tarfile.TarInfo("member.txt")
+                    info.size = 1
+                    archive.addfile(info, io.BytesIO(b"x"))
+
+            with self.assertRaisesRegex(
+                ValueError, "retirement archive member is not a file"
+            ):
+                store._archive_metadata(directory_archive)
+            with self.assertRaisesRegex(
+                ValueError, "retirement archive member is duplicated"
+            ):
+                store._archive_metadata(duplicate_archive)
+            with patch.object(tarfile.TarFile, "extractfile", return_value=None):
+                with self.assertRaisesRegex(
+                    ValueError, "retirement archive member is unreadable"
+                ):
+                    store._archive_metadata(archive_path)
+            with patch.object(
+                tarfile.TarFile, "extractfile", return_value=io.BytesIO(b"")
+            ):
+                with self.assertRaisesRegex(
+                    ValueError, "retirement archive member is truncated"
+                ):
+                    store._archive_metadata(archive_path)
+
+            opened_descriptors = []
+
+            def short_stream(descriptor, *args, **kwargs):
+                opened_descriptors.append(descriptor)
+                return io.BytesIO(b"short")
+
+            with patch.object(execution.os, "fdopen", side_effect=short_stream):
+                with self.assertRaisesRegex(
+                    ValueError, "retirement archive changed while being read"
+                ):
+                    store._archive_metadata(archive_path)
+            for descriptor in opened_descriptors:
+                os.close(descriptor)
+
+    def test_pending_retirement_snapshot_rejects_legacy_journal_without_metadata(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "legacy-pending-retirement-without-metadata"
+        manager.create([self.phase("legacy", "legacy")], execution_id=execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "legacy.tar"
+            archive_path.touch()
+            store._write_retirement_journal(execution_id, archive_path)
+
+            preview = manager.retire([execution_id])
+
+        item = preview["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(
+            item["reason"], "retirement journal lacks archive integrity metadata"
+        )
+
+    def test_resume_is_refused_while_retirement_is_pending(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "resume-pending-retirement"
+        manager.create([self.phase("pending", "pending")], execution_id=execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "pending-retirement.tar"
+            archive_path.touch()
+            store._write_retirement_journal(execution_id, archive_path)
+
+            with self.assertRaisesRegex(ValueError, "pending retirement"):
+                manager.resume(execution_id)
+            with self.assertRaisesRegex(ValueError, "pending retirement"):
+                manager.resume_background(execution_id)
+
+    def test_mixed_retirement_preserves_pending_cleanup_on_archive_failure(self):
+        manager = self.manager()
+        store = manager.store
+        pending_id = "mixed-retirement-pending"
+        normal_id = "mixed-retirement-normal"
+        manager.create([self.phase("pending", "pending")], execution_id=pending_id)
+        manager.create([self.phase("normal", "normal")], execution_id=normal_id)
+        with store.lease(pending_id):
+            store.reserve_checkpoint(pending_id, 1024)
+        pending_record = store._path(pending_id)
+        pending_summary = store._summary_path(pending_id)
+        pending_reservation = store._reservation_path(pending_id)
+        pending_journal = store._retirement_journal_path(pending_id)
+        normal_record = store._path(normal_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            pending_archive = Path(archive_directory) / "pending.tar"
+            self.pending_archive(pending_archive)
+            normal_archive = Path(archive_directory) / "normal.tar"
+            store._write_retirement_journal(
+                pending_id,
+                pending_archive,
+                archive_metadata=store._archive_metadata(pending_archive),
+            )
+
+            with patch.object(
+                store, "_write_archive_temp", side_effect=OSError("disk full")
+            ):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    manager.retire(
+                        [pending_id, normal_id],
+                        archive_path=str(normal_archive),
+                        dry_run=False,
+                    )
+
+            self.assertTrue(pending_record.exists())
+            self.assertTrue(pending_summary.exists())
+            self.assertTrue(pending_reservation.exists())
+            self.assertTrue(pending_journal.exists())
+            self.assertTrue(normal_record.exists())
+            self.assertFalse(normal_archive.exists())
+
+            completed = manager.retire(
+                [pending_id, normal_id],
+                archive_path=str(normal_archive),
+                dry_run=False,
+            )
+            self.assertTrue(normal_archive.exists())
+
+        self.assertEqual(completed["status"], "ok")
+        self.assertEqual(completed["retired_count"], 2)
+        retired = {item["execution_id"]: item for item in completed["retired"]}
+        self.assertEqual(retired[pending_id]["archive_path"], str(pending_archive))
+        self.assertIs(retired[pending_id]["pending_retirement"], True)
+        self.assertEqual(retired[normal_id]["archive_path"], str(normal_archive))
+        self.assertIs(retired[normal_id]["pending_retirement"], False)
+        self.assertEqual(completed["archive_path"], str(normal_archive))
+        self.assertFalse(pending_record.exists())
+        self.assertFalse(pending_summary.exists())
+        self.assertFalse(pending_reservation.exists())
+        self.assertFalse(pending_journal.exists())
+        self.assertFalse(normal_record.exists())
+
+    def test_pending_retirement_reports_each_archive(self):
+        manager = self.manager()
+        store = manager.store
+        first_id = "pending-retirement-first-archive"
+        second_id = "pending-retirement-second-archive"
+        manager.create([self.phase("first", "first")], execution_id=first_id)
+        manager.create([self.phase("second", "second")], execution_id=second_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            first_archive = Path(archive_directory) / "first.tar"
+            second_archive = Path(archive_directory) / "second.tar"
+            requested_archive = Path(archive_directory) / "requested.tar"
+            self.pending_archive(first_archive)
+            self.pending_archive(second_archive)
+            store._write_retirement_journal(
+                first_id,
+                first_archive,
+                archive_metadata=store._archive_metadata(first_archive),
+            )
+            store._write_retirement_journal(
+                second_id,
+                second_archive,
+                archive_metadata=store._archive_metadata(second_archive),
+            )
+
+            completed = manager.retire(
+                [first_id, second_id],
+                archive_path=str(requested_archive),
+                dry_run=False,
+            )
+
+        retired = {item["execution_id"]: item for item in completed["retired"]}
+        self.assertEqual(completed["status"], "ok")
+        self.assertEqual(completed["retired_count"], 2)
+        self.assertEqual(retired[first_id]["archive_path"], str(first_archive))
+        self.assertIs(retired[first_id]["pending_retirement"], True)
+        self.assertEqual(retired[second_id]["archive_path"], str(second_archive))
+        self.assertIs(retired[second_id]["pending_retirement"], True)
+        self.assertEqual(completed["archive_path"], str(first_archive))
+
+    def test_pending_retirement_blocks_execution_id_reuse_until_retry_completes(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "pending-retirement-id-reuse"
+        record_path = store._path(execution_id)
+        summary_path = store._summary_path(execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "pending-id-reuse.tar"
+            self.pending_archive(archive_path)
+            store._write_retirement_journal(
+                execution_id,
+                archive_path,
+                archive_metadata=store._archive_metadata(archive_path),
+            )
+
+            with self.assertRaisesRegex(
+                ValueError, "pending retirement and cannot be recreated"
+            ):
+                manager.create(
+                    [self.phase("recreated", "recreated")],
+                    execution_id=execution_id,
+                )
+
+            self.assertFalse(record_path.exists())
+            self.assertFalse(summary_path.exists())
+
+            retry = manager.retire(
+                [execution_id],
+                archive_path=str(archive_path),
+                dry_run=False,
+            )
+
+            self.assertEqual(retry["status"], "ok")
+            self.assertEqual(retry["retired_count"], 1)
+            self.assertFalse(store._retirement_journal_path(execution_id).exists())
+
+        recreated = manager.create(
+            [self.phase("recreated", "recreated")],
+            execution_id=execution_id,
+        )
+        self.assertEqual(recreated["execution_id"], execution_id)
+        self.assertTrue(record_path.exists())
+        self.assertTrue(summary_path.exists())
+
+    def test_pending_retirement_snapshot_handles_legacy_journals_and_invalid_state(
+        self,
+    ):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "legacy-pending-retirement"
+        manager.create(
+            [self.phase("legacy-pending", "legacy-pending")],
+            execution_id=execution_id,
+        )
+        record_path = store._path(execution_id)
+        summary_path = store._summary_path(execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "legacy-pending.tar"
+            archive_path.touch()
+            store._write_retirement_journal(execution_id, archive_path)
+
+            preview = manager.retire([execution_id])
+            item = preview["items"][0]
+            self.assertFalse(item["eligible"])
+            self.assertEqual(
+                item["reason"], "retirement journal lacks archive integrity metadata"
+            )
+            self.assertEqual(item["record_bytes"], record_path.stat().st_size)
+            self.assertEqual(item["summary_bytes"], summary_path.stat().st_size)
+
+            summary_path.unlink()
+            summary_path.mkdir()
+            refused = manager.retire([execution_id])
+
+        item = refused["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(
+            item["reason"], "pending retirement state is unreadable: ValueError"
+        )
+
+    def test_retirement_retry_cleans_reservation_and_reports_original_bytes(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-reservation-retry"
+        manager.create(
+            [self.phase("reservation-retry", "reservation-retry")],
+            execution_id=execution_id,
+        )
+        with store.lease(execution_id):
+            store.reserve_checkpoint(execution_id, 1024)
+        record_path = store._path(execution_id)
+        summary_path = store._summary_path(execution_id)
+        reservation = store._reservation_path(execution_id)
+        journal_path = store._retirement_journal_path(execution_id)
+        original_record_bytes = record_path.stat().st_size
+        original_summary_bytes = summary_path.stat().st_size
+        original_remove_reservation = store._remove_checkpoint_reservation
+        reservation_removals = 0
+
+        def fail_reservation_removal(active_id):
+            nonlocal reservation_removals
+            reservation_removals += 1
+            if reservation_removals <= 2:
+                raise PermissionError("reservation removal denied")
+            return original_remove_reservation(active_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "reservation-retry.tar"
+            with patch.object(
+                store,
+                "_remove_checkpoint_reservation",
+                side_effect=fail_reservation_removal,
+            ):
+                partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+                self.assertEqual(partial["status"], "partial")
+                self.assertEqual(partial["retired_count"], 1)
+                self.assertEqual(
+                    partial["projected_reclaimed_bytes"],
+                    original_record_bytes + original_summary_bytes,
+                )
+                self.assertEqual(
+                    partial["retired"][0]["record_bytes"], original_record_bytes
+                )
+                self.assertEqual(
+                    partial["retired"][0]["summary_bytes"], original_summary_bytes
+                )
+                self.assertFalse(record_path.exists())
+                self.assertFalse(summary_path.exists())
+                self.assertTrue(reservation.exists())
+                self.assertTrue(journal_path.exists())
+                self.assertEqual(reservation_removals, 1)
+
+                retry_partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+                self.assertEqual(retry_partial["status"], "partial")
+                self.assertEqual(retry_partial["retired_count"], 1)
+                self.assertEqual(
+                    retry_partial["projected_reclaimed_bytes"],
+                    original_record_bytes + original_summary_bytes,
+                )
+                self.assertEqual(
+                    retry_partial["retired"][0]["record_bytes"], original_record_bytes
+                )
+                self.assertEqual(
+                    retry_partial["retired"][0]["summary_bytes"], original_summary_bytes
+                )
+
+                retried = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+        self.assertEqual(retried["status"], "ok")
+        self.assertEqual(retried["retired_count"], 1)
+        self.assertEqual(
+            retried["projected_reclaimed_bytes"],
+            original_record_bytes + original_summary_bytes,
+        )
+        self.assertEqual(retried["retired"][0]["record_bytes"], original_record_bytes)
+        self.assertEqual(retried["retired"][0]["summary_bytes"], original_summary_bytes)
+        self.assertFalse(reservation.exists())
+        self.assertFalse(journal_path.exists())
+
+    def test_retirement_journal_rejects_invalid_and_duplicate_records(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-validation"
+        manager.create([self.phase("validate", "validate")], execution_id=execution_id)
+        journal_path = store._retirement_journal_path(execution_id)
+        journal_path.write_text(
+            json.dumps({"execution_id": execution_id}), encoding="utf-8"
+        )
+
+        with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+            manager.retire([execution_id])
+
+    def test_retirement_journal_rejects_invalid_archive_paths(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-archive-path-validation"
+        manager.create(
+            [self.phase("validate-archive-path", "validate-archive-path")],
+            execution_id=execution_id,
+        )
+        journal_path = store._retirement_journal_path(execution_id)
+
+        for archive_path in ("x" * 4097, "\ud800"):
+            with self.subTest(archive_path=archive_path):
+                journal_path.write_text(
+                    json.dumps(
+                        {
+                            "archive_path": archive_path,
+                            "execution_id": execution_id,
+                        },
+                        ensure_ascii=True,
+                    ),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+                    manager.retire([execution_id])
+
+        journal_path.write_text(
+            json.dumps(
+                {"archive_path": "/tmp/archive.tar", "execution_id": execution_id}
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "already has a retirement journal"):
+            store._write_retirement_journal(execution_id, Path("/tmp/archive.tar"))
+
+        journal_path.write_text(
+            json.dumps(
+                {
+                    "archive_path": "/tmp/archive.tar",
+                    "execution_id": execution_id,
+                    "record_bytes": -1,
+                }
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+            manager.retire([execution_id])
+
+    def test_retirement_journal_rejects_nonregular_and_oversized_files(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-file-validation"
+        manager.create(
+            [self.phase("validate-file", "validate-file")],
+            execution_id=execution_id,
+        )
+        journal_path = store._retirement_journal_path(execution_id)
+
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO creation is unavailable on this platform")
+        os.mkfifo(journal_path)
+        with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+            manager.retire([execution_id])
+        journal_path.unlink()
+
+        journal_path.write_text("x" * 32, encoding="utf-8")
+        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 16):
+            with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+                manager.retire([execution_id])
+
+    def test_retirement_journal_rechecks_open_descriptor_and_read_size(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-open-race"
+        manager.create(
+            [self.phase("validate-open-race", "validate-open-race")],
+            execution_id=execution_id,
+        )
+        journal_path = store._retirement_journal_path(execution_id)
+        journal_path.write_text("{}", encoding="utf-8")
+
+        fifo_descriptor = SimpleNamespace(st_mode=execution.stat.S_IFIFO, st_size=0)
+        with patch.object(execution.os, "fstat", return_value=fifo_descriptor):
+            with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+                manager.retire([execution_id])
+
+        oversized_descriptor = SimpleNamespace(
+            st_mode=execution.stat.S_IFREG,
+            st_size=execution.MAX_EXECUTION_STATE_BYTES + 1,
+        )
+        with patch.object(execution.os, "fstat", return_value=oversized_descriptor):
+            with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+                manager.retire([execution_id])
+
+        class OversizedStream:
+            def __init__(self, descriptor, mode="rb"):
+                self.descriptor = descriptor
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                os.close(self.descriptor)
+
+            def read(self, limit):
+                return b"x" * (limit + 1)
+
+        journal_path.write_text("x" * 16, encoding="utf-8")
+        with (
+            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 16),
+            patch.object(execution.os, "fdopen", OversizedStream),
+        ):
+            with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
+                manager.retire([execution_id])
+
+    def test_retirement_journal_temp_file_is_cleaned_after_replace_failure(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-temp-cleanup"
+        manager.create(
+            [self.phase("temp-cleanup", "temp-cleanup")],
+            execution_id=execution_id,
+        )
+        before = {path.name for path in store.state_dir.iterdir()}
+
+        with patch(
+            "ephemeral_buffer_mcp.execution.os.replace",
+            side_effect=OSError("replace failed"),
+        ):
+            with self.assertRaisesRegex(OSError, "replace failed"):
+                store._write_retirement_journal(execution_id, Path("/tmp/archive.tar"))
+
+        after = {path.name for path in store.state_dir.iterdir()}
+        self.assertEqual(after, before)
+
+    def test_retirement_reports_missing_pending_archive(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-missing-archive"
+        manager.create(
+            [self.phase("missing-archive", "missing-archive")],
+            execution_id=execution_id,
+        )
+        record_path = store._path(execution_id)
+        original_unlink = Path.unlink
+
+        def fail_record_unlink(path, *args, **kwargs):
+            if path == record_path:
+                raise PermissionError("record removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "missing-archive.tar"
+            with patch.object(Path, "unlink", fail_record_unlink):
+                partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+            self.assertEqual(partial["status"], "partial")
+            archive_path.unlink()
+
+            preview = manager.retire([execution_id])
+
+        item = preview["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "retirement archive is missing")
+        self.assertTrue(item["pending_retirement"])
+
+    def test_retirement_reports_unreadable_pending_archive(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-unreadable-archive"
+        manager.create(
+            [self.phase("unreadable-archive", "unreadable-archive")],
+            execution_id=execution_id,
+        )
+        original_stat = Path.stat
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "unreadable-archive.tar"
+            self.pending_archive(archive_path)
+            store._write_retirement_journal(
+                execution_id,
+                archive_path,
+                archive_metadata=store._archive_metadata(archive_path),
+            )
+
+            def fail_archive_stat(path, *args, **kwargs):
+                if path == archive_path:
+                    raise OSError("archive stat failed")
+                return original_stat(path, *args, **kwargs)
+
+            with patch.object(Path, "stat", fail_archive_stat):
+                preview = manager.retire([execution_id])
+
+        item = preview["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "retirement archive is unreadable: OSError")
+        self.assertTrue(item["pending_retirement"])
+
+    def test_retirement_rejects_symlinked_pending_archive(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-symlinked-archive"
+        manager.create(
+            [self.phase("symlinked-archive", "symlinked-archive")],
+            execution_id=execution_id,
+        )
+        with store.lease(execution_id):
+            store.reserve_checkpoint(execution_id, 1024)
+        record_path = store._path(execution_id)
+        summary_path = store._summary_path(execution_id)
+        reservation_path = store._reservation_path(execution_id)
+        journal_path = store._retirement_journal_path(execution_id)
+        original_unlink = Path.unlink
+
+        def fail_summary_unlink(path, *args, **kwargs):
+            if path == summary_path:
+                raise PermissionError("summary removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "symlinked-archive.tar"
+            replacement_archive = Path(archive_directory) / "replacement.tar"
+            replacement_archive.touch()
+            with patch.object(Path, "unlink", fail_summary_unlink):
+                partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+            self.assertEqual(partial["status"], "partial")
+
+            archive_path.unlink()
+            archive_path.symlink_to(replacement_archive)
+            refused = manager.retire(
+                [execution_id], archive_path=str(archive_path), dry_run=False
+            )
+
+        self.assertEqual(refused["status"], "refused")
+        item = refused["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "retirement archive is unreadable: ValueError")
+        self.assertTrue(item["pending_retirement"])
+        self.assertTrue(record_path.exists())
+        self.assertTrue(summary_path.exists())
+        self.assertTrue(reservation_path.exists())
+        self.assertTrue(journal_path.exists())
+
+    def test_retirement_pending_journal_unlink_failures_are_handled(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-pending-journal-unlink"
+        manager.create(
+            [self.phase("pending-journal", "pending-journal")],
+            execution_id=execution_id,
+        )
+        record_path = store._path(execution_id)
+        journal_path = store._retirement_journal_path(execution_id)
+        original_unlink = Path.unlink
+
+        def fail_record_unlink(path, *args, **kwargs):
+            if path == record_path:
+                raise PermissionError("record removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        def missing_journal_unlink(path, *args, **kwargs):
+            if path == journal_path:
+                raise FileNotFoundError("journal already removed")
+            return original_unlink(path, *args, **kwargs)
+
+        def denied_journal_unlink(path, *args, **kwargs):
+            if path == journal_path:
+                raise PermissionError("journal removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "pending-journal-unlink.tar"
+            with patch.object(Path, "unlink", fail_record_unlink):
+                partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+            with patch.object(Path, "unlink", missing_journal_unlink):
+                missing = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+            with patch.object(Path, "unlink", denied_journal_unlink):
+                denied = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(missing["status"], "ok")
+        self.assertEqual(denied["status"], "partial")
+        self.assertTrue(journal_path.exists())
+
+    def test_retirement_normal_journal_unlink_failures_are_handled(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-normal-journal-unlink"
+        manager.create(
+            [self.phase("normal-journal", "normal-journal")],
+            execution_id=execution_id,
+        )
+        journal_path = store._retirement_journal_path(execution_id)
+        original_unlink = Path.unlink
+
+        def missing_journal_unlink(path, *args, **kwargs):
+            if path == journal_path:
+                raise FileNotFoundError("journal already removed")
+            return original_unlink(path, *args, **kwargs)
+
+        def denied_journal_unlink(path, *args, **kwargs):
+            if path == journal_path:
+                raise PermissionError("journal removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "normal-journal-unlink.tar"
+            with patch.object(Path, "unlink", missing_journal_unlink):
+                missing = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+        self.assertEqual(missing["status"], "ok")
+        self.assertTrue(journal_path.exists())
+
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-normal-journal-denied"
+        manager.create(
+            [self.phase("normal-journal-denied", "normal-journal-denied")],
+            execution_id=execution_id,
+        )
+        journal_path = store._retirement_journal_path(execution_id)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "normal-journal-denied.tar"
+            with patch.object(Path, "unlink", denied_journal_unlink):
+                denied = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+        self.assertEqual(denied["status"], "partial")
+        self.assertTrue(journal_path.exists())
+
+    def test_retirement_journal_retry_failure_is_reported(self):
+        manager = self.manager()
+        store = manager.store
+        execution_id = "retirement-journal-retry-failure"
+        manager.create(
+            [self.phase("retry-failure", "retry-failure")],
+            execution_id=execution_id,
+        )
+        record_path = store._path(execution_id)
+        journal_path = store._retirement_journal_path(execution_id)
+        original_unlink = Path.unlink
+
+        def fail_record_unlink(path, *args, **kwargs):
+            if path == record_path:
+                raise PermissionError("record removal denied")
+            return original_unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "retry-failure.tar"
+            with patch.object(Path, "unlink", fail_record_unlink):
+                partial = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+                retry = manager.retire(
+                    [execution_id],
+                    archive_path=str(archive_path),
+                    dry_run=False,
+                )
+
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(retry["status"], "partial")
+        self.assertEqual(retry["retired_count"], 0)
+        self.assertTrue(record_path.exists())
+        self.assertTrue(journal_path.exists())
+
+    def test_retirement_reports_state_directory_fsync_failure(self):
+        manager = self.manager()
+        execution_id = "retirement-fsync-failure"
+        manager.create(
+            [self.phase("fsync-failure", "fsync-failure")],
+            execution_id=execution_id,
+        )
+        original_fsync = manager.store._fsync_directory
+        state_directory_fsync_calls = 0
+
+        def fail_final_state_directory_fsync(path):
+            nonlocal state_directory_fsync_calls
+            if path == manager.store.state_dir:
+                state_directory_fsync_calls += 1
+                if state_directory_fsync_calls == 2:
+                    raise OSError("fsync failed")
+            return original_fsync(path)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            with patch.object(
+                manager.store,
+                "_fsync_directory",
+                side_effect=fail_final_state_directory_fsync,
+            ):
+                result = manager.retire(
+                    [execution_id],
+                    archive_path=str(Path(archive_directory) / "fsync-failure.tar"),
+                    dry_run=False,
+                )
+
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            {"execution_id": None, "error": "OSError"}, result["removal_errors"]
+        )
+
+    def test_retirement_refuses_while_worker_handoff_is_pending(self):
+        manager = self.manager()
+        execution_id = "retirement-worker-scheduled"
+        manager.create([self.phase("pending", "pending")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            refused = manager.retire(
+                [execution_id],
+                archive_path=str(Path(archive_directory) / "worker-scheduled.tar"),
+                dry_run=False,
+            )
+
+        self.assertEqual(refused["status"], "refused")
+        self.assertIn("started or fence-pending", refused["items"][0]["reason"])
+        self.assertTrue(manager.store._path(execution_id).exists())
 
     def test_start_releases_checkpoint_reservation_when_save_fails(self):
         manager = self.manager(Runner())
@@ -4792,12 +5935,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_background_failure_is_persisted_and_exposed_in_public_lists(self):
         manager = self.manager(Runner({"explode": RuntimeError("runner exploded")}))
         self.addCleanup(manager.shutdown, 1)
-        manager.create(
-            [self.phase("explode", "explode")], execution_id="failed-background"
-        )
+        execution_id = "failed-background"
+        manager.create([self.phase("explode", "explode")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
 
         manager._record_background_failure(
-            "failed-background", RuntimeError("runner exploded")
+            "failed-background", RuntimeError("runner exploded"), "a" * 32
         )
 
         public = manager.public("failed-background")
@@ -4902,8 +6047,12 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.addCleanup(manager.shutdown, 1)
         execution_id = "background-worker-starts-before-submit-returns"
         reservation = manager.store._reservation_path(execution_id)
+        scheduled_on_submit = []
 
         def submit_immediate(work, *args, **kwargs):
+            scheduled_on_submit.append(
+                manager.store._read_record(execution_id).get("worker_scheduled")
+            )
             future = Future()
             try:
                 future.set_result(work())
@@ -4920,8 +6069,794 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         self.assertEqual(result["execution_status"], "completed")
         self.assertEqual(result["phases"][0]["status"], "completed")
+        self.assertEqual(scheduled_on_submit, [True])
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
         self.assertFalse(reservation.exists())
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
         self.assertNotIn(execution_id, manager._active_cancellations)
+
+    def test_background_worker_persists_marker_removal_before_running(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-marker-before-run"
+
+        def fail_after_marker_removal(record, **kwargs):
+            self.assertNotIn(
+                "worker_scheduled", manager.store._read_record(execution_id)
+            )
+            raise RuntimeError("worker failed before phase execution")
+
+        with patch.object(manager, "_run", side_effect=fail_after_marker_removal):
+            started = manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+            future = manager._background_futures[started["execution_id"]]
+            with self.assertRaisesRegex(
+                RuntimeError, "worker failed before phase execution"
+            ):
+                future.result(timeout=30)
+
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_persists_marker_before_submission(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-marker-before-submit"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        scheduled_on_submit = []
+        retirement_previews = []
+
+        def submit_immediate(work, *args, **kwargs):
+            scheduled_on_submit.append(
+                manager.store._read_record(execution_id).get("worker_scheduled")
+            )
+            retirement_previews.append(
+                manager.retire(
+                    [execution_id], archive_path=str(archive_path), dry_run=False
+                )
+            )
+            future = Future()
+            try:
+                future.set_result(work())
+            except BaseException as exc:
+                future.set_exception(exc)
+            return future
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "resume-marker.tar"
+            with patch.object(
+                manager._background_executor, "submit", side_effect=submit_immediate
+            ):
+                result = manager.resume_background(execution_id)
+
+        self.assertEqual(result["execution_status"], "completed")
+        self.assertEqual(scheduled_on_submit, [True])
+        self.assertEqual(retirement_previews[0]["status"], "refused")
+        self.assertIn(
+            "started or fence-pending", retirement_previews[0]["items"][0]["reason"]
+        )
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_retirement_after_scheduling_slot(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        store = manager.store
+        execution_id = "background-resume-retirement-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_lease = store.lease
+        journal_created = False
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "retirement-race.tar"
+
+            @contextmanager
+            def lease_with_retirement_race(active_id):
+                nonlocal journal_created
+                if active_id == execution_id and not journal_created:
+                    journal_created = True
+                    archive_path.touch()
+                    store._write_retirement_journal(execution_id, archive_path)
+                with original_lease(active_id):
+                    yield
+
+            with (
+                patch.object(store, "lease", new=lease_with_retirement_race),
+                patch.object(
+                    manager._background_executor,
+                    "submit",
+                    side_effect=AssertionError("worker must not be submitted"),
+                ) as submit,
+            ):
+                with self.assertRaisesRegex(ValueError, "pending retirement"):
+                    manager.resume_background(execution_id)
+
+        submit.assert_not_called()
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_shutdown_after_marker_reservation(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-shutdown-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_save = manager.store.save
+
+        def save_then_close(record):
+            original_save(record)
+            if record.get("worker_scheduled") is True:
+                manager._closing = True
+
+        with patch.object(manager.store, "save", side_effect=save_then_close):
+            with self.assertRaisesRegex(RuntimeError, "shutting down"):
+                manager.resume_background(execution_id)
+
+        manager._closing = False
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_synchronous_resume_is_rejected_during_background_handoff(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-synchronous-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        run_calls = []
+
+        def fail_run(*args, **kwargs):
+            run_calls.append((args, kwargs))
+            raise AssertionError("synchronous resume executed during handoff")
+
+        def submit_then_resume(worker):
+            self.assertTrue(callable(worker))
+            with self.assertRaises(ExecutionBusyError):
+                manager.resume(execution_id)
+            raise RuntimeError("stop background submission")
+
+        with patch.object(manager, "_run", side_effect=fail_run):
+            with patch.object(
+                manager._background_executor, "submit", side_effect=submit_then_resume
+            ):
+                with self.assertRaisesRegex(RuntimeError, "stop background submission"):
+                    manager.resume_background(execution_id)
+
+        self.assertEqual(run_calls, [])
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_active_slot_after_marker_reservation(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-active-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_save = manager.store.save
+        replacement_event = threading.Event()
+
+        def save_then_replace(record):
+            original_save(record)
+            if record.get("worker_scheduled") is True:
+                with manager._active_lock:
+                    manager._active_cancellations[execution_id] = replacement_event
+
+        with patch.object(manager.store, "save", side_effect=save_then_replace):
+            with self.assertRaises(ExecutionBusyError):
+                manager.resume_background(execution_id)
+
+        self.assertIs(manager._active_cancellations[execution_id], replacement_event)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+        owner_token = manager.store._read_record(execution_id)["worker_owner"]
+        manager._release_unsubmitted_background(
+            execution_id,
+            replacement_event,
+            clear_marker=True,
+            owner_token=owner_token,
+        )
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_capacity_after_marker_reservation(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-capacity-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_save = manager.store.save
+
+        def save_then_fill(record):
+            original_save(record)
+            if record.get("worker_scheduled") is True:
+                manager._background_futures = {
+                    f"queued-{index}": object()
+                    for index in range(execution.MAX_BACKGROUND_EXECUTIONS)
+                }
+
+        with patch.object(manager.store, "save", side_effect=save_then_fill):
+            with self.assertRaisesRegex(ExecutionBusyError, "capacity is full"):
+                manager.resume_background(execution_id)
+
+        manager._background_futures.clear()
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_start_background_rechecks_slot_state_during_handoff(self):
+        cases = {
+            "closing": (
+                lambda manager, execution_id: setattr(manager, "_closing", True),
+                RuntimeError,
+                "shutting down",
+            ),
+            "active": (
+                lambda manager, execution_id: manager._active_cancellations.update(
+                    {execution_id: execution._BackgroundCancellation("a" * 32)}
+                ),
+                ExecutionBusyError,
+                "already active",
+            ),
+            "capacity": (
+                lambda manager, execution_id: manager._background_futures.update(
+                    {
+                        f"queued-{index}": Future()
+                        for index in range(execution.MAX_BACKGROUND_EXECUTIONS)
+                    }
+                ),
+                ExecutionBusyError,
+                "capacity is full",
+            ),
+        }
+
+        for label, (mutate, expected_error, expected_message) in cases.items():
+            with self.subTest(label=label):
+                manager = self.manager()
+                execution_id = f"start-background-{label}-race"
+                manager.create(
+                    [self.phase("phase", "phase")], execution_id=execution_id
+                )
+
+                def generate_owner(mutate=mutate):
+                    mutate(manager, execution_id)
+                    return SimpleNamespace(hex="a" * 32)
+
+                with patch.object(execution.uuid, "uuid4", side_effect=generate_owner):
+                    with self.assertRaisesRegex(expected_error, expected_message):
+                        manager._submit_background(
+                            execution_id,
+                            resume=False,
+                            options={},
+                        )
+
+                manager._closing = False
+                manager._active_cancellations.pop(execution_id, None)
+                manager._background_futures.clear()
+
+    def test_clear_worker_scheduled_is_a_noop_without_a_marker(self):
+        manager = self.manager()
+        execution_id = "clear-worker-scheduled-without-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager._clear_worker_scheduled(execution_id)
+
+        record = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", record)
+        self.assertNotIn("worker_owner", record)
+
+    def test_retirement_waits_for_background_resume_admission(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "retirement-background-resume-admission"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_reserve = manager._reserve_background_resume
+        reserve_entered = threading.Event()
+        reserve_release = threading.Event()
+        queued_future = Future()
+        resume_errors = []
+        retirement_errors = []
+        retirement_results = []
+
+        def reserve_then_block(active_id, cancellation_event, owner_token):
+            original_reserve(active_id, cancellation_event, owner_token)
+            reserve_entered.set()
+            self.assertTrue(reserve_release.wait(timeout=2))
+
+        def run_resume():
+            try:
+                manager.resume_background(execution_id)
+            except BaseException as exc:
+                resume_errors.append(exc)
+
+        def run_retirement():
+            try:
+                retirement_results.append(manager.retire([execution_id]))
+            except BaseException as exc:
+                retirement_errors.append(exc)
+
+        def queue_worker(worker):
+            self.assertTrue(callable(worker))
+            return queued_future
+
+        with (
+            patch.object(
+                manager,
+                "_reserve_background_resume",
+                side_effect=reserve_then_block,
+            ),
+            patch.object(
+                manager._background_executor, "submit", side_effect=queue_worker
+            ),
+        ):
+            resume_thread = threading.Thread(target=run_resume)
+            resume_thread.start()
+            self.assertTrue(reserve_entered.wait(timeout=2))
+
+            retirement_thread = threading.Thread(target=run_retirement)
+            retirement_thread.start()
+            retirement_thread.join(timeout=0.1)
+            self.assertTrue(retirement_thread.is_alive())
+
+            reserve_release.set()
+            resume_thread.join(timeout=2)
+            self.assertFalse(resume_thread.is_alive())
+            retirement_thread.join(timeout=2)
+            self.assertFalse(retirement_thread.is_alive())
+
+        self.assertEqual(resume_errors, [])
+        self.assertEqual(retirement_errors, [])
+        self.assertEqual(len(retirement_results), 1)
+        item = retirement_results[0]["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "execution is started or fence-pending")
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+
+        queued_future.set_result(None)
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        manager._clear_worker_scheduled(execution_id)
+
+    def test_background_failure_persistence_clears_worker_scheduling_marker(self):
+        manager = self.manager()
+        execution_id = "background-failure-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("background failed"), "a" * 32
+        )
+
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertNotIn("worker_owner", manager.store._read_record(execution_id))
+        self.assertIn(
+            "background failed",
+            manager.store._read_record(execution_id)["background_error"],
+        )
+
+    def test_background_failure_requires_worker_owner_match(self):
+        manager = self.manager()
+        execution_id = "background-failure-owner-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("other manager"), "b" * 32
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertNotIn("background_error", persisted)
+
+    def test_background_failure_accepts_legacy_empty_owner_without_marker(self):
+        manager = self.manager()
+        execution_id = "background-failure-legacy-owner"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("legacy callback failed"), ""
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertIn("legacy callback failed", persisted["background_error"])
+
+    def test_cancelled_before_start_requires_worker_owner_match(self):
+        manager = self.manager()
+        execution_id = "cancelled-worker-owner-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        reservation = manager.store._reservation_path(execution_id)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+
+        manager._finish_background(
+            execution_id,
+            cancelled_future,
+            execution._BackgroundCancellation("b" * 32),
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertEqual(persisted["execution_status"], "pending")
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertTrue(reservation.exists())
+
+    def test_cancelled_before_start_clears_worker_scheduling_marker(self):
+        manager = self.manager()
+        execution_id = "cancelled-worker-scheduled"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+
+        manager._finish_background(
+            execution_id,
+            cancelled_future,
+            execution._BackgroundCancellation("a" * 32),
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        preview = manager.retire([execution_id])
+        self.assertEqual(preview["items"][0]["eligible"], True)
+
+    def test_synchronous_resume_preserves_queued_worker_marker(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "synchronous-resume-queued-worker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        queued_future = Future()
+
+        with patch.object(
+            manager._background_executor, "submit", return_value=queued_future
+        ):
+            manager.resume_background(execution_id)
+
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        with self.assertRaisesRegex(ExecutionBusyError, "active or queued"):
+            manager.resume(execution_id)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+
+        self.assertTrue(queued_future.cancel())
+        self.assertNotIn(execution_id, manager._background_futures)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_synchronous_resume_clears_worker_scheduling_marker(self):
+        manager = self.manager()
+        execution_id = "synchronous-resume-worker-scheduled"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        completed = manager.resume(execution_id)
+
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertNotIn("worker_owner", manager.store._read_record(execution_id))
+        preview = manager.retire([execution_id])
+        self.assertEqual(preview["items"][0]["eligible"], True)
+
+    def test_resume_background_lease_conflict_clears_slot_and_allows_retry(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "resume-background-lease-conflict"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        with manager.store.lease(execution_id):
+            with self.assertRaisesRegex(ExecutionBusyError, "already running"):
+                manager.resume_background(execution_id)
+            self.assertNotIn(execution_id, manager._active_cancellations)
+            self.assertNotIn(
+                "worker_scheduled", manager.store._read_record(execution_id)
+            )
+
+        manager.resume_background(execution_id)
+        manager._background_futures[execution_id].result(timeout=2)
+        manager.shutdown(1)
+        self.assertEqual(manager.public(execution_id)["execution_status"], "completed")
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_unsubmitted_background_cleanup_is_cancellation_slot_owned(self):
+        manager = self.manager()
+        execution_id = "unsubmitted-background-slot-owner"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        old_cancellation = execution._BackgroundCancellation("a" * 32)
+        replacement_cancellation = execution._BackgroundCancellation("a" * 32)
+        queued_future = Future()
+        manager._active_cancellations[execution_id] = old_cancellation
+
+        manager._active_cancellations[execution_id] = replacement_cancellation
+        manager._background_futures[execution_id] = queued_future
+        manager._release_unsubmitted_background(
+            execution_id,
+            old_cancellation,
+            clear_marker=True,
+            owner_token="a" * 32,
+        )
+
+        self.assertIs(
+            manager._active_cancellations[execution_id], replacement_cancellation
+        )
+        self.assertIs(manager._background_futures[execution_id], queued_future)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+
+        del manager._background_futures[execution_id]
+        manager._release_unsubmitted_background(
+            execution_id,
+            replacement_cancellation,
+            clear_marker=True,
+            owner_token="a" * 32,
+        )
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_worker_marker_cleanup_is_owner_owned_across_managers(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        manager_a = PhaseExecutionManager(directory.name, command_runner=Runner())
+        manager_b = PhaseExecutionManager(directory.name, command_runner=Runner())
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        execution_id = "cross-manager-worker-owner"
+        queued_future_a = Future()
+        queued_future_b = Future()
+
+        with patch.object(
+            manager_a._background_executor, "submit", return_value=queued_future_a
+        ):
+            manager_a.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+        owner_a = manager_a.store._read_record(execution_id)["worker_owner"]
+
+        with patch.object(
+            manager_b._background_executor, "submit", return_value=queued_future_b
+        ):
+            manager_b.resume_background(execution_id)
+        owner_b = manager_b.store._read_record(execution_id)["worker_owner"]
+        self.assertNotEqual(owner_a, owner_b)
+
+        manager_a._release_unsubmitted_background(
+            execution_id,
+            manager_a._active_cancellations[execution_id],
+            clear_marker=True,
+            owner_token=owner_a,
+        )
+
+        persisted = manager_b.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], owner_b)
+        self.assertFalse(manager_b.retire([execution_id])["items"][0]["eligible"])
+
+        queued_future_a.set_result(None)
+        queued_future_b.set_result(None)
+
+    def test_stale_background_worker_exits_when_owner_changes(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "stale-background-worker-owner"
+        captured = {}
+        queued_future = Future()
+
+        def capture_submit(work, *args, **kwargs):
+            captured["work"] = work
+            return queued_future
+
+        with patch.object(
+            manager._background_executor, "submit", side_effect=capture_submit
+        ):
+            manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+
+        record = manager.get(execution_id)
+        record["worker_owner"] = "b" * 32
+        manager.store.save(record)
+        with patch.object(
+            manager, "_run", side_effect=AssertionError("stale worker ran")
+        ):
+            result = captured["work"]()
+
+        self.assertEqual(result["execution_status"], "pending")
+        persisted = manager.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "b" * 32)
+        queued_future.set_result(None)
+
+    def test_background_worker_owner_remains_durable_during_run(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-worker-owner-lifetime"
+        captured = {}
+        queued_future = Future()
+
+        def capture_submit(work, *args, **kwargs):
+            captured["work"] = work
+            return queued_future
+
+        with patch.object(
+            manager._background_executor, "submit", side_effect=capture_submit
+        ):
+            manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+
+        owner_token = manager.store._read_record(execution_id)["worker_owner"]
+
+        def run_while_owner_is_durable(record, **kwargs):
+            persisted = manager.store._read_record(execution_id)
+            self.assertNotIn("worker_scheduled", persisted)
+            self.assertEqual(persisted["worker_owner"], owner_token)
+            self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+            record["phases"][0]["status"] = "completed"
+            record["execution_status"] = "completed"
+            record["partial"] = False
+            return record
+
+        with patch.object(manager, "_run", side_effect=run_while_owner_is_durable):
+            result = captured["work"]()
+
+        self.assertEqual(result["execution_status"], "completed")
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+        queued_future.set_result(None)
+
+    def test_delayed_background_failure_requires_durable_owner_match(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "delayed-background-failure-owner"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        failed_future = Future()
+        failed_future.set_exception(RuntimeError("stale worker failed"))
+
+        manager._finish_background(
+            execution_id,
+            failed_future,
+            execution._BackgroundCancellation("a" * 32),
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("background_error", persisted)
+        self.assertNotIn(execution_id, manager._background_failures)
+
+    def test_clear_worker_scheduled_if_unclaimed_without_marker(self):
+        manager = self.manager()
+        execution_id = "unclaimed-worker-without-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager._clear_worker_scheduled_if_unclaimed(execution_id, "a" * 32)
+
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_clear_worker_scheduled_if_unclaimed_requires_owner_match(self):
+        manager = self.manager()
+        execution_id = "unclaimed-worker-owner-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._clear_worker_scheduled_if_unclaimed(execution_id, "b" * 32)
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+
+    def test_unsubmitted_background_cleanup_without_marker_removes_slot(self):
+        manager = self.manager()
+        execution_id = "unsubmitted-background-without-marker-cleanup"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
+        manager._active_cancellations[execution_id] = cancellation_event
+
+        manager._release_unsubmitted_background(
+            execution_id,
+            cancellation_event,
+            clear_marker=False,
+            owner_token="a" * 32,
+        )
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+
+    def test_unsubmitted_background_cleanup_stops_if_slot_replaced_during_lease(self):
+        manager = self.manager()
+        execution_id = "unsubmitted-background-slot-replaced-during-lease"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        old_cancellation = execution._BackgroundCancellation("a" * 32)
+        replacement_cancellation = execution._BackgroundCancellation("a" * 32)
+        manager._active_cancellations[execution_id] = old_cancellation
+        original_lease = manager.store.lease
+
+        @contextmanager
+        def replace_slot_during_lease(*args, **kwargs):
+            manager._active_cancellations[execution_id] = replacement_cancellation
+            with original_lease(*args, **kwargs):
+                yield
+
+        with patch.object(manager.store, "lease", replace_slot_during_lease):
+            manager._release_unsubmitted_background(
+                execution_id,
+                old_cancellation,
+                clear_marker=True,
+                owner_token="a" * 32,
+            )
+
+        self.assertIs(
+            manager._active_cancellations[execution_id], replacement_cancellation
+        )
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+
+    def test_unsubmitted_background_cleanup_failure_preserves_original_error(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "unsubmitted-background-cleanup-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        with (
+            patch.object(
+                manager._background_executor,
+                "submit",
+                side_effect=RuntimeError("executor rejected work"),
+            ),
+            patch.object(
+                manager,
+                "_release_unsubmitted_background",
+                side_effect=OSError("cleanup lease conflict"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "executor rejected work"):
+                manager.resume_background(execution_id)
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        manager._clear_worker_scheduled(execution_id)
 
     def test_start_background_releases_reservation_when_submission_fails(self):
         manager = self.manager()
@@ -4941,16 +6876,50 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         self.assertFalse(reservation.exists())
         self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_callback_registration_failure_removes_active_slot(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-callback-registration-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        queued_future = Future()
+
+        with (
+            patch.object(
+                manager._background_executor, "submit", return_value=queued_future
+            ),
+            patch.object(
+                queued_future,
+                "add_done_callback",
+                side_effect=RuntimeError("callback registration failed"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "callback registration failed"):
+                manager.resume_background(execution_id)
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertIs(manager._background_futures[execution_id], queued_future)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        del manager._background_futures[execution_id]
+        manager._clear_worker_scheduled(execution_id)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
 
     def test_background_failure_falls_back_to_memory_when_persistence_fails(self):
         manager = self.manager()
-        manager.create([self.phase("phase", "phase")], execution_id="unpersisted-error")
+        execution_id = "unpersisted-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
 
         with patch.object(
             manager.store, "save", side_effect=OSError("disk unavailable")
         ):
             manager._record_background_failure(
-                "unpersisted-error", RuntimeError("background failed")
+                "unpersisted-error", RuntimeError("background failed"), "a" * 32
             )
 
         self.assertIn(
@@ -5129,12 +7098,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_background_done_callback_records_unexpected_and_cancelled_failures(self):
         manager = self.manager()
         self.addCleanup(manager.shutdown, 1)
-        manager.create(
-            [self.phase("phase", "phase")], execution_id="unexpected-background"
-        )
+        execution_id = "unexpected-background"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
         failed_future = Future()
         failed_future.set_exception(RuntimeError("callback-only failure"))
-        cancellation_event = threading.Event()
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
         manager._background_futures["unexpected-background"] = failed_future
         manager._active_cancellations["unexpected-background"] = cancellation_event
 
@@ -5151,11 +7122,14 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager.create(
             [self.phase("phase", "phase")], execution_id="cancelled-background"
         )
+        record = manager.get("cancelled-background")
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
         with manager.store.lease("cancelled-background"):
             manager.store.reserve_checkpoint("cancelled-background", 1024)
         cancelled_future = Future()
         cancelled_future.cancel()
-        cancellation_event = threading.Event()
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
         manager._background_futures["cancelled-background"] = cancelled_future
         manager._active_cancellations["cancelled-background"] = cancellation_event
         manager._finish_background(
@@ -5171,15 +7145,18 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager.create(
             [self.phase("phase", "phase")], execution_id="cancel-save-failure"
         )
+        record = manager.get("cancel-save-failure")
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
         cancelled_future = Future()
         cancelled_future.cancel()
         with patch.object(
-            manager,
-            "_record_cancelled_before_start",
-            side_effect=OSError("cannot checkpoint cancellation"),
+            manager.store, "save", side_effect=OSError("cannot checkpoint cancellation")
         ):
             manager._finish_background(
-                "cancel-save-failure", cancelled_future, threading.Event()
+                "cancel-save-failure",
+                cancelled_future,
+                execution._BackgroundCancellation("a" * 32),
             )
         self.assertIn(
             "could not be saved", manager._background_failures["cancel-save-failure"]

@@ -7,7 +7,7 @@ This guide covers installation, client setup, command capture, and privacy contr
 ### Requirements
 
 - Python 3.11 or 3.12 (3.11 is the minimum supported version)
-- MCP Python SDK (`mcp`) 2.3.0 or newer within the 2.x series
+- MCP Python SDK (`mcp`) 2.3.0 exactly
 - A supported MCP client if you want to use the server from an AI coding assistant
 - Network access on first use if the full install needs to download its embedding model
 

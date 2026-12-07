@@ -435,11 +435,14 @@ def _compact_execution_output_payload(payload: Dict[str, Any]) -> Dict[str, Any]
     }
 
 
-def _compact_execution_retirement_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _compact_execution_retirement_payload(
+    payload: Dict[str, Any], *, include_archive_paths: bool = True
+) -> Dict[str, Any]:
     """Drop descriptive retirement fields while retaining execution IDs."""
-    compact_item_keys = (
+    compact_item_keys = (("archive_path",) if include_archive_paths else ()) + (
         "execution_id",
         "eligible",
+        "pending_retirement",
         "record_bytes",
         "summary_bytes",
         "projected_reclaimed_bytes",
@@ -467,6 +470,7 @@ def _compact_execution_retirement_payload(payload: Dict[str, Any]) -> Dict[str, 
             "eligible_count",
             "blocked_count",
             "retired_count",
+            *(("archive_path",) if include_archive_paths else ()),
             "archive_bytes",
             "archive_is_durable",
         )
@@ -521,7 +525,12 @@ def _execution_compact_candidates(tool_name: str, payload: Dict[str, Any]):
     if tool_name == "retire_executions":
         compact = _compact_execution_retirement_payload(payload)
         if compact:
-            return [compact]
+            return [
+                compact,
+                _compact_execution_retirement_payload(
+                    payload, include_archive_paths=False
+                ),
+            ]
     return []
 
 

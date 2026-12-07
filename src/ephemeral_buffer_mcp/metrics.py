@@ -532,6 +532,10 @@ class LocalMetrics:
                                 stats["result_count"] += int(state["result_count"])
                         else:
                             stats["calls"] = max(0, stats["calls"] - 1)
+                            stats["result_count"] = max(
+                                0,
+                                stats["result_count"] - measurement["result_count"],
+                            )
                             if (
                                 not state["tool_existed"]
                                 and stats["calls"] == 0

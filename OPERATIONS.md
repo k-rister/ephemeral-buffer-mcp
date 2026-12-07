@@ -492,13 +492,15 @@ that is removed during normal shutdown on POSIX platforms. Windows may retain
 that temporary directory because secure owner-identity cleanup is not
 available there.
 
-### Manual recovery for fence-pending records and unreadable reservations
+### Manual recovery for blocked execution state
 
 Use this procedure only when normal recovery cannot establish whether a
 checkpointed process is gone, or when `get_execution_capacity` reports an
-unreadable checkpoint reservation. `retire_executions` intentionally refuses
-started and fence-pending records. If the process or its process group cannot be
-confirmed absent, leave the record fenced and do not remove its files.
+unreadable checkpoint reservation. Also use it when retirement reports a
+pending-journal failure that normal retry cannot complete. `retire_executions`
+intentionally refuses started and fence-pending records. If the process or its
+process group cannot be confirmed absent, leave the record fenced and do not
+remove its files.
 
 1. Stop every EB server that uses the state directory, including service units,
    background instances, and clients that launched their own server. Verify
@@ -544,6 +546,21 @@ confirmed absent, leave the record fenced and do not remove its files.
    ```bash
    sync -f "$STATE_DIR"
    ```
+
+   A pending retirement is represented by `.retirement-$digest.json`. Read its
+   `archive_path`, verify that archive with `tar -tf`, and retry
+   `retire_executions` for the same execution ID. Journals written by the
+   current release also record the archive digest, byte size, and member
+   metadata; retries verify those values before cleanup. Legacy journals
+   without that metadata are not eligible for automatic retry. If the archive
+   is missing, restore it to the exact recorded path before retrying. If the
+   journal is unreadable or corrupt, restore it from the state-directory
+   backup. A journal may be removed only after the complete record and summary
+   pair has been verified with the identity check above; after removing it,
+   retire that pair to a new archive. If either pending-retirement path is
+   unreadable, inspect it without following symlinks, restore the expected
+   regular file from backup, or remove only a path confirmed to be accidental.
+   Never remove a journal when the record pair is incomplete or unverified.
 4. Restart the server with the same state directory and inspect
    `get_execution_capacity`. Confirm `invalid_reservation_count` is zero,
    `invalid_record_count` and unpaired counts are understood, and available
@@ -578,7 +595,7 @@ servers that share the state directory and let active phases finish. Inspect
 the remaining records, then retire eligible completed or terminal records
 through `retire_executions` with an archive outside that directory. For records
 that must be retained, create and verify an access-controlled state-directory
-archive using step 2 of the [manual recovery procedure](#manual-recovery-for-fence-pending-records-and-unreadable-reservations).
+archive using step 2 of the [manual recovery procedure](#manual-recovery-for-blocked-execution-state).
 Resolve or preserve active and fence-pending records using the recovery
 guidance above; retirement refuses them. If retained records must remain
 resumable, the new release needs a compatible reader. Do not rely on an

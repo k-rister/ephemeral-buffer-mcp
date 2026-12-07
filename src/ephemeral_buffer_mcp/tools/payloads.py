@@ -279,8 +279,10 @@ class ExecutionRetirementItem(PayloadModel):
     record_bytes: int
     summary_bytes: int
     projected_reclaimed_bytes: int
+    archive_path: Optional[str] = None
     label: Optional[str] = None
     execution_status: Optional[str] = None
+    pending_retirement: Optional[bool] = None
     updated_at: Optional[str] = None
     reason: Optional[str] = None
 
@@ -328,6 +330,8 @@ class ExecutionRetirementCompactItem(PayloadModel):
     record_bytes: int
     summary_bytes: int
     projected_reclaimed_bytes: int
+    archive_path: Optional[str] = None
+    pending_retirement: Optional[bool] = None
 
 
 class ExecutionRetirementPreviewCompact(PayloadModel):
@@ -363,6 +367,7 @@ class ExecutionRetirementCompletedCompact(PayloadModel):
     retired: list[ExecutionRetirementCompactItem]
     removal_errors: list[ExecutionRemovalError]
     retired_count: int
+    archive_path: Optional[str] = None
     archive_bytes: int
     archive_is_durable: bool
 

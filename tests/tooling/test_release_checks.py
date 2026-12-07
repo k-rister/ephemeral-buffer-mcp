@@ -57,14 +57,15 @@ class TestReleaseChecks(unittest.TestCase):
         self.assertEqual(setuptools["packages"]["find"]["where"], ["src"])
         self.assertNotIn("py-modules", setuptools)
 
-    def test_mcp_sdk_dependency_declares_the_tested_2x_range(self):
+    def test_mcp_sdk_dependency_declares_the_verified_release(self):
         project = REPOSITORY_ROOT / "pyproject.toml"
         with project.open("rb") as stream:
             dependencies = release_checks.tomllib.load(stream)["project"][
                 "dependencies"
             ]
 
-        self.assertIn("mcp>=2.3.0,<3", dependencies)
+        self.assertIn("anyio>=4.9,<5", dependencies)
+        self.assertIn("mcp==2.3.0", dependencies)
 
     def test_distribution_set_uses_aligned_versions_and_dependency_boundaries(self):
         validate_distribution_metadata(
@@ -104,7 +105,7 @@ class TestReleaseChecks(unittest.TestCase):
             core.write_text(
                 '[project]\nname="ephemeral-buffer-mcp-core"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
-                'dependencies=["mcp>=2.3.0,<3", "urllib3>=2.8.0"]\n'
+                'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
                 '[project.optional-dependencies]\nsemantic=["filelock>=4.2.1,<5", '
                 '"huggingface-hub>=0.20,<3", "numpy>=1.24.0", '
                 '"onnxruntime>=1.17,<2", '
@@ -146,7 +147,11 @@ class TestReleaseChecks(unittest.TestCase):
                     "Operating System :: MacOS",
                     "Operating System :: POSIX :: Linux",
                 ],
-                "core_dependencies": ["mcp>=2.3.0,<3", "urllib3>=2.8.0"],
+                "core_dependencies": [
+                    "anyio>=4.9,<5",
+                    "mcp==2.3.0",
+                    "urllib3>=2.8.0",
+                ],
                 "semantic_extra": [
                     "filelock>=4.2.1,<5",
                     "huggingface-hub>=0.20,<3",

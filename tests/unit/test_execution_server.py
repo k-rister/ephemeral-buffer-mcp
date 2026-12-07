@@ -522,6 +522,8 @@ class TestExecutionTools(unittest.TestCase):
         self.assertFalse(data["dry_run"])
         self.assertNotIn("items", data)
         self.assertEqual(data["retired"][0]["execution_id"], "mcp-retire-completed")
+        self.assertEqual(data["retired"][0]["archive_path"], archive_path)
+        self.assertIs(data["retired"][0]["pending_retirement"], False)
         execution_tools.PAYLOAD_CONTRACTS["retire_executions"].validate_python(
             data, strict=True
         )
@@ -1063,7 +1065,15 @@ class TestExecutionTools(unittest.TestCase):
             {
                 "status": "partial",
                 "dry_run": False,
-                "retired": [None, {"execution_id": "retired-id"}],
+                "retired": [
+                    None,
+                    {
+                        "archive_path": "/archives/retired-id.tar",
+                        "execution_id": "retired-id",
+                        "eligible": True,
+                        "pending_retirement": False,
+                    },
+                ],
                 "removal_errors": [
                     None,
                     {"execution_id": "failed-id", "error": "OSError"},
@@ -1076,7 +1086,15 @@ class TestExecutionTools(unittest.TestCase):
             }
         )
         self.assertEqual(
-            compact_retirement["retired"], [{"execution_id": "retired-id"}]
+            compact_retirement["retired"],
+            [
+                {
+                    "archive_path": "/archives/retired-id.tar",
+                    "execution_id": "retired-id",
+                    "eligible": True,
+                    "pending_retirement": False,
+                }
+            ],
         )
         self.assertNotIn("items", compact_retirement)
         self.assertEqual(
@@ -2064,14 +2082,20 @@ class TestExecutionTools(unittest.TestCase):
                         tool_name
                     ],
                 )
+                size_checks = 0
+
+                def oversized_until_error(_response):
+                    nonlocal size_checks
+                    size_checks += 1
+                    compact_candidates = 3 if tool_name == "retire_executions" else 2
+                    if size_checks <= compact_candidates:
+                        return server.MCP_TOOL_RESPONSE_MAX_BYTES * 2
+                    return 0
+
                 with patch.object(
                     execution_responses,
                     "call_tool_result_bytes",
-                    side_effect=[
-                        server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
-                        server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
-                        0,
-                    ],
+                    side_effect=oversized_until_error,
                 ):
                     compact_error = execution_responses.fit_execution_mcp_response(
                         tool_name, response

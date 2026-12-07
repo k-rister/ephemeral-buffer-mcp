@@ -2,17 +2,22 @@
 
 import ast
 import asyncio
+import anyio
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
+from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from jsonschema import Draft202012Validator
+
+from mcp.types import JSONRPCRequest
 
 import ephemeral_buffer_mcp.mcp_transport as mcp_transport
 import ephemeral_buffer_mcp.server as server
@@ -48,6 +53,223 @@ class TestTransportDecomposition(unittest.TestCase):
                 for node in ast.walk(tree):
                     if isinstance(node, ast.ImportFrom):
                         self.assertNotIn("*", [alias.name for alias in node.names])
+
+    def test_stdio_transport_rejects_oversized_request_ids(self):
+        oversized_id = "x" * 300
+        request = {
+            "jsonrpc": "2.0",
+            "id": oversized_id,
+            "method": "tools/list",
+            "params": {},
+        }
+        output = self._run_stdio_transport([json.dumps(request)])
+
+        self.assertEqual(len(output), 1)
+        response = json.loads(output[0])
+        self.assertEqual(response["id"], 0)
+        self.assertEqual(response["error"]["code"], -32600)
+        self.assertEqual(
+            response["error"]["message"],
+            "request id exceeds 256 bytes",
+        )
+        self.assertNotIn(oversized_id, output[0])
+        self.assertLess(len(output[0].encode("utf-8")), 512)
+
+    def test_stdio_transport_rejects_unpaired_surrogate_request_ids(self):
+        request = {
+            "jsonrpc": "2.0",
+            "id": "\ud800",
+            "method": "tools/list",
+            "params": {},
+        }
+        line = json.dumps(request, ensure_ascii=True, separators=(",", ":"))
+        output = self._run_stdio_transport([line])
+
+        self.assertEqual(len(output), 1)
+        response = json.loads(output[0])
+        self.assertEqual(response["id"], 0)
+        self.assertEqual(response["error"]["code"], -32600)
+        self.assertEqual(
+            response["error"]["message"],
+            "request id must be valid UTF-8",
+        )
+        self.assertNotIn("\ud800", output[0])
+        self.assertLess(len(output[0].encode("utf-8")), 512)
+
+    def test_stdio_transport_rejects_unpaired_surrogates_in_json(self):
+        request = {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "\ud800",
+            "params": {},
+        }
+        line = json.dumps(request, ensure_ascii=True, separators=(",", ":"))
+        initialize = {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "test-client", "version": "1.0"},
+            },
+        }
+        output = self._run_stdio_transport([line, json.dumps(initialize)])
+
+        self.assertEqual(len(output), 1)
+        response = json.loads(output[0])
+        self.assertEqual(response["id"], 0)
+        self.assertIn("result", response)
+        self.assertNotIn("error", response)
+        self.assertNotIn("\ud800", output[0])
+
+    def test_stdio_transport_rejects_raw_invalid_utf8_request_ids(self):
+        raw_request = (
+            b'{"jsonrpc":"2.0","id":"raw-\xff","method":"tools/list","params":{}}'
+        )
+        output = self._run_stdio_transport([raw_request])
+
+        self.assertEqual(len(output), 1)
+        response = json.loads(output[0])
+        self.assertEqual(response["id"], 0)
+        self.assertEqual(response["error"]["code"], -32600)
+        self.assertEqual(
+            response["error"]["message"],
+            "request line must be valid UTF-8",
+        )
+        self.assertNotIn("\ufffd", output[0])
+        self.assertLess(len(output[0].encode("utf-8")), 512)
+
+    def test_stdio_transport_accepts_request_ids_at_the_byte_boundary(self):
+        boundary_id = "x" * 254
+        request = {
+            "jsonrpc": "2.0",
+            "id": boundary_id,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "test-client", "version": "1.0"},
+            },
+        }
+        output = self._run_stdio_transport([json.dumps(request)])
+
+        self.assertEqual(len(output), 1)
+        response = json.loads(output[0])
+        self.assertEqual(response["id"], boundary_id)
+        self.assertIn("result", response)
+        self.assertNotIn("error", response)
+
+    def test_stdio_transport_preserves_malformed_json_and_notification_handling(self):
+        notification = {
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+            "params": {},
+        }
+        initialize = {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "test-client", "version": "1.0"},
+            },
+        }
+        output = self._run_stdio_transport(
+            [
+                "not-json",
+                json.dumps(notification),
+                json.dumps(initialize),
+            ]
+        )
+
+        self.assertEqual(len(output), 1)
+        response = json.loads(output[0])
+        self.assertEqual(response["id"], 0)
+        self.assertIn("result", response)
+
+    def test_bounded_read_stream_forwards_last_context(self):
+        send_stream, receive_stream = mcp_transport.create_context_streams[
+            mcp_transport.SessionMessage | Exception
+        ](1)
+        bounded_stream = mcp_transport._BoundedReadStream(
+            receive_stream,
+            send_stream,
+        )
+        marker = ContextVar("stdio_context_marker", default="fallback")
+        message = JSONRPCRequest(
+            jsonrpc="2.0",
+            id=0,
+            method="tools/list",
+            params={},
+        )
+
+        async def run():
+            async with send_stream:
+                token = marker.set("sender")
+                await send_stream.send(mcp_transport.SessionMessage(message=message))
+                marker.reset(token)
+
+            received = await bounded_stream.receive()
+            self.assertIs(received.message, message)
+            self.assertEqual(bounded_stream.last_context.run(marker.get), "sender")
+            self.assertEqual(marker.get(), "fallback")
+            await bounded_stream.aclose()
+
+        anyio.run(run)
+
+    def _run_stdio_transport(self, lines):
+        app = mcp_transport.create_mcp_server()
+        encoded_lines = [
+            line if isinstance(line, bytes) else line.encode("utf-8") for line in lines
+        ]
+        input_buffer = io.BytesIO(b"\n".join(encoded_lines) + b"\n")
+        output_buffer = io.BytesIO()
+
+        with (
+            patch.object(
+                mcp_transport.sys,
+                "stdin",
+                SimpleNamespace(buffer=input_buffer),
+            ),
+            patch.object(
+                mcp_transport.sys,
+                "stdout",
+                SimpleNamespace(buffer=output_buffer),
+            ),
+        ):
+            anyio.run(app.run_stdio_async)
+
+        return output_buffer.getvalue().decode("utf-8").splitlines()
+
+    def test_envelope_schema_stripping_preserves_payload_titles(self):
+        payload = {
+            "$defs": {
+                "Item": {
+                    "properties": {
+                        "title": {"title": "Nested title", "type": "string"}
+                    },
+                    "required": ["title"],
+                    "title": "Item",
+                    "type": "object",
+                }
+            },
+            "properties": {"title": {"title": "Title", "type": "string"}},
+            "required": ["title"],
+            "title": "Payload",
+            "type": "object",
+        }
+
+        schema = structured_tool_output_schema(payload, 1)
+        embedded_payload = schema["properties"]["data"]["anyOf"][0]
+        expected_payload = {
+            key: value for key, value in payload.items() if key != "$defs"
+        }
+
+        self.assertEqual(embedded_payload, expected_payload)
+        self.assertEqual(schema["$defs"], payload["$defs"])
+        self.assertNotIn("title", schema["properties"]["error"])
 
     def test_server_exports_only_the_supported_embedding_api(self):
         self.assertEqual(

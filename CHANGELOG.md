@@ -4,6 +4,40 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Return a bounded `capture_failed` payload when direct `capture_text` ingestion
+  fails, make logger initialization concurrency-safe, and roll back immediate
+  result counts when a measured tool call is marked unrecorded.
+- Preserve legitimate payload and `$defs` titles in composed MCP output schemas
+  while stripping generated envelope titles, and emit bounded JSON-RPC error
+  frames for oversized or non-UTF-8 request IDs without echoing them.
+- Reject raw non-UTF-8 stdio request lines before decoding and report corrupt
+  pending-retirement archive paths as invalid journals or ineligible retries.
+- Refuse synchronous resume while background work is active or queued, and
+  report pending retirements after their state pair is removed.
+- Reject symlinked retirement archives and validate the execution state
+  directory before reading pending-retirement journals.
+- Bound socket admission by the client read timeout, reject duplicate socket
+  startup, close the background worker/retirement handoff race with a persisted
+  `worker_scheduled` marker, reserve execution IDs during pending retirement
+  cleanup, reset socket startup after thread creation fails, defer mixed-batch
+  pending cleanup until normal archives are durable, clear stale diagnostics on
+  socket startup retries, avoid lease files for invalid background-resume IDs,
+  document pending-retirement recovery, and add durable retirement-journal retry
+  for partially removed execution records.
+- Tie failed background-submission cleanup to its cancellation slot, validate
+  persisted scheduling markers, and report each retirement item's archive path
+  with a bounded compact fallback when full paths exceed the response budget.
+- Bind background-worker cleanup to a durable owner token, verify pending
+  retirement archives before cleanup, and keep capture failure envelopes valid
+  when exception text contains unpaired surrogates. Worker ownership remains
+  durable through execution so delayed stale callbacks cannot add failure
+  diagnostics to a newer execution.
+- Clear unsubmitted resume slots without reacquiring busy execution leases,
+  validate retirement journals as bounded regular files, and preserve MCP stdio
+  sender-context propagation.
+- Breaking: serialize retirement with durable background admission so an active resume
+  cannot lose its record, declare AnyIO as a direct dependency, and support only
+  the verified MCP 2.3.0 SDK release.
 - Pin the full supervisor descendant tree before stale-process recovery,
   wait through both subreaper cleanup windows, and terminate surviving
   descendants with verified process identities.

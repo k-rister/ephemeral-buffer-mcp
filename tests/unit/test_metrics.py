@@ -209,6 +209,18 @@ class TestMetrics(unittest.TestCase):
 
         self.assertEqual(metrics.snapshot()["tools"]["sample"]["result_count"], 3)
 
+    def test_unrecorded_measurement_rolls_back_immediate_result_count(self):
+        metrics = LocalMetrics(enabled=True)
+        metrics.record_result_count("sample", 5)
+        with metrics.measure("sample") as state:
+            metrics.record_result_count("sample", 3)
+            state["record"] = False
+
+        stats = metrics.snapshot()["tools"]["sample"]
+        self.assertEqual(stats["calls"], 0)
+        self.assertEqual(stats["successes"], 0)
+        self.assertEqual(stats["result_count"], 5)
+
     def test_tool_measurement_reports_bounded_latency_and_failure_categories(self):
         metrics = LocalMetrics(enabled=True)
         with patch(

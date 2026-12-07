@@ -114,7 +114,11 @@ def validate_distribution_metadata(
 
     core_dependency = f"ephemeral-buffer-mcp-core=={version}"
     semantic_core_dependency = f"ephemeral-buffer-mcp-core[semantic]=={version}"
-    if core.get("dependencies") != ["mcp>=2.3.0,<3", "urllib3>=2.8.0"]:
+    if core.get("dependencies") != [
+        "anyio>=4.9,<5",
+        "mcp==2.3.0",
+        "urllib3>=2.8.0",
+    ]:
         raise ReleaseCheckError(
             "core distribution must contain only the base runtime dependencies"
         )
