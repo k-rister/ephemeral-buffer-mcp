@@ -9,7 +9,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   result counts when a measured tool call is marked unrecorded.
 - Preserve legitimate payload and `$defs` titles in composed MCP output schemas
   while stripping generated envelope titles, and emit bounded JSON-RPC error
-  frames for oversized or non-UTF-8 request IDs without echoing them.
+  frames with a null request ID for oversized or non-UTF-8 request IDs without
+  echoing them.
 - Reject raw non-UTF-8 stdio request lines before decoding and report corrupt
   pending-retirement archive paths as invalid journals or ineligible retries.
 - Refuse synchronous resume while background work is active or queued, and

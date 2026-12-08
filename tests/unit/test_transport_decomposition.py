@@ -66,7 +66,7 @@ class TestTransportDecomposition(unittest.TestCase):
 
         self.assertEqual(len(output), 1)
         response = json.loads(output[0])
-        self.assertEqual(response["id"], 0)
+        self.assertIsNone(response["id"])
         self.assertEqual(response["error"]["code"], -32600)
         self.assertEqual(
             response["error"]["message"],
@@ -87,7 +87,7 @@ class TestTransportDecomposition(unittest.TestCase):
 
         self.assertEqual(len(output), 1)
         response = json.loads(output[0])
-        self.assertEqual(response["id"], 0)
+        self.assertIsNone(response["id"])
         self.assertEqual(response["error"]["code"], -32600)
         self.assertEqual(
             response["error"]["message"],
@@ -131,7 +131,7 @@ class TestTransportDecomposition(unittest.TestCase):
 
         self.assertEqual(len(output), 1)
         response = json.loads(output[0])
-        self.assertEqual(response["id"], 0)
+        self.assertIsNone(response["id"])
         self.assertEqual(response["error"]["code"], -32600)
         self.assertEqual(
             response["error"]["message"],

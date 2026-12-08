@@ -178,7 +178,7 @@ def _request_id_limit_error(request_id: Any) -> JSONRPCError | None:
     except UnicodeEncodeError:
         return JSONRPCError(
             jsonrpc="2.0",
-            id=0,
+            id=None,
             error=ErrorData(
                 code=INVALID_REQUEST,
                 message="request id must be valid UTF-8",
@@ -187,7 +187,7 @@ def _request_id_limit_error(request_id: Any) -> JSONRPCError | None:
     if len(encoded) > MCP_REQUEST_ID_MAX_BYTES:
         return JSONRPCError(
             jsonrpc="2.0",
-            id=0,
+            id=None,
             error=ErrorData(
                 code=INVALID_REQUEST,
                 message=f"request id exceeds {MCP_REQUEST_ID_MAX_BYTES} bytes",
@@ -199,7 +199,7 @@ def _request_id_limit_error(request_id: Any) -> JSONRPCError | None:
 def _invalid_utf8_request_error() -> JSONRPCError:
     return JSONRPCError(
         jsonrpc="2.0",
-        id=0,
+        id=None,
         error=ErrorData(
             code=INVALID_REQUEST,
             message="request line must be valid UTF-8",
