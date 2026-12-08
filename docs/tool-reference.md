@@ -141,7 +141,7 @@ succeeds.
 
 The MCP transport rejects a JSON-RPC request ID when its compact UTF-8 JSON
 serialization exceeds 256 bytes or cannot be encoded as UTF-8. Rejections use a
-bounded JSON-RPC error response with request ID `0`; the rejected ID is not
+bounded JSON-RPC error response with request ID `null`; the rejected ID is not
 echoed. IDs at or below the byte boundary are accepted.
 
 Every registered tool declares its MCP result policy explicitly: either a

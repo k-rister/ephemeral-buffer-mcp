@@ -62,8 +62,8 @@ to the capture handler, and its response adapter maps the handler result to the
 socket wire format. The socket transport does not expose the MCP tool set.
 MCP middleware rejects raw stdio lines that are not valid UTF-8 and JSON-RPC
 request IDs whose compact UTF-8 JSON serialization exceeds 256 bytes or cannot
-be encoded as UTF-8, returning a bounded error response with the sentinel ID
-`0`. Socket admission is bounded by the client read
+be encoded as UTF-8, returning a bounded error response with the JSON-RPC
+invalid-request ID `null`. Socket admission is bounded by the client read
 timeout so a queued connection cannot hold a worker indefinitely.
 
 `mcpserver_adapter.py` contains the MCP SDK compatibility boundary. Tool
