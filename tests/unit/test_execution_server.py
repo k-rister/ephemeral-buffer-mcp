@@ -315,6 +315,9 @@ class TestExecutionTools(unittest.TestCase):
 
         with patch.object(mcp_transport, "_run_admitted_thread", new=run_inline):
             responses = asyncio.run(exercise())
+        resume_future = self.manager._background_futures.get("versioned-workflow")
+        if resume_future is not None:
+            resume_future.result(timeout=10)
         self.assertEqual(
             [
                 response.structured_content["payload_schema_version"]
