@@ -3976,13 +3976,14 @@ class PhaseExecutionManager:
 
     def shutdown(self, grace_seconds: float) -> Dict[str, Any]:
         """Cancel active durable phases and wait no longer than the grace period."""
-        with self._active_lock:
-            self._closing = True
-            cancellations = list(self._active_cancellations.values())
-            background_work = list(self._background_futures.items())
-            futures = [future for _execution_id, future in background_work]
-            for cancellation_event in cancellations:
-                cancellation_event.set()
+        with self._retirement_lock:
+            with self._active_lock:
+                self._closing = True
+                cancellations = list(self._active_cancellations.values())
+                background_work = list(self._background_futures.items())
+                futures = [future for _execution_id, future in background_work]
+                for cancellation_event in cancellations:
+                    cancellation_event.set()
         _done, not_done = wait_futures(futures, timeout=max(0.0, grace_seconds))
         self._background_executor.shutdown(wait=not not_done, cancel_futures=True)
         with self._active_lock:

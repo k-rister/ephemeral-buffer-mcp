@@ -7178,6 +7178,114 @@ class TestPhaseExecutionManager(unittest.TestCase):
         self.assertEqual(report["unfinished_execution_ids"], ["unfinished"])
         executor_shutdown.assert_called_once_with(wait=False, cancel_futures=True)
 
+    def test_shutdown_waits_for_background_resume_submission(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-shutdown-submission"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        slow_future = Future()
+        manager._active_cancellations["slow-background"] = threading.Event()
+        manager._background_futures["slow-background"] = slow_future
+
+        worker_entered = threading.Event()
+        worker_release = threading.Event()
+        shutdown_waiting = threading.Event()
+        shutdown_reports = []
+        shutdown_errors = []
+
+        class ObservableRetirementLock:
+            def __init__(self):
+                self._lock = threading.RLock()
+                self._owner = None
+
+            def __enter__(self):
+                current_thread = threading.current_thread()
+                if self._owner is not None and self._owner is not current_thread:
+                    shutdown_waiting.set()
+                self._lock.acquire()
+                if self._owner is None:
+                    self._owner = current_thread
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                self._lock.release()
+                if not self._lock._is_owned():
+                    self._owner = None
+
+        original_lock = manager._retirement_lock
+        original_reserve = manager._reserve_background_resume
+        original_submit = manager._background_executor.submit
+        manager._retirement_lock = ObservableRetirementLock()
+        shutdown_thread = None
+
+        def run_shutdown():
+            try:
+                shutdown_reports.append(manager.shutdown(0))
+            except BaseException as exc:
+                shutdown_errors.append(exc)
+
+        def reserve_then_start_shutdown(*args, **kwargs):
+            nonlocal shutdown_thread
+            original_reserve(*args, **kwargs)
+            shutdown_thread = threading.Thread(
+                target=run_shutdown, name="shutdown-race"
+            )
+            shutdown_thread.start()
+            self.assertTrue(shutdown_waiting.wait(timeout=5))
+
+        def blocked_run(record, **kwargs):
+            worker_entered.set()
+            self.assertTrue(worker_release.wait(timeout=5))
+            return record
+
+        def submit_and_wait_for_worker(worker):
+            future = original_submit(worker)
+            self.assertTrue(worker_entered.wait(timeout=5))
+            return future
+
+        try:
+            with (
+                patch.object(manager, "_run", side_effect=blocked_run),
+                patch.object(
+                    manager,
+                    "_reserve_background_resume",
+                    side_effect=reserve_then_start_shutdown,
+                ),
+                patch.object(
+                    manager._background_executor,
+                    "submit",
+                    side_effect=submit_and_wait_for_worker,
+                ),
+            ):
+                manager.resume_background(execution_id)
+
+            deadline = time.monotonic() + 5
+            while not shutdown_reports and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertFalse(shutdown_errors)
+            self.assertEqual(len(shutdown_reports), 1)
+            report = shutdown_reports[0]
+            self.assertEqual(
+                set(report["unfinished_execution_ids"]),
+                {"slow-background", execution_id},
+            )
+
+            resumed_future = manager._background_futures[execution_id]
+            worker_release.set()
+            resumed_future.result(timeout=5)
+            deadline = time.monotonic() + 5
+            while execution_id in manager._background_futures and (
+                time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            self.assertNotIn(execution_id, manager._background_futures)
+        finally:
+            worker_release.set()
+            if shutdown_thread is not None:
+                shutdown_thread.join(timeout=5)
+            manager._retirement_lock = original_lock
+
     def test_cancel_request_reports_active_and_inactive_executions(self):
         manager = self.manager()
         manager.create([self.phase("phase", "phase")], execution_id="cancel-request")
