@@ -131,7 +131,9 @@ The semantic-index harness ingests a fresh deterministic log-like capture per
 sample, then reports median and p95 timings for ingestion, lazy embedding
 materialization, the first hybrid (or `--mode semantic`) search that triggers
 it, and a subsequent search over the complete index, plus chunk count and
-indexing throughput. The first search runs against the semantic wait budget
+indexing throughput. Throughput is the sized capture's semantic chunk count
+divided by the total semantic-index elapsed time across all samples. The first
+search runs against the semantic wait budget
 (`--semantic-wait-seconds`, default `EPHEMERAL_SEMANTIC_WAIT_SECONDS` or 10),
 so the report shows how often it answered with pending semantic coverage
 (`first_search_pending_rate`) and the needle rank it achieved
@@ -181,7 +183,9 @@ memory harness:
 
 It reports the model-load and indexing sampled peaks, whether semantic indexing
 completed or exceeded its work budget, retained embedding bytes, and RSS after
-clearing the capture and collecting Python objects. When the budget is exceeded,
+clearing the capture and collecting Python objects. Current-RSS sampling uses
+`/proc` when available; otherwise the reported peak is the process high-water
+mark and current-RSS deltas are unavailable. When the budget is exceeded,
 it also checks that semantic and hybrid searches report the fallback and retrieve
 a fixed BM25 sentinel. The defaults reproduce a 256 KiB synthetic capture using
 the configured model. Run it on the deployment host with the same model, thread,
@@ -209,7 +213,8 @@ separate benchmark variants:
   --metadata variant=candidate --metadata host_class=linux-x86_64
 .venv/bin/python -m benchmarks.compare_workload_results \
   results/baseline.result.json#lines-1024 results/candidate.result.json#lines-1024 \
-  --statistic median --metric semantic_index --metric throughput_per_second
+  --statistic median --statistic value \
+  --metric semantic_index --metric throughput_per_second
 ```
 
 Keep result documents together with the release benchmark artifacts. Compare
@@ -673,7 +678,9 @@ Classify invocation timeouts with the offline analyzer:
 
 When `--timeout-source-records` identifies an original timeout, a matched replay
 that completes is `not-reproduced`; that result is never promoted to a causal
-explanation for the original run. Without a matched completed replay, a pending
+explanation for the original run. A source timeout with no matched replay record
+is `missing-replay` and remains part of the classification totals. Without a
+matched completed replay, a pending
 tool call or a lifecycle log with startup but no tool event is `blocked`; the
 same command or safe tool signature repeated at least three times without a new
 result is `loop`; a local activity gap longer than `--inactivity-threshold`

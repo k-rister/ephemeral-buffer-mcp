@@ -435,6 +435,19 @@ class TestEffectivenessBenchmark(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         benchmark_effectiveness.main()
 
+    def test_cli_rejects_non_positive_selected_run_counts(self):
+        for option in ("--ab-runs", "--consolidation-runs"):
+            with self.subTest(option=option):
+                stderr = io.StringIO()
+                with (
+                    patch("sys.argv", ["benchmark_effectiveness.py", option, "0"]),
+                    patch("sys.stderr", stderr),
+                ):
+                    with self.assertRaises(SystemExit):
+                        benchmark_effectiveness.main()
+
+                self.assertIn(f"{option} must be positive", stderr.getvalue())
+
     def test_cli_dispatches_selected_run_mode(self):
         cases = (
             ("run_benchmark", (("both",), {}), []),

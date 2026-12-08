@@ -56,6 +56,7 @@ from ephemeral_buffer_mcp.engine import (
     estimate_tokens,
     estimate_tokens_from_bytes,
     parse_unified_diff,
+    process_peak_rss_bytes,
     process_rss_bytes,
     sqlite_fts5_available,
 )
@@ -4308,22 +4309,20 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         finally:
             engine.shutdown()
 
-    def test_process_rss_falls_back_to_resource_and_can_be_unavailable(self):
+    def test_process_rss_uses_proc_and_can_be_unavailable(self):
+        with patch("builtins.open", side_effect=OSError("statm unavailable")):
+            self.assertIsNone(process_rss_bytes())
+
+    def test_process_peak_rss_uses_resource_and_can_be_unavailable(self):
         resource_module = SimpleNamespace(
             RUSAGE_SELF=object(),
             getrusage=lambda _kind: SimpleNamespace(ru_maxrss=4),
         )
-        with (
-            patch("builtins.open", side_effect=OSError("statm unavailable")),
-            patch.dict(sys.modules, {"resource": resource_module}),
-        ):
-            self.assertEqual(process_rss_bytes(), 4096)
+        with patch.dict(sys.modules, {"resource": resource_module}):
+            self.assertEqual(process_peak_rss_bytes(), 4096)
 
-        with (
-            patch("builtins.open", side_effect=OSError("statm unavailable")),
-            patch.dict(sys.modules, {"resource": None}),
-        ):
-            self.assertIsNone(process_rss_bytes())
+        with patch.dict(sys.modules, {"resource": None}):
+            self.assertIsNone(process_peak_rss_bytes())
 
 
 class TestEmbeddingStartup(unittest.TestCase):

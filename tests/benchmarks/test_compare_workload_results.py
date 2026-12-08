@@ -328,6 +328,20 @@ class TestCompareMeasurement(unittest.TestCase):
         )
         self.assertEqual(entry["reason"], "unavailable in baseline")
 
+    def test_reports_shared_statistics_outside_the_default_selection(self):
+        entries = self.entries(
+            wr.measurement("seconds", min=1.0, max=2.0),
+            wr.measurement("seconds", min=3.0, max=4.0),
+        )
+
+        self.assertEqual(
+            {
+                (entry["statistic"], entry["baseline"], entry["candidate"])
+                for entry in entries
+            },
+            {("min", 1.0, 3.0), ("max", 2.0, 4.0)},
+        )
+
     def test_computes_absolute_and_percentage_deltas(self):
         [entry] = self.entries(
             wr.measurement("seconds", median=2.0), wr.measurement("seconds", median=2.5)

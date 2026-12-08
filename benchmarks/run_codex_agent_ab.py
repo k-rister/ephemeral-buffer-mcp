@@ -299,6 +299,29 @@ def _load_manifest(path: Path) -> dict[str, dict[str, Any]]:
     return manifest
 
 
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON through a flushed temporary file and atomic rename."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
+        ) as stream:
+            temporary_path = Path(stream.name)
+            stream.write(serialized)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
+
+
 def _copy_fixture(source: Path, destination: Path) -> None:
     def ignore(directory: str, names: list[str]) -> set[str]:
         return {name for name in names if name in EXCLUDED_FIXTURE_NAMES}
@@ -890,6 +913,21 @@ def _terminate_process_group(
         process.kill()
 
 
+def _join_output_readers(
+    readers: tuple[threading.Thread, ...], deadline: float
+) -> None:
+    """Join output readers fairly until they finish or the deadline passes."""
+    while True:
+        alive = [reader for reader in readers if reader.is_alive()]
+        if not alive:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        for reader in alive:
+            reader.join(min(0.01, remaining))
+
+
 def _status_peak_rss_bytes(status: str) -> int:
     """Parse Linux /proc status peak RSS, returning zero when unavailable."""
     for line in status.splitlines():
@@ -1012,13 +1050,14 @@ def _run_codex_process(
                     process_group_terminated = True
                     break
                 time.sleep(min(0.01, remaining))
-            stdout_reader.join(timeout=1)
-            stderr_reader.join(timeout=1)
+            reader_deadline = time.monotonic() + timeout
+            _join_output_readers((stdout_reader, stderr_reader), reader_deadline)
             if stdout_reader.is_alive() or stderr_reader.is_alive():
                 _terminate_process_group(process, process_group_id)
                 process_group_terminated = True
-                stdout_reader.join(timeout=1)
-                stderr_reader.join(timeout=1)
+                _join_output_readers(
+                    (stdout_reader, stderr_reader), time.monotonic() + 1
+                )
             stdout = "".join(stdout_chunks)
             stderr = "".join(stderr_chunks)
             if process.stdout is not None:
@@ -2304,9 +2343,7 @@ def main() -> None:
     if args.dry_run:
         return
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    _write_json_atomic(args.output, payload)
     print(
         json.dumps({"runs": len(payload["runs"]), "output": str(args.output)}),
         file=wr.report_stream(args.result),

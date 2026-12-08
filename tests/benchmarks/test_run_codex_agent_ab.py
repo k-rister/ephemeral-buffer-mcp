@@ -50,6 +50,30 @@ def _mcp_servers_override(command):
 
 
 class TestCodexAgentRunner(unittest.TestCase):
+    def test_experiment_wrapper_rejects_unknown_fixture_profile(self):
+        script = (
+            Path(run_codex_agent_ab.__file__).resolve().parent
+            / "run_agent_ab_experiment.sh"
+        )
+        environment = os.environ.copy()
+        environment["AGENT_AB_FIXTURE_PROFILE"] = "unknown-profile"
+        with tempfile.TemporaryDirectory() as directory:
+            environment["CODEX_HOME"] = directory
+            completed = subprocess.run(
+                [str(script)],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn(
+            "AGENT_AB_FIXTURE_PROFILE must be synthetic-eb-heavy-v2 "
+            "or repository-shaped-v1",
+            completed.stderr,
+        )
+
     def test_runner_rejects_zero_and_unplanned_repetition_caps_before_invocation(self):
         schedule = build_schedule(
             seed=47, powered=True, design={"selected_repetitions": 4}
@@ -964,6 +988,70 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertEqual(killpg.call_args_list[0].args, (4242, 15))
         self.assertEqual(killpg.call_args_list[1].args, (4242, 9))
         self.assertEqual(process.wait_calls, [1, None])
+
+    def test_output_readers_wait_beyond_one_second_for_pipe_eof(self):
+        class SlowStdout:
+            def __init__(self):
+                self.returned = False
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if self.returned:
+                    raise StopIteration
+                run_codex_agent_ab.time.sleep(1.05)
+                self.returned = True
+                return "final answer\n"
+
+            def close(self):
+                return None
+
+        class EmptyStderr:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise StopIteration
+
+            def close(self):
+                return None
+
+        class Process:
+            pid = 42
+            returncode = 0
+            stdout = SlowStdout()
+            stderr = EmptyStderr()
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        with (
+            patch(
+                "benchmarks.run_codex_agent_ab.subprocess.Popen",
+                return_value=Process(),
+            ),
+            patch("benchmarks.run_codex_agent_ab.os.getpgid", return_value=4242),
+            patch(
+                "benchmarks.run_codex_agent_ab._process_peak_rss_bytes",
+                return_value=0,
+            ),
+            patch(
+                "benchmarks.run_codex_agent_ab._terminate_process_group"
+            ) as terminate,
+        ):
+            completed = _run_codex_process(
+                ["codex"],
+                cwd=Path("."),
+                timeout=2,
+                max_tool_calls=1,
+            )
+
+        self.assertEqual(completed.stdout, "final answer\n")
+        terminate.assert_not_called()
 
     def test_timeout_emits_record_and_next_run_can_continue(self):
         item = {"sequence": 1, "repetition": 1, "task_id": "timeout", "mode": "control"}
@@ -3063,6 +3151,22 @@ class TestCodexAgentRunner(unittest.TestCase):
             for item in extended_payload["runs"]
         }
         self.assertEqual(len(keys), 16)
+
+    def test_json_output_write_is_atomic_and_preserves_previous_file_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "records.json"
+            run_codex_agent_ab._write_json_atomic(path, {"version": 1})
+            self.assertEqual(path.read_text(encoding="utf-8"), '{\n  "version": 1\n}\n')
+
+            with patch(
+                "benchmarks.run_codex_agent_ab.os.fsync",
+                side_effect=OSError("simulated flush failure"),
+            ):
+                with self.assertRaises(OSError):
+                    run_codex_agent_ab._write_json_atomic(path, {"version": 2})
+
+            self.assertEqual(path.read_text(encoding="utf-8"), '{\n  "version": 1\n}\n')
+            self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_runner_rejects_model_or_fixture_different_from_bound_schedule(self):
         schedule = build_schedule(

@@ -20,7 +20,7 @@ from typing import Any
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 FIXTURE_VERSION = 2
 DEFAULT_LINE_COUNTS = (16, 256, 2048, 8192)
 SEARCH_MODES = ("semantic", "hybrid")
@@ -264,9 +264,13 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
         values = [float(sample[phase]) for sample in samples]
         summary[f"{phase}_median"] = statistics.median(values)
         summary[f"{phase}_p95"] = _nearest_rank(values)
-    index_median = summary["semantic_index_seconds_median"]
-    summary["semantic_chunks_per_second_median"] = (
-        first["semantic_chunk_count"] / index_median if index_median > 0 else None
+    total_index_seconds = sum(
+        float(sample["semantic_index_seconds"]) for sample in samples
+    )
+    summary["semantic_chunks_per_second"] = (
+        first["semantic_chunk_count"] / total_index_seconds
+        if total_index_seconds > 0
+        else None
     )
     return summary
 
@@ -388,7 +392,7 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
                     ),
                     "throughput_per_second": wr.measurement(
                         "per_second",
-                        median=measurement["semantic_chunks_per_second_median"],
+                        value=measurement["semantic_chunks_per_second"],
                         samples=samples,
                         note="semantic chunks embedded per second",
                     ),
@@ -455,7 +459,7 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
 
 def format_measurement(measurement: dict[str, Any]) -> str:
     """Return one human-readable summary line for a capture size."""
-    throughput = measurement["semantic_chunks_per_second_median"]
+    throughput = measurement["semantic_chunks_per_second"]
     throughput_text = f"{throughput:.1f}" if throughput is not None else "n/a"
     return (
         f"lines={measurement['line_count']} chunks={measurement['chunk_count']} "

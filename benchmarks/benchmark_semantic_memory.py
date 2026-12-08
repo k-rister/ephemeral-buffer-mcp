@@ -15,7 +15,11 @@ from typing import Any, Callable
 
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.config import DEFAULT_SEMANTIC_MAX_INDEX_INPUT_BYTES
-from ephemeral_buffer_mcp.engine import EphemeralEngine, process_rss_bytes
+from ephemeral_buffer_mcp.engine import (
+    EphemeralEngine,
+    process_peak_rss_bytes,
+    process_rss_bytes,
+)
 
 DEFAULT_LINE_COUNT = 4096
 DEFAULT_LINE_BYTES = 63
@@ -75,7 +79,8 @@ def measure_rss_stage(
     final = process_rss_bytes()
     if final is not None:
         samples.append(final)
-    return result, elapsed, max(samples) if samples else None
+    peak = max(samples) if samples else process_peak_rss_bytes()
+    return result, elapsed, peak
 
 
 def parse_args() -> argparse.Namespace:

@@ -378,7 +378,9 @@ def _classify_timeout(
         if isinstance(record.get("mcp_invocation_timeout"), dict)
         else lifecycle["no_tool_event"]
     )
-    if source_timeout and replay is not None and replay.get("completed") is True:
+    if replay is None:
+        category = "missing-replay"
+    elif source_timeout and replay.get("completed") is True:
         category = "not-reproduced"
     elif pending_calls > 0 or no_tool_event:
         category = "blocked"
@@ -513,10 +515,17 @@ def build_analysis(
         if all(field in record for field in ("task_id", "repetition", "mode"))
     }
     source_timeout_keys = set()
+    source_records_by_key: dict[tuple[str, int, str], dict[str, Any]] = {}
     if timeout_source_payload is not None:
+        source_records = _records(timeout_source_payload)
+        source_records_by_key = {
+            _run_key(record): record
+            for record in source_records
+            if all(field in record for field in ("task_id", "repetition", "mode"))
+        }
         source_timeout_keys = {
-            _run_key(record)
-            for record in _records(timeout_source_payload)
+            key
+            for key, record in source_records_by_key.items()
             if record.get("failure_reason") == "timeout"
         }
     if timeout_source_payload is None:
@@ -536,6 +545,20 @@ def build_analysis(
     for key in sorted(timeout_keys):
         replay = records_by_key.get(key)
         if replay is None:
+            source_record = source_records_by_key.get(key)
+            if source_record is None:
+                continue
+            classifications.append(
+                _classify_timeout(
+                    record=source_record,
+                    source_timeout=True,
+                    replay=None,
+                    lifecycle=_lifecycle_summary(None),
+                    trace=_trace_summary(None),
+                    metadata=None,
+                    inactivity_threshold_seconds=inactivity_threshold_seconds,
+                )
+            )
             continue
         sequence = sequences.get(key)
         lifecycle_path = _lifecycle_path(lifecycle_dir, sequence, key[2])

@@ -105,6 +105,22 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
         self.assertEqual(analysis["summary"]["timeout_classifications"], 0)
         self.assertEqual(analysis["summary"]["timeout_categories"], {})
 
+    def test_missing_replay_is_classified_and_counted(self):
+        analysis = build_analysis(
+            records_payload=records_payload([]),
+            lifecycle_dir=None,
+            failure_traces_dir=None,
+            timeout_source_payload=records_payload([timeout_run()]),
+        )
+
+        self.assertEqual(
+            analysis["summary"]["timeout_categories"], {"missing-replay": 1}
+        )
+        self.assertEqual(analysis["summary"]["timeout_classifications"], 1)
+        self.assertEqual(
+            analysis["timeout_classifications"][0]["category"], "missing-replay"
+        )
+
     def test_pending_tool_call_is_blocked(self):
         analysis = build_analysis(
             records_payload=records_payload(

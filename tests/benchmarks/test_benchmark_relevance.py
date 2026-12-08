@@ -14,6 +14,7 @@ import benchmarks.workload_results as wr
 import ephemeral_buffer_mcp.semantic_index as semantic_index
 from benchmarks.benchmark_relevance import (
     _expected_range_rank,
+    _validate_baseline,
     compare_relevance,
     load_baseline,
     relevance_cases,
@@ -198,6 +199,24 @@ class TestRelevanceBenchmark(unittest.TestCase):
                     f"relevance baseline metric hybrid.hit_at_1 {message}",
                 ):
                     compare_relevance(result, baseline)
+
+    def test_baseline_loader_rejects_out_of_range_tolerances_and_metrics(self):
+        with patch.dict("os.environ", {"EPHEMERAL_TEST_EMBEDDINGS": "1"}):
+            baseline = load_baseline(RELEVANCE_BASELINE)
+
+        invalid_tolerances = copy.deepcopy(baseline)
+        invalid_tolerances["tolerances"]["mrr"] = 1.01
+        with self.assertRaisesRegex(
+            ValueError, "tolerance mrr must be between 0 and 1"
+        ):
+            _validate_baseline(invalid_tolerances)
+
+        invalid_metrics = copy.deepcopy(baseline)
+        invalid_metrics["summaries"]["hybrid"]["hit_at_1"] = 5.0
+        with self.assertRaisesRegex(
+            ValueError, "metric hybrid.hit_at_1 must be between 0 and 1"
+        ):
+            _validate_baseline(invalid_metrics)
 
     def test_workload_result_reports_modes_and_baseline_regressions(self):
         record = run_relevance_benchmark()

@@ -279,14 +279,18 @@ def process_rss_bytes() -> Optional[int]:
             resident_pages = int(stream.read().split()[1])
         return resident_pages * os.sysconf("SC_PAGE_SIZE")
     except (OSError, IndexError, ValueError):
-        try:
-            import resource
+        return None
 
-            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-            # Linux reports KiB; macOS reports bytes.
-            return int(rss if sys.platform == "darwin" else rss * 1024)
-        except (ImportError, OSError, ValueError):
-            return None
+
+def process_peak_rss_bytes() -> Optional[int]:
+    """Return the process high-water RSS, when the host exposes it."""
+    try:
+        import resource
+
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return int(rss if sys.platform == "darwin" else rss * 1024)
+    except (ImportError, OSError, ValueError):
+        return None
 
 
 def synchronized(method):

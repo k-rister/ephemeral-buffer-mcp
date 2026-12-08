@@ -410,7 +410,19 @@ def compare_measurement(
     unit = baseline["unit"]
     level_direction = direction_for(name, unit, directions)
     entries = []
-    for statistic in statistics:
+    selected_statistics = tuple(statistics)
+    if not any(
+        statistic in baseline or statistic in candidate
+        for statistic in selected_statistics
+    ):
+        shared_bounds = tuple(
+            statistic
+            for statistic in ("min", "max")
+            if statistic in baseline and statistic in candidate
+        )
+        if shared_bounds:
+            selected_statistics = shared_bounds
+    for statistic in selected_statistics:
         if statistic not in baseline and statistic not in candidate:
             continue
         before = wr.statistic(baseline, statistic)

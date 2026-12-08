@@ -183,6 +183,24 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
             benchmark_semantic_memory.matched_target_rank({"matches": []}, 1)
         )
 
+    def test_measure_rss_stage_uses_high_water_when_current_rss_is_unavailable(self):
+        with (
+            patch.object(
+                benchmark_semantic_memory, "process_rss_bytes", return_value=None
+            ),
+            patch.object(
+                benchmark_semantic_memory,
+                "process_peak_rss_bytes",
+                return_value=2048,
+            ),
+        ):
+            result, _, peak = benchmark_semantic_memory.measure_rss_stage(
+                lambda: "ready", 0.001
+            )
+
+        self.assertEqual(result, "ready")
+        self.assertEqual(peak, 2048)
+
     def test_main_validates_budget_exceeded_fallback_searches(self):
         valid_search = {
             "semantic_coverage": "unavailable",
