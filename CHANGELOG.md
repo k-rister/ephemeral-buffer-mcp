@@ -38,7 +38,7 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 - Breaking: serialize retirement with durable background admission so an active resume
   cannot lose its record, declare AnyIO as a direct dependency, and support only
   the verified MCP 2.3.0 SDK release.
-- Require FileLock 4.3 or later and pin the hashed 4.3.0 release to clear the
+- Require FileLock 4.3 or later and pin the hashed 4.3.3 release to clear the
   newly published vulnerability set in dependency audits.
 - Pin the full supervisor descendant tree before stale-process recovery,
   wait through both subreaper cleanup windows, and terminate surviving
