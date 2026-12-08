@@ -642,9 +642,9 @@ huggingface-hub==2.6.0 \
     #   -c constraints.txt
     #   -r requirements.txt
     #   tokenizers
-humanfriendly==10.0 \
-    --hash=sha256:1697e1a8a8f550fd43c2865cd84542fc175a61dcb779b6fee18cf6b6ccba1477 \
-    --hash=sha256:6b0b831ce8f15f7300721aa49829fc4e83921a9a301cc7f606be6686a2288ddc
+humanfriendly==10.1 \
+    --hash=sha256:4b81ab6caae69668d04ba85f5446bf193a96e98ecc585ed211043892e912ac87 \
+    --hash=sha256:d3bb27038cff25c78e64cf09b3cd55bc7016f30f8e255d11022cc5883af17784
     # via coloredlogs
 id==1.6.1 \
     --hash=sha256:d0732d624fb46fd4e7bc4e5152f00214450953b9e772c182c1c22964def1a069 \
