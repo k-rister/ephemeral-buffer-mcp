@@ -68,7 +68,7 @@ jobs:
           cache: pip
 
       - name: Cache embedding model
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/embedding_cache
           key: embedding-${{ runner.os }}-python-${{ matrix.python-version }}-${{ hashFiles('requirements.txt', 'src/ephemeral_buffer_mcp/embedding_backend.py') }}
@@ -303,7 +303,7 @@ jobs:
             requirements-lock-py312.txt
 
       - name: Cache embedding model
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/embedding_cache
           key: benchmark-embedding-${{ runner.os }}-python-${{ matrix.python-version }}-${{ hashFiles('requirements.txt', 'src/ephemeral_buffer_mcp/embedding_backend.py') }}
@@ -377,7 +377,7 @@ jobs:
           cache: pip
 
       - name: Cache embedding model
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/embedding_cache
           key: benchmark-embedding-${{ runner.os }}-python-3.12-${{ hashFiles('requirements.txt', 'src/ephemeral_buffer_mcp/embedding_backend.py') }}
