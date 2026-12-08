@@ -4,6 +4,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Require annotated release tags, cover the packaged full and lexical manifests
+  with Dependabot, and exclude the synchronized core pin from automated updates.
 - Return a bounded `capture_failed` payload when direct `capture_text` ingestion
   fails, make logger initialization concurrency-safe, and roll back immediate
   result counts when a measured tool call is marked unrecorded.
