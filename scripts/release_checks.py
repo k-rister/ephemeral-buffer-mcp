@@ -213,6 +213,15 @@ def validate_source_state(
         )
 
 
+def validate_annotated_tag(tag: str) -> None:
+    """Validate that the release tag points to an annotated tag object."""
+    object_type = git("cat-file", "-t", tag)
+    if object_type != "tag":
+        raise ReleaseCheckError(
+            f"release tag {tag!r} must be an annotated Git tag; got {object_type!r}"
+        )
+
+
 def git(*args: str) -> str:
     """Run Git and return stripped stdout, raising on command failure."""
     try:
@@ -266,6 +275,7 @@ def run(argv: list[str] | None = None) -> int:
                 REPOSITORY_ROOT / "packaging" / "lexical" / "pyproject.toml",
                 version,
             )
+        validate_annotated_tag(args.tag)
         tag_commit = git("rev-parse", "--verify", f"{args.tag}^{{commit}}")
         main_commit = git("rev-parse", "--verify", args.main_ref)
         status = git("status", "--porcelain=v1", "--untracked-files=all")

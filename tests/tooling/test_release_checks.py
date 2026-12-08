@@ -20,6 +20,7 @@ from scripts.release_checks import (
     package_version,
     run,
     tag_version,
+    validate_annotated_tag,
     validate_distribution_metadata,
     validate_metadata,
     validate_source_state,
@@ -300,6 +301,14 @@ class TestReleaseChecks(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseCheckError, "not contained"):
             validate_source_state("tag", "main", False, "")
 
+    def test_release_tag_must_be_annotated(self):
+        with patch("scripts.release_checks.git", return_value="tag"):
+            validate_annotated_tag("v1.2.3")
+
+        with patch("scripts.release_checks.git", return_value="commit"):
+            with self.assertRaisesRegex(ReleaseCheckError, "annotated Git tag"):
+                validate_annotated_tag("v1.2.3")
+
     def test_changelog_can_be_read_from_a_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CHANGELOG.md"
@@ -405,7 +414,7 @@ class TestReleaseChecks(unittest.TestCase):
             with (
                 patch(
                     "scripts.release_checks.git",
-                    side_effect=["tag", "main", " M file.py"],
+                    side_effect=["tag", "tag", "main", " M file.py"],
                 ),
                 patch("scripts.release_checks.is_ancestor", return_value=True),
                 patch("sys.stderr", stderr),
@@ -432,7 +441,10 @@ class TestReleaseChecks(unittest.TestCase):
 
             stderr = io.StringIO()
             with (
-                patch("scripts.release_checks.git", side_effect=["tag", "main", ""]),
+                patch(
+                    "scripts.release_checks.git",
+                    side_effect=["tag", "tag", "main", ""],
+                ),
                 patch("scripts.release_checks.is_ancestor", return_value=False),
                 patch("sys.stderr", stderr),
             ):
@@ -456,7 +468,10 @@ class TestReleaseChecks(unittest.TestCase):
             changelog.write_text("## 1.2.3 - 2026-09-06\n", encoding="utf-8")
             stdout = io.StringIO()
             with (
-                patch("scripts.release_checks.git", side_effect=["tag", "main", ""]),
+                patch(
+                    "scripts.release_checks.git",
+                    side_effect=["tag", "tag", "main", ""],
+                ),
                 patch("scripts.release_checks.is_ancestor", return_value=True),
                 patch("sys.stdout", stdout),
             ):
@@ -495,7 +510,7 @@ class TestReleaseChecks(unittest.TestCase):
                     ) as validate_distribution,
                     patch(
                         "scripts.release_checks.git",
-                        side_effect=["tag", "main", ""],
+                        side_effect=["tag", "tag", "main", ""],
                     ),
                     patch("scripts.release_checks.is_ancestor", return_value=True),
                     patch("sys.stdout", io.StringIO()),
@@ -524,6 +539,7 @@ class TestReleaseChecks(unittest.TestCase):
             if command[:2] == ["git", "merge-base"]:
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
             outputs = {
+                ("git", "cat-file", "-t", tag): "tag",
                 ("git", "rev-parse", "--verify", f"{tag}^{{commit}}"): "tag",
                 ("git", "rev-parse", "--verify", "main"): "main",
                 ("git", "status", "--porcelain=v1", "--untracked-files=all"): "",

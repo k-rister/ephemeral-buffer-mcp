@@ -1,7 +1,12 @@
 version: 2
 updates:
   - package-ecosystem: pip
-    directory: "/"
+    directories:
+      - "/"
+      - "/packaging/full"
+      - "/packaging/lexical"
+    ignore:
+      - dependency-name: ephemeral-buffer-mcp-core
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

@@ -10,7 +10,7 @@ DEPENDABOT_CONFIG = REPOSITORY_ROOT / ".github" / "dependabot.yml"
 
 
 class TestDependabotConfig(unittest.TestCase):
-    def test_pip_updates_cover_declared_dependencies_weekly(self):
+    def test_pip_updates_cover_root_and_packaging_manifests_and_ignore_core_pin(self):
         config = yaml.safe_load(DEPENDABOT_CONFIG.read_text(encoding="utf-8"))
         pip_updates = [
             update
@@ -20,7 +20,13 @@ class TestDependabotConfig(unittest.TestCase):
 
         self.assertEqual(len(pip_updates), 1)
         pip_update = pip_updates[0]
-        self.assertEqual(pip_update["directory"], "/")
+        self.assertEqual(
+            pip_update["directories"], ["/", "/packaging/full", "/packaging/lexical"]
+        )
+        self.assertNotIn("directory", pip_update)
+        self.assertEqual(
+            pip_update["ignore"], [{"dependency-name": "ephemeral-buffer-mcp-core"}]
+        )
         self.assertEqual(pip_update["schedule"]["interval"], "weekly")
         self.assertNotIn("allow", pip_update)
 
