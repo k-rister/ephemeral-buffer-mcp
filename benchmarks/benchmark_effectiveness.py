@@ -1376,6 +1376,10 @@ def main() -> None:
     )
     wr.add_result_argument(parser)
     args = parser.parse_args()
+    if args.ab_runs is not None and args.ab_runs < 1:
+        parser.error("--ab-runs must be positive")
+    if args.consolidation_runs is not None and args.consolidation_runs < 1:
+        parser.error("--consolidation-runs must be positive")
     if args.summary:
         record = run_summary_benchmark()
     elif args.consolidation_runs is not None:

@@ -21,7 +21,7 @@ DEFAULT_TOLERANCES = {metric: 0.05 for metric in METRICS}
 
 
 def _validate_tolerances(tolerances: dict[str, Any]) -> None:
-    """Reject unknown, negative, or non-finite relevance tolerances."""
+    """Reject invalid relevance tolerances."""
     for metric, value in tolerances.items():
         if metric not in METRICS:
             raise ValueError(
@@ -35,9 +35,9 @@ def _validate_tolerances(tolerances: dict[str, Any]) -> None:
             numeric = float(value)
         except (OverflowError, ValueError):
             numeric = math.inf
-        if not math.isfinite(numeric) or numeric < 0:
+        if not math.isfinite(numeric) or not 0 <= numeric <= 1:
             raise ValueError(
-                f"relevance baseline tolerance {metric} must be finite and nonnegative"
+                f"relevance baseline tolerance {metric} must be between 0 and 1"
             )
 
 
@@ -417,6 +417,10 @@ def _validate_baseline(baseline: dict[str, Any]) -> None:
             if not math.isfinite(numeric):
                 raise ValueError(
                     f"relevance baseline metric {mode}.{metric} must be finite"
+                )
+            if not 0 <= numeric <= 1:
+                raise ValueError(
+                    f"relevance baseline metric {mode}.{metric} must be between 0 and 1"
                 )
 
 

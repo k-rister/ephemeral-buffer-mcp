@@ -4,6 +4,12 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Harden benchmark and reporting guardrails: validate relevance score and
+  tolerance ranges and positive effectiveness run counts, advance semantic-index
+  results to schema version 4 with aggregate throughput, separate current RSS
+  from high-water fallback, reject unknown fixture profiles, wait for Codex
+  output-pipe EOF, atomically write resumable records, classify missing timeout
+  replays, and compare shared workload statistics outside the default selection.
 - Require annotated release tags, cover the packaged full and lexical manifests
   with Dependabot, and exclude the synchronized core pin from automated updates.
 - Return a bounded `capture_failed` payload when direct `capture_text` ingestion

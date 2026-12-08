@@ -43,7 +43,7 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
 
     def test_benchmark_reports_phases_chunking_and_needle_quality(self):
         result = run_benchmark((8, 32), samples=2)
-        self.assertEqual(result["schema_version"], 3)
+        self.assertEqual(result["schema_version"], 4)
         self.assertTrue(result["test_embeddings"])
         self.assertGreater(result["semantic_wait_seconds"], 0)
         self.assertEqual(result["mode"], "hybrid")
@@ -58,7 +58,7 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
             self.assertLessEqual(
                 measurement["semantic_chunk_count"], measurement["chunk_count"]
             )
-            self.assertGreater(measurement["semantic_chunks_per_second_median"], 0)
+            self.assertGreater(measurement["semantic_chunks_per_second"], 0)
             for phase in benchmark_semantic_index.PHASES:
                 self.assertGreaterEqual(measurement[f"{phase}_median"], 0)
                 self.assertGreaterEqual(
@@ -162,7 +162,7 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
             "subsequent_search_seconds": 0.0,
         }
         summary = summarize([sample])
-        self.assertIsNone(summary["semantic_chunks_per_second_median"])
+        self.assertIsNone(summary["semantic_chunks_per_second"])
         self.assertEqual(summary["needle_hit_at_1"], 0.0)
         self.assertEqual(summary["needle_mrr"], 0.25)
         self.assertEqual(summary["first_search_pending_rate"], 1.0)
@@ -171,6 +171,25 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
         self.assertIn("semantic_chunks_per_second=n/a", format_measurement(summary))
         with self.assertRaises(ValueError):
             summarize([])
+
+    def test_summarize_reports_aggregate_index_throughput(self):
+        def sample(duration):
+            return {
+                "line_count": 10,
+                "output_bytes": 100,
+                "chunk_count": 100,
+                "semantic_chunk_count": 100,
+                "needle_ranks": {"needle": 1},
+                "first_search_semantic_coverage": "ready",
+                "first_search_needle_rank": 1,
+                "ingest_seconds": 0.0,
+                "semantic_index_seconds": duration,
+                "first_search_seconds": 0.0,
+                "subsequent_search_seconds": 0.0,
+            }
+
+        summary = summarize([sample(1.0), sample(3.0)])
+        self.assertEqual(summary["semantic_chunks_per_second"], 25.0)
 
     def test_engine_options_are_forwarded_and_reported(self):
         result = run_benchmark(
@@ -356,6 +375,10 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
         self.assertEqual(sized["measurements"]["needle_mrr"]["unit"], "score")
         self.assertEqual(
             sized["measurements"]["throughput_per_second"]["unit"], "per_second"
+        )
+        self.assertEqual(
+            sized["measurements"]["throughput_per_second"]["value"],
+            record["measurements"][0]["semantic_chunks_per_second"],
         )
         json.dumps(result, allow_nan=False)
 

@@ -128,7 +128,10 @@ rerunning anything. The first reference is the baseline and every later one is
 compared against it. For each run and measurement the documents share it
 prints the absolute delta, the percentage change, and an outcome; runs pair by
 `id`, measurements and phases by name, and every statistic is compared only
-with the same statistic (`median` against `median`, never against `mean`).
+with the same statistic (`median` against `median`, never against `mean`). If
+none of the requested statistics exists but both measurements provide `min` and
+`max`, the comparator includes those shared bounds so the measurement is still
+listed.
 The example below records a baseline, halves the semantic chunk size, and
 compares the two:
 

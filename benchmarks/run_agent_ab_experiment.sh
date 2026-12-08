@@ -21,6 +21,14 @@ codex_api_key_file="${AGENT_AB_CODEX_API_KEY_FILE:-}"
 codex_api_key_env="${AGENT_AB_CODEX_API_KEY_ENV:-}"
 started_at="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
 
+case "$fixture_profile" in
+    synthetic-eb-heavy-v2|repository-shaped-v1) ;;
+    *)
+        echo "AGENT_AB_FIXTURE_PROFILE must be synthetic-eb-heavy-v2 or repository-shaped-v1" >&2
+        exit 2
+        ;;
+esac
+
 if [[ -z "${CODEX_HOME:-}" ]]; then
     echo "CODEX_HOME must point to a writable Codex home" >&2
     exit 2
