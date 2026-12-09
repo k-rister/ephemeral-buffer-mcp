@@ -276,6 +276,7 @@ def _load_selected(
         "errors": list(result["errors"]),
         "measurements": result["measurements"],
         "runs": runs,
+        "details": result.get("details"),
     }
 
 
@@ -385,6 +386,7 @@ def compare_measurement(
     directions: dict[str, str] | None = None,
     run: str | None = None,
     kind: str = "measurement",
+    incompatibility_reason: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return comparison entries for one measurement name on both sides."""
     common = dict(run=run, kind=kind, name=name)
@@ -397,6 +399,15 @@ def compare_measurement(
                 unit=present["unit"],
                 outcome="missing",
                 reason=f"absent in {side}",
+            )
+        ]
+    if incompatibility_reason:
+        return [
+            _entry(
+                **common,
+                unit=baseline["unit"],
+                outcome="incompatible",
+                reason=incompatibility_reason,
             )
         ]
     if baseline["unit"] != candidate["unit"]:
@@ -480,6 +491,7 @@ def compare_measurement_blocks(
     statistics: Iterable[str],
     tolerance_percent: float,
     directions: dict[str, str] | None,
+    incompatibilities: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Compare measurements by name across baseline and candidate blocks.
 
@@ -488,6 +500,7 @@ def compare_measurement_blocks(
     entries: list[dict[str, Any]] = []
     names = list(baseline) + [name for name in candidate if name not in baseline]
     for name in names:
+        reason = (incompatibilities or {}).get(name) if kind == "measurement" else None
         entries.extend(
             compare_measurement(
                 name,
@@ -498,6 +511,7 @@ def compare_measurement_blocks(
                 directions=directions,
                 run=run,
                 kind=kind,
+                incompatibility_reason=reason,
             )
         )
     return entries
@@ -557,6 +571,39 @@ def _flatten_experiment(block: dict[str, Any]) -> dict[str, Any]:
     return flat
 
 
+def _agent_ab_summary_schema_version(document: dict[str, Any]) -> int | None:
+    workload = document.get("workload", {})
+    if workload.get("name") != "agent-ab":
+        return None
+    value = workload.get("parameters", {}).get("summary_schema_version")
+    if value is None:
+        details = document.get("details")
+        if isinstance(details, dict):
+            value = details.get("schema_version")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _measurement_incompatibilities(
+    baseline: dict[str, Any], candidate: dict[str, Any]
+) -> dict[str, str]:
+    baseline_schema = _agent_ab_summary_schema_version(baseline)
+    candidate_schema = _agent_ab_summary_schema_version(candidate)
+    if (
+        baseline_schema is None
+        or candidate_schema is None
+        or baseline_schema == candidate_schema
+    ):
+        return {}
+    return {
+        "success_rate": (
+            f"summary schema {baseline_schema} in baseline but "
+            f"{candidate_schema} in candidate; success_rate semantics differ"
+        )
+    }
+
+
 def compare_documents(
     baseline: dict[str, Any],
     candidate: dict[str, Any],
@@ -575,6 +622,7 @@ def compare_documents(
         statistics=statistics,
         tolerance_percent=tolerance_percent,
         directions=directions,
+        incompatibilities=_measurement_incompatibilities(baseline, candidate),
     )
     entries = compare_measurement_blocks(
         baseline["measurements"],

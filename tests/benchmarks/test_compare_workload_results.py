@@ -450,6 +450,23 @@ class TestPairRuns(unittest.TestCase):
 
 
 class TestCompare(ResultFiles):
+    def agent_ab_success_result(self, schema_version, samples):
+        result = agent_result()
+        result["workload"]["parameters"]["summary_schema_version"] = schema_version
+        for run in result["runs"]:
+            run["measurements"]["success_rate"] = wr.measurement(
+                "ratio", value=0.6, samples=samples
+            )
+        result["runs"].append(
+            wr.run(
+                "paired-delta",
+                measurements={
+                    "success_rate": wr.measurement("ratio", value=0.6, samples=samples)
+                },
+            )
+        )
+        return result
+
     def test_equal_results_are_unchanged(self):
         comparison = self.compare(latency_result(), latency_result())
         self.assertEqual(comparison["format"], cw.FORMAT)
@@ -490,6 +507,71 @@ class TestCompare(ResultFiles):
             [None, None],
         )
         json.dumps(comparison, allow_nan=False)
+
+    def test_agent_ab_success_rates_are_incompatible_across_summary_schemas(self):
+        comparison = self.compare(
+            self.agent_ab_success_result(8, 10),
+            self.agent_ab_success_result(9, 6),
+        )
+        [item] = comparison["comparisons"]
+        entries = [
+            entry for entry in item["entries"] if entry["name"] == "success_rate"
+        ]
+
+        self.assertEqual(len(entries), 3)
+        self.assertTrue(all(entry["outcome"] == "incompatible" for entry in entries))
+        self.assertTrue(all(entry["delta"] is None for entry in entries))
+        self.assertEqual(
+            {entry["reason"] for entry in entries},
+            {
+                "summary schema 8 in baseline but 9 in candidate; "
+                "success_rate semantics differ"
+            },
+        )
+        self.assertEqual(item["summary"]["incompatible"], 3)
+        self.assertEqual(
+            item["parameter_differences"]["summary_schema_version"], [8, 9]
+        )
+        input_tokens = [
+            entry
+            for entry in item["entries"]
+            if entry["name"] == "input_tokens" and entry["run"]
+        ]
+        self.assertEqual(len(input_tokens), 2)
+        self.assertTrue(all(entry["outcome"] == "unchanged" for entry in input_tokens))
+
+    def test_agent_ab_success_rate_schema_can_come_from_legacy_details(self):
+        baseline = self.agent_ab_success_result(8, 10)
+        baseline["workload"]["parameters"].pop("summary_schema_version")
+        baseline["details"] = {"schema_version": 8}
+        candidate = self.agent_ab_success_result(9, 6)
+
+        comparison = self.compare(baseline, candidate)
+
+        [item] = comparison["comparisons"]
+        success_entries = [
+            entry for entry in item["entries"] if entry["name"] == "success_rate"
+        ]
+        self.assertEqual(len(success_entries), 3)
+        self.assertTrue(
+            all(entry["outcome"] == "incompatible" for entry in success_entries)
+        )
+
+    def test_agent_ab_success_rates_with_matching_schemas_remain_comparable(self):
+        comparison = self.compare(
+            self.agent_ab_success_result(8, 10),
+            self.agent_ab_success_result(8, 10),
+        )
+
+        [item] = comparison["comparisons"]
+        success_entries = [
+            entry for entry in item["entries"] if entry["name"] == "success_rate"
+        ]
+        self.assertEqual(len(success_entries), 3)
+        self.assertTrue(
+            all(entry["outcome"] == "unchanged" for entry in success_entries)
+        )
+        self.assertEqual(item["summary"]["incompatible"], 0)
 
     def test_latency_regression_is_identified_with_phase_attribution(self):
         slower = latency_result(

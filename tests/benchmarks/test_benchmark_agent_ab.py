@@ -2060,6 +2060,10 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             "test-adapter",
         )
         self.assertEqual(
+            result["workload"]["parameters"]["summary_schema_version"],
+            summary["schema_version"],
+        )
+        self.assertEqual(
             [item["id"] for item in result["runs"]], ["control", "mcp", "paired-delta"]
         )
         control, mcp, paired = result["runs"]

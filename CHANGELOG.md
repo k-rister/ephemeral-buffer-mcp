@@ -12,7 +12,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   zero-completed tasks in reports,
   distinguish incomplete paired evidence from legacy records, require
   concurrency baselines to declare schema version 1, reject bracketed changelog
-  headings, and synchronize packaged Python-support documentation.
+  headings, synchronize packaged Python-support documentation, and expose agent
+  A/B summary schemas to workload comparisons so cross-schema task-success
+  rates are marked incompatible.
 - Harden benchmark and reporting guardrails: validate relevance score and
   tolerance ranges and positive effectiveness run counts, advance semantic-index
   results to schema version 4 with aggregate throughput, separate current RSS
