@@ -691,7 +691,6 @@ class TestEphemeralEngine(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        print("\n--- Initializing EphemeralEngine for testing ---")
         cls.engine = EphemeralEngine(max_captures=3)
 
     @classmethod
@@ -725,9 +724,11 @@ java.lang.NullPointerException: Cannot invoke "UserSession.getRoles()" because "
         self.assertGreater(len(res_bm25["matches"]), 0)
         best_match = res_bm25["matches"][0]
         self.assertIn("NullPointerException", best_match["snippet"])
-        self.assertIn("SecurityFilter.java:142", best_match["snippet"])
-        print("\n[BM25 Test Passed] Matched exact exception successfully:")
-        print(best_match["snippet"])
+        self.assertIn(
+            "SecurityFilter.java:142",
+            best_match["snippet"],
+            msg="BM25 search should retrieve the exact exception context",
+        )
 
     def test_02_semantic_search(self):
         sample_log = """
@@ -747,9 +748,11 @@ java.lang.NullPointerException: Cannot invoke "UserSession.getRoles()" because "
         self.assertEqual(res_sem["status"], "ok")
         self.assertGreater(len(res_sem["matches"]), 0)
         best_match = res_sem["matches"][0]
-        self.assertIn("remote host closed TCP connection", best_match["snippet"])
-        print("\n[Semantic Test Passed] Semantic query matched conceptual meaning:")
-        print(best_match["snippet"])
+        self.assertIn(
+            "remote host closed TCP connection",
+            best_match["snippet"],
+            msg="Semantic search should retrieve the network disconnect context",
+        )
 
     def test_03_hybrid_search(self):
         sample_log = """
@@ -771,11 +774,11 @@ STEP 3: Summary
         self.assertEqual(res_hybrid["status"], "ok")
         self.assertGreater(len(res_hybrid["matches"]), 0)
         best = res_hybrid["matches"][0]
-        self.assertIn("Payment Required", best["snippet"])
-        print(
-            "\n[Hybrid Test Passed] Hybrid RRF successfully retrieved failing test context:"
+        self.assertIn(
+            "Payment Required",
+            best["snippet"],
+            msg="Hybrid search should retrieve the failing payment-test context",
         )
-        print(best["snippet"])
 
     def test_search_query_semantics_and_mode_validation(self):
         engine = self._new_engine(max_captures=1)
@@ -1290,9 +1293,11 @@ STEP 3: Summary
         # Test slice around line 50
         slice_res = self.engine.get_slice(48, 52, capture_id=cap.capture_id)
         self.assertEqual(slice_res["status"], "ok")
-        self.assertIn("FATAL: System ran out of file descriptors", slice_res["content"])
-        print("\n[Slice & Summary Test Passed]:")
-        print(slice_res["content"])
+        self.assertIn(
+            "FATAL: System ran out of file descriptors",
+            slice_res["content"],
+            msg="Slice should retrieve the fatal log line",
+        )
 
     def test_consolidate_reports_effective_limit_below_floor(self):
         engine = self._new_engine(max_buffer_bytes=256)
@@ -1779,9 +1784,7 @@ STEP 3: Summary
             self.engine.get_buffer_stats()["capture_removals_by_reason"]["count"]
             - previous_count_evictions,
             2,
-        )
-        print(
-            "\n[LRU Eviction Passed] Least recently used captures evicted, memory bound maintained."
+            msg="LRU eviction should remove the two least recently used captures",
         )
 
     def test_06_non_log_text_does_not_emit_keyword_signals(self):
@@ -1840,9 +1843,11 @@ new file mode 100644
             f2["start_line"], f2["end_line"], capture_id=cap.capture_id
         )
         self.assertIn("tests/test_kernel.py", slice_res["content"])
-        self.assertIn("+def test_something():", slice_res["content"])
-        print("\n[Diff Parsing & Signal Suppression Passed]:")
-        print(summary["file_map"])
+        self.assertIn(
+            "+def test_something():",
+            slice_res["content"],
+            msg="Diff slice should map the added test file",
+        )
 
     def test_08_diff_conflict_detection(self):
         conflict_diff = """diff --git a/src/config.py b/src/config.py
@@ -1861,9 +1866,10 @@ new file mode 100644
         self.assertEqual(cap.content_type, "diff")
         self.assertTrue(cap.diff_meta["has_conflicts"])
         summary = self.engine.get_summary(cap.capture_id)
-        self.assertIn("Conflict markers detected", summary["signals_summary"])
-        print(
-            "\n[Diff Conflict Detection Passed] Correctly flagged merge conflict markers."
+        self.assertIn(
+            "Conflict markers detected",
+            summary["signals_summary"],
+            msg="Diff summary should flag merge conflict markers",
         )
 
     def test_diff_conflict_detection_interprets_hunk_prefixes(self):
@@ -1932,11 +1938,11 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         summary_fail = self.engine.get_summary(cap_fail.capture_id)
         self.assertIn("failure", summary_fail["keyword_signals"])
         self.assertIn("error", summary_fail["keyword_signals"])
-        self.assertIn("timeout", summary_fail["keyword_signals"])
-        print(
-            "\n[Log Signal Scanner Passed] Benign zeros ignored, real errors/failures captured:"
+        self.assertIn(
+            "timeout",
+            summary_fail["keyword_signals"],
+            msg="Failing log signals should include the connection timeout",
         )
-        print(summary_fail["signals_summary"])
 
     def test_09_thread_safe_ingest_and_reads(self):
         self.engine.clear("all")
@@ -1959,9 +1965,10 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                     lambda _: self.engine.get_summary(latest_id)["status"], range(16)
                 )
             )
-        self.assertEqual(statuses, ["ok"] * 16)
-        print(
-            "\n[Thread Safety Passed] Concurrent ingest and reads remained consistent."
+        self.assertEqual(
+            statuses,
+            ["ok"] * 16,
+            msg="Concurrent summary reads should all succeed",
         )
 
     def test_10_byte_budget_and_buffer_stats(self):
@@ -1974,7 +1981,11 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             third = self.engine._ingest_state("c" * 20, label="c")
 
             stats = self.engine.get_buffer_stats()
-            self.assertEqual(stats["capture_count"], 2)
+            self.assertEqual(
+                stats["capture_count"],
+                2,
+                msg="Byte budget should retain exactly two captures",
+            )
             self.assertEqual(
                 stats["total_bytes"],
                 second.retained_byte_size + third.retained_byte_size,
@@ -1988,9 +1999,6 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         finally:
             self.engine.max_buffer_bytes = original_limit
             self.engine.clear("all")
-        print(
-            "\n[Byte Budget Passed] Content byte budget evicted old captures and rejected oversized input."
-        )
 
     def test_default_capture_capacity_and_lru_eviction(self):
         engine = self._new_engine(

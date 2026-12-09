@@ -16,12 +16,13 @@ class ReleaseCheckError(ValueError):
     """Raised when a release guardrail fails."""
 
 
-SEMVER_TAG = re.compile(
-    r"^v(?P<version>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
-    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$"
+SEMVER = (
+    r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 )
+SEMVER_TAG = re.compile(rf"^v(?P<version>{SEMVER})$")
 CHANGELOG_HEADING = re.compile(
-    r"^##\s+(?:\[(?P<bracketed>[^\]]+)\]|(?P<plain>\S+))(?:\s+-\s+(?P<label>.*))?\s*$"
+    rf"^##\s+(?P<version>{SEMVER})(?:\s+-\s+(?P<label>.*))?\s*$"
 )
 CHANGELOG_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SUPPORTED_OPERATING_SYSTEM_CLASSIFIERS = {
@@ -156,7 +157,7 @@ def extract_changelog_notes(changelog: str, version: str) -> str:
         match = CHANGELOG_HEADING.fullmatch(line)
         if not match:
             continue
-        heading_version = match.group("bracketed") or match.group("plain")
+        heading_version = match.group("version")
         if heading_version != version:
             continue
         label = (match.group("label") or "").strip()

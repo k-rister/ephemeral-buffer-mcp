@@ -4,6 +4,15 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Advance agent A/B summaries to schema version 9: report task success over
+  completed runs, use completed-run sample counts, exclude incomplete matched
+  pairs from inferential statistics, and stop fully attempted schedules as
+  `incomplete_at_cap`, including pilot power inference. Advance agent A/B
+  baselines to schema version 2 with recorded summary schema versions, preserve
+  zero-completed tasks in reports,
+  distinguish incomplete paired evidence from legacy records, require
+  concurrency baselines to declare schema version 1, reject bracketed changelog
+  headings, and synchronize packaged Python-support documentation.
 - Harden benchmark and reporting guardrails: validate relevance score and
   tolerance ranges and positive effectiveness run counts, advance semantic-index
   results to schema version 4 with aggregate throughput, separate current RSS

@@ -23,7 +23,7 @@ from benchmarks.agent_ab_statistics import (
 )
 
 SCHEMA_VERSION = 2
-SUMMARY_SCHEMA_VERSION = 8
+SUMMARY_SCHEMA_VERSION = 9
 RECORDS_SCHEMA_VERSION = 15
 TASK_FIXTURE_VERSION = 5
 TASK_RUBRIC_VERSION = 6
@@ -270,7 +270,9 @@ def _bootstrap_model_inputs(
         task_pairs = [
             (pair["control"]["task_success"], pair["mcp"]["task_success"])
             for (_, task_id), pair in grouped.items()
-            if task_id == task["id"] and set(pair) == set(MODES)
+            if task_id == task["id"]
+            and set(pair) == set(MODES)
+            and all(pair[mode]["completed"] for mode in MODES)
         ]
         if not task_pairs:
             insufficient = True
@@ -286,8 +288,9 @@ def _bootstrap_model_inputs(
                 "matched_repetitions": len(task_pairs),
                 "source": "under-20-pair-least-favorable-full-discordance",
                 "planning_assumption": (
-                    "fewer than 20 matched pilot pairs; treat baseline as unknown and "
-                    "use the full-discordance least-favorable model for each direction"
+                    "fewer than 20 completed matched pilot pairs; treat baseline as "
+                    "unknown and use the full-discordance least-favorable model for "
+                    "each direction"
                 ),
             }
             continue
@@ -1615,11 +1618,23 @@ def _statistical_adequacy(
         grouped.setdefault((record["repetition"], record["task_id"]), {})[
             record["mode"]
         ] = record
-    pairs_by_task: dict[str, list[dict[str, Any]]] = {task["id"]: [] for task in TASKS}
+    attempted_pairs_by_task: dict[str, list[dict[str, Any]]] = {
+        task["id"]: [] for task in TASKS
+    }
     for (_, task_id), pair in grouped.items():
-        if task_id in pairs_by_task and set(pair) == set(MODES):
-            pairs_by_task[task_id].append(pair)
+        if task_id in attempted_pairs_by_task and set(pair) == set(MODES):
+            attempted_pairs_by_task[task_id].append(pair)
+    pairs_by_task = {
+        task_id: [
+            pair for pair in pairs if all(pair[mode]["completed"] for mode in MODES)
+        ]
+        for task_id, pairs in attempted_pairs_by_task.items()
+    }
+    attempted_counts = {
+        task_id: len(pairs) for task_id, pairs in attempted_pairs_by_task.items()
+    }
     counts = {task_id: len(pairs) for task_id, pairs in pairs_by_task.items()}
+    attempted = min(attempted_counts.values(), default=0)
     completed = min(counts.values(), default=0)
     planned = int(schedule.get("repetitions", 0))
     target = int(
@@ -1631,7 +1646,7 @@ def _statistical_adequacy(
     exploratory_override = not powered
     looks = schedule.get("stage_schedule", [])
     look = next(
-        (item for item in reversed(looks) if completed >= item.get("repetitions", 0)),
+        (item for item in reversed(looks) if attempted >= item.get("repetitions", 0)),
         None,
     )
     if look is None and looks:
@@ -1695,10 +1710,12 @@ def _statistical_adequacy(
         }
     adjusted = holm_adjust(p_values)
     task_results = {}
-    at_cap = completed >= planned and planned >= target
+    attempted_at_cap = attempted >= planned and planned >= target
+    incomplete_at_cap = attempted_at_cap and completed < planned
     for task, adjusted_p in zip(TASKS, adjusted):
         task_id = task["id"]
         result = interim[task_id]
+        task_incomplete_at_cap = attempted_at_cap and counts[task_id] < planned
         interval = result.get("paired_score_interval")
         interval_excludes_zero = isinstance(interval, dict) and (
             interval["lower"] > 0.0 or interval["upper"] < 0.0
@@ -1717,11 +1734,13 @@ def _statistical_adequacy(
         )
         if exploratory_override:
             task_status = "exploratory"
+        elif task_incomplete_at_cap:
+            task_status = "incomplete_at_cap"
         elif direction_established:
             task_status = "direction_established"
         elif equivalent:
             task_status = "within_practical_range"
-        elif at_cap:
+        elif attempted_at_cap:
             task_status = "powered_but_inconclusive"
         else:
             task_status = "collect_more"
@@ -1738,13 +1757,16 @@ def _statistical_adequacy(
     if exploratory_override:
         status = "exploratory"
         should_continue = False
+    elif incomplete_at_cap:
+        status = "incomplete_at_cap"
+        should_continue = False
     elif all(
         item["status"] in {"direction_established", "within_practical_range"}
         for item in task_results.values()
     ):
         status = "evidence_ready"
         should_continue = False
-    elif at_cap:
+    elif attempted_at_cap:
         status = "powered_but_inconclusive"
         should_continue = False
     else:
@@ -1756,6 +1778,7 @@ def _statistical_adequacy(
         "continue": should_continue,
         "planned_repetitions": planned,
         "selected_design_repetitions": target,
+        "attempted_matched_repetitions_by_task": attempted_counts,
         "completed_matched_repetitions_by_task": counts,
         "extension_stage": look,
         "look_alpha_spending": alpha_increment,
@@ -1785,11 +1808,13 @@ def summarize_records(
     by_mode = {}
     for mode in MODES:
         selected = [record for record in runs if record["mode"] == mode]
+        completed_selected = [record for record in selected if record["completed"]]
         invocation_statuses = [
             _invocation_completed(record, records_schema_version) for record in selected
         ]
         by_mode[mode] = {
             "runs": len(selected),
+            "completed_runs": len(completed_selected),
             "completion_rate": sum(record["completed"] for record in selected)
             / len(selected),
             "invocation_completion_rate": (
@@ -1798,8 +1823,10 @@ def summarize_records(
                 else None
             ),
             "task_success_rate": (
-                sum(record["task_success"] for record in selected) / len(selected)
-                if all("task_success" in record for record in selected)
+                sum(record["task_success"] for record in completed_selected)
+                / len(completed_selected)
+                if completed_selected
+                and all("task_success" in record for record in completed_selected)
                 else None
             ),
             "signal_retrieval_rate": (
@@ -1865,13 +1892,17 @@ def summarize_records(
             task_summaries = {}
             for task_id in sorted({record["task_id"] for record in mode_records}):
                 task_records = [
-                    record for record in mode_records if record["task_id"] == task_id
+                    record
+                    for record in mode_records
+                    if record["task_id"] == task_id and record["completed"]
                 ]
                 successes = sum(record["task_success"] for record in task_records)
                 task_summaries[task_id] = {
                     "successes": successes,
                     "count": len(task_records),
-                    "success_rate": successes / len(task_records),
+                    "success_rate": (
+                        successes / len(task_records) if task_records else None
+                    ),
                 }
             task_success_by_mode[mode] = {"available": True, "tasks": task_summaries}
 
@@ -1881,6 +1912,8 @@ def summarize_records(
                 pair
                 for (repetition, paired_task_id), pair in grouped.items()
                 if paired_task_id == task_id
+                and pair["control"]["completed"]
+                and pair["mcp"]["completed"]
             ]
             deltas = [
                 int(pair["mcp"]["task_success"]) - int(pair["control"]["task_success"])
@@ -2199,6 +2232,10 @@ def summarize_records(
     for metric in METRICS:
         deltas = []
         for pair in grouped.values():
+            if metric == "task_success" and not all(
+                pair[mode]["completed"] for mode in MODES
+            ):
+                continue
             if metric in {"task_success", "signal_retrieved"} and not all(
                 metric in pair[mode] and "task_success" in pair[mode] for mode in MODES
             ):
@@ -2244,10 +2281,15 @@ def summarize_records(
         "Treat objectively scored task success and affirmative signal retrieval as primary outcomes; interpret invocation completion and cost metrics as secondary.",
         "Repeat with representative privacy-reviewed agent tasks before changing defaults.",
     ]
-    if not paired["task_success"].get("available"):
+    if records_schema_version < 6 and not paired["task_success"].get("available"):
         recommendations.insert(
             1,
             "Legacy records lack objective task-success criteria and cannot support task-success or signal-retrieval comparisons.",
+        )
+    elif records_schema_version >= 6 and not paired["task_success"].get("available"):
+        recommendations.insert(
+            1,
+            "No completed matched pairs are available; investigate incomplete invocations before comparing task success or signal retrieval.",
         )
     elif paired["task_success"]["mean"] > 0 or paired["signal_retrieved"]["mean"] > 0:
         recommendations.insert(
@@ -2316,11 +2358,25 @@ def _rate_status(rate: float) -> str:
     return "success" if rate >= 1.0 else "failure" if rate <= 0.0 else "partial"
 
 
+def _mode_status(block: dict[str, Any]) -> str:
+    if block["task_success_rate"] is None:
+        return "partial"
+    if block.get("completion_rate", 1.0) < 1.0:
+        return "partial"
+    return _rate_status(block["task_success_rate"])
+
+
 def summary_workload_result(summary: dict[str, Any]) -> dict[str, Any]:
     """Return the tool-agnostic workload result for an aggregate A/B summary."""
     runs = []
     for mode, block in summary["mode_summaries"].items():
         count = block["runs"]
+        success_samples = block.get("completed_runs", count)
+        success_note = (
+            "no completed runs; task success cannot be measured"
+            if summary.get("schema_version", 1) >= 9 and success_samples == 0
+            else "legacy records lack objective task-success criteria"
+        )
         invocation_completion_rate = block["invocation_completion_rate"]
         measurements = {
             "invocation_completion_rate": (
@@ -2332,11 +2388,11 @@ def summary_workload_result(summary: dict[str, Any]) -> dict[str, Any]:
                 )
             ),
             "success_rate": (
-                wr.measurement("ratio", value=block["task_success_rate"], samples=count)
-                if block["task_success_rate"] is not None
-                else wr.unavailable(
-                    "ratio", "legacy records lack objective task-success criteria"
+                wr.measurement(
+                    "ratio", value=block["task_success_rate"], samples=success_samples
                 )
+                if block["task_success_rate"] is not None
+                else wr.unavailable("ratio", success_note)
             ),
             "signal_retrieval_rate": (
                 wr.measurement(
@@ -2363,11 +2419,7 @@ def summary_workload_result(summary: dict[str, Any]) -> dict[str, Any]:
             wr.run(
                 mode,
                 labels={"mode": mode},
-                status=(
-                    _rate_status(block["task_success_rate"])
-                    if block["task_success_rate"] is not None
-                    else "partial"
-                ),
+                status=_mode_status(block),
                 measurements=measurements,
                 errors=[
                     f"{reason}: {total}"

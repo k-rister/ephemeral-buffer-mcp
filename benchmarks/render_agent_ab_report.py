@@ -87,6 +87,7 @@ def _display_status(value: Any) -> str:
     labels = {
         "evidence_ready": "evidence-ready",
         "powered_but_inconclusive": "powered-but-inconclusive",
+        "incomplete_at_cap": "incomplete at cap",
         "direction_established": "direction established",
         "within_practical_range": "within practical range",
         "collect_more": "collect more",
@@ -253,7 +254,9 @@ def render_agent_ab_sections(summaries: list[tuple[str, dict[str, Any]]]) -> str
     lines.append(
         "Counts are objective task successes over completed runs. Paired deltas are "
         "within-task MCP minus control percentage points with a 95% confidence "
-        "interval half-width. `n/a` means the summary predates that metric."
+        "interval half-width. `n/a` means the measurement is unavailable; legacy "
+        "summaries may predate the metric and current summaries may have no "
+        "completed runs."
     )
     lines.extend(
         (

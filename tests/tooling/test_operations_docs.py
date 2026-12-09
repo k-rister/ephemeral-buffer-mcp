@@ -13,6 +13,28 @@ from tests.paths import REPOSITORY_ROOT
 
 
 class TestOperationsDocs(unittest.TestCase):
+    def test_packaged_readmes_match_supported_python_versions(self):
+        expected = "Requires Python 3.11 or 3.12."
+        paths = (
+            REPOSITORY_ROOT / "README.md",
+            REPOSITORY_ROOT / "packaging" / "full" / "README.md",
+            REPOSITORY_ROOT / "packaging" / "lexical" / "README.md",
+        )
+
+        for path in paths:
+            with self.subTest(path=path.name):
+                self.assertIn(expected, path.read_text(encoding="utf-8"))
+
+    def test_full_packaged_documentation_index_includes_workload_results(self):
+        source = (REPOSITORY_ROOT / "packaging" / "full" / "README.md").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            "| Workload result formats and comparisons | [Workload results]",
+            source,
+        )
+
     def test_manual_recovery_identity_gates_every_removal(self):
         source = (REPOSITORY_ROOT / "OPERATIONS.md").read_text(encoding="utf-8")
         section = source.split(

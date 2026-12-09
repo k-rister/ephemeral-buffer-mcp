@@ -112,6 +112,8 @@ class TestAgentAbBaseline(unittest.TestCase):
     def test_build_baseline_is_aggregate_only(self):
         baseline = build_baseline(summary_fixture())
         self.assertEqual(baseline["benchmark"], "agent-ab-baseline")
+        self.assertEqual(baseline["schema_version"], 2)
+        self.assertEqual(baseline["summary_schema_version"], 9)
         self.assertIn("duration_seconds", baseline["metrics"]["mcp"])
         self.assertEqual(baseline["metrics"]["mcp"]["task_success_rate"], 1.0)
         self.assertNotIn("runs", baseline)
@@ -181,6 +183,30 @@ class TestAgentAbBaseline(unittest.TestCase):
             "baseline records_schema_version must be an integer",
         )
 
+    def test_summary_schema_version_is_required_and_validated(self):
+        summary = summary_fixture()
+        summary.pop("schema_version")
+        with self.assertRaisesRegex(
+            ValueError, "summary schema version must be a positive integer"
+        ):
+            build_baseline(summary)
+
+        summary = summary_fixture()
+        summary["schema_version"] = "9"
+        with self.assertRaisesRegex(
+            ValueError, "summary schema version must be a positive integer"
+        ):
+            build_baseline(summary)
+
+        summary = summary_fixture()
+        baseline = build_baseline(summary)
+        baseline.pop("summary_schema_version")
+        self.assert_threshold_rejected_by_both_loaders(
+            summary,
+            baseline,
+            "baseline summary_schema_version must be a positive integer",
+        )
+
     def test_non_integer_baseline_scalar_fields_are_rejected_by_both_loaders(self):
         summary = summary_fixture()
         cases = (
@@ -197,6 +223,16 @@ class TestAgentAbBaseline(unittest.TestCase):
                 "records_schema_version",
                 14.0,
                 "baseline records_schema_version must be an integer",
+            ),
+            (
+                "summary_schema_version",
+                True,
+                "baseline summary_schema_version must be a positive integer",
+            ),
+            (
+                "summary_schema_version",
+                9.0,
+                "baseline summary_schema_version must be a positive integer",
             ),
         )
         for field, value, message in cases:
@@ -312,6 +348,23 @@ class TestAgentAbBaseline(unittest.TestCase):
         self.assertTrue(result["passed"])
         self.assertFalse(result["comparisons"]["mcp"]["input_tokens"]["available"])
 
+    def test_cross_schema_task_success_comparisons_are_unavailable(self):
+        summary = summary_fixture()
+        baseline = build_baseline(summary)
+        baseline["summary_schema_version"] = 8
+
+        result = compare_summary(summary, baseline)
+
+        comparison = result["comparisons"]["mcp"]["task_success_rate"]
+        self.assertFalse(comparison["available"])
+        self.assertTrue(comparison["passed"])
+        self.assertNotIn("delta", comparison)
+        self.assertIn(
+            "regenerate the baseline from a schema 9 summary", comparison["reason"]
+        )
+        self.assertTrue(result["comparisons"]["mcp"]["completion_rate"]["available"])
+        self.assertTrue(result["passed"])
+
     def test_legacy_summaries_keep_objective_outcomes_unavailable(self):
         legacy = summary_fixture()
         legacy["records_schema_version"] = 5
@@ -347,6 +400,8 @@ class TestAgentAbBaseline(unittest.TestCase):
         for mode in ("control", "mcp"):
             self.assertIsNone(baseline["metrics"][mode]["task_success_rate"])
             self.assertIsNone(baseline["metrics"][mode]["signal_retrieval_rate"])
+        self.assertEqual(baseline["schema_version"], 2)
+        self.assertEqual(baseline["summary_schema_version"], 1)
 
     def test_create_baseline_rejects_fail_on_regression(self):
         stderr = io.StringIO()

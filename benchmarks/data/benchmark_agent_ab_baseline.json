@@ -42,8 +42,9 @@
   "records_schema_version": 4,
   "scoring_note": "Task fixture v1 predates objective answer scoring; historical task-success and affirmative retrieval rates are unavailable.",
   "repetitions": 5,
-  "schema_version": 1,
+  "schema_version": 2,
   "seed": 20260909,
+  "summary_schema_version": 1,
   "task_fixture_version": 1,
   "thresholds": {
     "completion_rate": {
