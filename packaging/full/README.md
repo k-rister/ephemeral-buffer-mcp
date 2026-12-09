@@ -13,7 +13,7 @@ their conversation context.
 
 ## Quick start
 
-Requires Python 3.11 or newer. Install the package in an isolated environment.
+Requires Python 3.11 or 3.12. Install the package in an isolated environment.
 
 **macOS and Linux**
 
@@ -69,6 +69,7 @@ and comparison details](https://github.com/k-rister/ephemeral-buffer-mcp/blob/ma
 | MCP tools and advanced workflows | [Tool reference](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/docs/tool-reference.md) |
 | Data flow | [Architecture](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/docs/architecture.md) |
 | Benchmark commands, metrics, and comparisons | [Benchmarks](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/docs/benchmarks.md) |
+| Workload result formats and comparisons | [Workload results](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/docs/workload-results.md) |
 | Runtime configuration and operations | [Operations guide](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/OPERATIONS.md) |
 | Development setup and contribution workflow | [Contributing](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/CONTRIBUTING.md) |
 | Release history | [Changelog](https://github.com/k-rister/ephemeral-buffer-mcp/blob/main/CHANGELOG.md) |

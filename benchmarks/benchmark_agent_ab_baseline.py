@@ -7,7 +7,9 @@ import math
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+from benchmarks.benchmark_agent_ab import SUMMARY_SCHEMA_VERSION
+
+SCHEMA_VERSION = 2
 TASK_OUTCOME_RECORDS_SCHEMA_VERSION = 6
 BENCHMARK = "agent-ab-baseline"
 MODES = ("control", "mcp")
@@ -179,6 +181,11 @@ def _validate_summary(summary: dict[str, Any]) -> None:
     records_schema_version = summary.get("records_schema_version", 1)
     if not _is_strict_integer(records_schema_version):
         raise ValueError("summary records_schema_version must be an integer")
+    if (
+        not _is_strict_integer(summary.get("schema_version"))
+        or summary["schema_version"] < 1
+    ):
+        raise ValueError("summary schema version must be a positive integer")
     _assert_private(summary)
 
 
@@ -229,6 +236,7 @@ def build_baseline(
         "task_fixture_version": summary["task_fixture_version"],
         "task_rubric_version": summary.get("task_rubric_version"),
         "records_schema_version": summary.get("records_schema_version", 1),
+        "summary_schema_version": summary["schema_version"],
         "seed": summary["seed"],
         "repetitions": summary["repetitions"],
         "protocol": summary["protocol"],
@@ -294,6 +302,17 @@ def compare_summary(
                 "available": current is not None and expected is not None,
                 "passed": True,
             }
+            summary_schema_changed = (
+                metric == "task_success_rate"
+                and baseline["summary_schema_version"] != summary["schema_version"]
+            )
+            if summary_schema_changed:
+                result["available"] = False
+                result["passed"] = True
+                result["reason"] = (
+                    "task-success summary semantics changed; regenerate the baseline "
+                    f"from a schema {SUMMARY_SCHEMA_VERSION} summary"
+                )
             if result["available"] and threshold["direction"] != "informational":
                 allowed = float(threshold["absolute_tolerance"]) + abs(
                     float(expected)
@@ -341,6 +360,11 @@ def load_baseline_dict(baseline: dict[str, Any]) -> dict[str, Any]:
     records_schema_version = baseline.get("records_schema_version", 1)
     if not _is_strict_integer(records_schema_version):
         raise ValueError("baseline records_schema_version must be an integer")
+    if (
+        not _is_strict_integer(baseline.get("summary_schema_version"))
+        or baseline["summary_schema_version"] < 1
+    ):
+        raise ValueError("baseline summary_schema_version must be a positive integer")
     _validate_thresholds(baseline["thresholds"])
     for mode in MODES:
         if not isinstance(baseline["metrics"].get(mode), dict):

@@ -580,6 +580,37 @@ class TestAgentAbBenchmark(unittest.TestCase):
             1.0 - 0.05 / (2 * len(benchmark_agent_ab.TASKS)),
         )
 
+    def test_power_design_uses_completed_pairs_for_pilot_inference(self):
+        schedule, payload = _scored_records_payload(repetitions=20)
+        incomplete = next(
+            record
+            for record in payload["runs"]
+            if record["mode"] == "mcp"
+            and record["task_id"] == "targeted-inspection"
+            and record["repetition"] == 1
+        )
+        incomplete.update(
+            {
+                "completed": False,
+                "failure_reason": "verification-timeout",
+                "task_success": False,
+                "criterion_passes": [False, False],
+            }
+        )
+
+        design = build_power_design(payload, schedule, simulations=100, seed=73)
+        model = design["paired_model_by_task"]["targeted-inspection"]
+
+        self.assertEqual(
+            design["pilot_evidence_source"],
+            "paired-records-exact-bounds-with-conservative-fallback",
+        )
+        self.assertTrue(design["pilot_required"])
+        self.assertEqual(model["matched_repetitions"], 19)
+        self.assertEqual(
+            model["source"], "under-20-pair-least-favorable-full-discordance"
+        )
+
     def test_zero_discordance_pilot_uses_exact_upper_bound_for_power_design(self):
         schedule, payload = _scored_records_payload(repetitions=20)
         for record in payload["runs"]:
@@ -818,6 +849,40 @@ class TestAgentAbBenchmark(unittest.TestCase):
             )
         )
 
+    def test_staged_summary_stops_when_exhausted_with_incomplete_pairs(self):
+        design = {"selected_repetitions": 12}
+        schedule, payload = _scored_records_payload(
+            repetitions=None, design=design, powered=True
+        )
+        for record in payload["runs"]:
+            if (
+                record["task_id"] == "targeted-inspection"
+                and record["repetition"] == 1
+                and record["mode"] == "mcp"
+            ):
+                record["completed"] = False
+                record["failure_reason"] = "verification-timeout"
+                record["task_success"] = False
+                record["criterion_passes"] = [False, False]
+
+        adequacy = summarize_records(payload, schedule)["statistical_adequacy"]
+
+        self.assertEqual(adequacy["status"], "incomplete_at_cap")
+        self.assertFalse(adequacy["continue"])
+        self.assertEqual(adequacy["extension_stage"]["percent"], 100)
+        self.assertEqual(
+            adequacy["attempted_matched_repetitions_by_task"]["targeted-inspection"],
+            12,
+        )
+        self.assertEqual(
+            adequacy["completed_matched_repetitions_by_task"]["targeted-inspection"],
+            11,
+        )
+        self.assertEqual(
+            adequacy["tasks"]["targeted-inspection"]["status"],
+            "incomplete_at_cap",
+        )
+
     def test_staged_summary_rejects_unplanned_or_undefined_looks(self):
         design = {"selected_repetitions": 12}
         schedule, payload = _scored_records_payload(
@@ -876,6 +941,20 @@ class TestAgentAbBenchmark(unittest.TestCase):
             summary["paired_deltas_mcp_minus_control"]["task_success"]["available"]
         )
         self.assertTrue(summary["recommendations"])
+        self.assertTrue(
+            any(
+                recommendation.startswith(
+                    "Legacy records lack objective task-success criteria"
+                )
+                for recommendation in summary["recommendations"]
+            )
+        )
+        self.assertFalse(
+            any(
+                recommendation.startswith("No completed matched pairs are available")
+                for recommendation in summary["recommendations"]
+            )
+        )
 
     def test_legacy_v5_invocation_completion_uses_exit_code(self):
         schedule, payload = _legacy_v5_records_payload()
@@ -918,7 +997,7 @@ class TestAgentAbBenchmark(unittest.TestCase):
         paired = summary["paired_deltas_mcp_minus_control"]
         self.assertEqual(paired["completed"]["mean"], 0.0)
         self.assertEqual(paired["task_success"]["mean"], 0.5)
-        self.assertEqual(summary["schema_version"], 8)
+        self.assertEqual(summary["schema_version"], 9)
         task_success = summary["task_success_by_mode"]
         self.assertEqual(
             task_success["mcp"]["tasks"]["targeted-inspection"],
@@ -946,6 +1025,128 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertEqual(mcp_result["measurements"]["success_rate"]["value"], 0.5)
         self.assertEqual(
             mcp_result["measurements"]["invocation_completion_rate"]["value"], 1.0
+        )
+
+    def test_task_success_uses_completed_runs_as_the_denominator(self):
+        schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
+        for record in payload["runs"]:
+            if record["repetition"] == 1:
+                record["completed"] = False
+                record["failure_reason"] = "verification-timeout"
+                record["task_success"] = False
+                record["criterion_passes"] = [False, False]
+
+        summary = summarize_records(payload, schedule)
+
+        self.assertEqual(summary["mode_summaries"]["mcp"]["task_success_rate"], 1.0)
+        self.assertEqual(summary["mode_summaries"]["mcp"]["runs"], 8)
+        self.assertEqual(summary["mode_summaries"]["mcp"]["completed_runs"], 4)
+        self.assertEqual(
+            summary["task_success_by_mode"]["mcp"]["tasks"]["targeted-inspection"],
+            {"successes": 1, "count": 1, "success_rate": 1.0},
+        )
+        task_delta = summary["paired_task_success_deltas_mcp_minus_control"]["tasks"][
+            "targeted-inspection"
+        ]
+        self.assertEqual(task_delta["mean"], 1.0)
+        self.assertEqual(task_delta["count"], 1)
+        self.assertEqual(
+            summary["paired_deltas_mcp_minus_control"]["task_success"]["mean"], 1.0
+        )
+        self.assertEqual(
+            summary["paired_deltas_mcp_minus_control"]["task_success"]["count"], 4
+        )
+        adequacy = summary["statistical_adequacy"]
+        self.assertEqual(
+            adequacy["completed_matched_repetitions_by_task"]["targeted-inspection"], 1
+        )
+        adequacy_task = adequacy["tasks"]["targeted-inspection"]
+        self.assertEqual(adequacy_task["matched_repetitions"], 1)
+        self.assertEqual(adequacy_task["difference"], 1.0)
+        self.assertIsNotNone(adequacy_task["paired_score_interval"])
+
+        result = summary_workload_result(summary)
+        mcp_result = next(item for item in result["runs"] if item["id"] == "mcp")
+        self.assertEqual(mcp_result["status"], "partial")
+        self.assertEqual(
+            mcp_result["measurements"]["success_rate"],
+            {"unit": "ratio", "value": 1.0, "samples": 4},
+        )
+
+        completed_summary = copy.deepcopy(summary)
+        completed_block = completed_summary["mode_summaries"]["mcp"]
+        completed_block["completion_rate"] = 1.0
+        completed_block["invocation_completion_rate"] = 1.0
+        completed_result = summary_workload_result(completed_summary)
+        completed_mcp = next(
+            item for item in completed_result["runs"] if item["id"] == "mcp"
+        )
+        self.assertEqual(completed_mcp["status"], "success")
+
+        legacy_summary = copy.deepcopy(summary)
+        for block in legacy_summary["mode_summaries"].values():
+            block.pop("completed_runs", None)
+        legacy_result = summary_workload_result(legacy_summary)
+        legacy_mcp = next(item for item in legacy_result["runs"] if item["id"] == "mcp")
+        self.assertEqual(
+            legacy_mcp["measurements"]["success_rate"],
+            {"unit": "ratio", "value": 1.0, "samples": 8},
+        )
+
+    def test_zero_completed_task_remains_in_success_summary_and_report(self):
+        schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
+        for record in payload["runs"]:
+            if record["mode"] == "mcp" and record["task_id"] == "targeted-inspection":
+                record["completed"] = False
+                record["failure_reason"] = "verification-timeout"
+                record["task_success"] = False
+                record["criterion_passes"] = [False, False]
+
+        summary = summarize_records(payload, schedule)
+
+        self.assertEqual(
+            summary["task_success_by_mode"]["mcp"]["tasks"]["targeted-inspection"],
+            {"successes": 0, "count": 0, "success_rate": None},
+        )
+        report = render_agent_ab_sections([("candidate", summary)])
+        self.assertIn(
+            "| candidate | targeted-inspection | 0/2 | n/a | n/a |",
+            report,
+        )
+        self.assertIn("current summaries may have no completed runs", report)
+
+    def test_no_completed_pairs_gets_a_distinct_recommendation(self):
+        schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
+        for record in payload["runs"]:
+            record["completed"] = False
+            record["failure_reason"] = "verification-timeout"
+
+        summary = summarize_records(payload, schedule)
+
+        self.assertFalse(
+            summary["paired_deltas_mcp_minus_control"]["task_success"]["available"]
+        )
+        self.assertTrue(
+            any(
+                recommendation.startswith("No completed matched pairs are available")
+                for recommendation in summary["recommendations"]
+            )
+        )
+        self.assertNotIn(
+            "Legacy records lack objective task-success criteria",
+            summary["recommendations"],
+        )
+
+        result = summary_workload_result(summary)
+        mcp = next(item for item in result["runs"] if item["id"] == "mcp")
+        self.assertEqual(
+            mcp["measurements"]["success_rate"],
+            {
+                "unit": "ratio",
+                "value": None,
+                "samples": 0,
+                "note": "no completed runs; task success cannot be measured",
+            },
         )
 
     def test_criterion_summary_and_paired_deltas_show_task_scoped_indices(self):

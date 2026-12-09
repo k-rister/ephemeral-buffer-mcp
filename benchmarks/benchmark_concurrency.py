@@ -14,6 +14,9 @@ from ephemeral_buffer_mcp.config import DEFAULT_MAX_CAPTURES
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
 
+BASELINE_SCHEMA_VERSION = 1
+
+
 def run_benchmark(captures: int, workers: int) -> dict:
     """Run the benchmark and return machine-readable measurements."""
     # Prefetch is disabled so the workload stays comparable with the stored baseline.
@@ -64,6 +67,7 @@ def load_baseline(path: Path) -> dict:
     """Load and validate the checked-in benchmark baseline."""
     try:
         baseline = json.loads(path.read_text(encoding="utf-8"))
+        schema_version = baseline["schema_version"]
         ingest = float(baseline["ingest_per_second"])
         reads = float(baseline["reads_per_second"])
         tolerance = float(baseline["minimum_ratio"])
@@ -76,6 +80,13 @@ def load_baseline(path: Path) -> dict:
         json.JSONDecodeError,
     ) as exc:
         raise ValueError(f"invalid benchmark baseline {path}: {exc}") from exc
+    if not isinstance(schema_version, int) or isinstance(schema_version, bool):
+        raise ValueError("benchmark baseline schema_version must be an integer")
+    if schema_version != BASELINE_SCHEMA_VERSION:
+        raise ValueError(
+            f"unsupported benchmark baseline schema version {schema_version}; "
+            f"expected {BASELINE_SCHEMA_VERSION}"
+        )
     if (
         not math.isfinite(ingest)
         or not math.isfinite(reads)

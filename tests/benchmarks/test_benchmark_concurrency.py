@@ -25,6 +25,7 @@ class TestBenchmarkResults(unittest.TestCase):
             "reads_per_second": 1000.0,
             "minimum_ratio": 0.8,
         }
+        self.baseline_payload = {**self.baseline, "schema_version": 1}
 
     def test_measurements_within_tolerance_have_no_regression(self):
         results = {"ingest_per_second": 80.0, "reads_per_second": 800.0}
@@ -52,7 +53,7 @@ class TestBenchmarkResults(unittest.TestCase):
     def test_baseline_is_loaded_and_validated(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline.json"
-            path.write_text(json.dumps(self.baseline), encoding="utf-8")
+            path.write_text(json.dumps(self.baseline_payload), encoding="utf-8")
 
             self.assertEqual(load_baseline(path), self.baseline)
 
@@ -67,6 +68,28 @@ class TestBenchmarkResults(unittest.TestCase):
                 "minimum_ratio": 0.8,
             },
         )
+
+    def test_baseline_schema_version_is_validated(self):
+        cases = (
+            ("missing", self.baseline),
+            ("unsupported", {**self.baseline_payload, "schema_version": 99}),
+            ("boolean", {**self.baseline_payload, "schema_version": True}),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline.json"
+            for label, payload in cases:
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                with self.subTest(label=label):
+                    with self.assertRaisesRegex(ValueError, "baseline"):
+                        load_baseline(path)
+
+    def test_baseline_schema_requirement_is_documented(self):
+        documentation = (REPOSITORY_ROOT / "docs" / "benchmarks.md").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("Custom baseline files must", documentation)
+        self.assertIn('include `"schema_version": 1`', documentation)
 
     def test_nonfinite_baseline_rates_are_rejected(self):
         invalid_values = (
@@ -84,7 +107,7 @@ class TestBenchmarkResults(unittest.TestCase):
                 for label, encoded_value in invalid_values:
                     fields = [
                         f"{json.dumps(key)}:{encoded_value if key == metric else json.dumps(value)}"
-                        for key, value in self.baseline.items()
+                        for key, value in self.baseline_payload.items()
                     ]
                     path.write_text("{" + ",".join(fields) + "}", encoding="utf-8")
                     with self.subTest(metric=metric, value=label):
@@ -105,7 +128,7 @@ class TestBenchmarkResults(unittest.TestCase):
             for label, encoded_value in invalid_values:
                 fields = [
                     f"{json.dumps(key)}:{encoded_value if key == 'minimum_ratio' else json.dumps(value)}"
-                    for key, value in self.baseline.items()
+                    for key, value in self.baseline_payload.items()
                 ]
                 path.write_text("{" + ",".join(fields) + "}", encoding="utf-8")
                 with self.subTest(value=label):
@@ -154,7 +177,9 @@ class TestBenchmarkResults(unittest.TestCase):
     def test_invalid_baseline_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline.json"
-            path.write_text('{"minimum_ratio": 2}', encoding="utf-8")
+            path.write_text(
+                '{"schema_version": 1, "minimum_ratio": 2}', encoding="utf-8"
+            )
 
             with self.assertRaises(ValueError):
                 load_baseline(path)
@@ -205,6 +230,7 @@ class TestBenchmarkResults(unittest.TestCase):
             baseline.write_text(
                 json.dumps(
                     {
+                        "schema_version": 1,
                         "ingest_per_second": 1e9,
                         "reads_per_second": 1e9,
                         "minimum_ratio": 1.0,

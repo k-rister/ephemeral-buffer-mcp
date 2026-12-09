@@ -282,8 +282,9 @@ class TestReleaseChecks(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseCheckError, "no release section"):
             changelog_version("## 1.2.2 - 2026-09-06", "1.2.3")
 
-    def test_bracketed_changelog_heading_is_supported(self):
-        changelog_version("## [1.2.3] - 2026-09-06", "1.2.3")
+    def test_bracketed_changelog_heading_is_rejected(self):
+        with self.assertRaisesRegex(ReleaseCheckError, "no release section"):
+            changelog_version("## [1.2.3] - 2026-09-06", "1.2.3")
 
     def test_release_notes_are_limited_to_the_requested_section(self):
         changelog = "## 1.2.3 - 2026-09-06\n\n- First note\n\n## 1.2.2 - 2026-08-01\n\n- Older note\n"

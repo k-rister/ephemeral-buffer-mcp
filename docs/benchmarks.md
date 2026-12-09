@@ -36,7 +36,9 @@ The benchmark accepts `--min-ingest-per-second` and `--min-reads-per-second`
 thresholds for direct checks. For repeatable regression checks, pass
 `--baseline benchmarks/data/benchmark_baseline.json --output benchmark-concurrency.json`.
 The checked-in baseline uses a 20% tolerance: a run fails only when ingest or
-read throughput drops below 80% of its baseline. Each scheduled or manually
+read throughput drops below 80% of its baseline. Custom baseline files must
+include `"schema_version": 1`; pre-existing files without that field must be
+regenerated. Each scheduled or manually
 dispatched GitHub Actions run records the raw JSON result as an artifact and
 adds the measurements and regression status to the workflow summary. This
 benchmark remains optional and is not part of the required pull-request checks;
@@ -413,13 +415,15 @@ is supplied, the reproducible fallback uses fully discordant pairs (`d = 1`)
 and a direction-specific control baseline `(1 - delta) / 2` for signed effect
 `delta`. This feasible model centers the two marginal success rates and
 maximizes paired discordance over the unknown baseline range. It also applies
-when a pilot has fewer than 20 matched pairs or its baseline interval cannot
+when a pilot has fewer than 20 completed matched pairs or its baseline interval
+cannot
 support one effect direction. The generated design records the fallback model,
 selected repetition count, and independently validated lower power bounds. It
 is a planning stress case, not an empirical estimate for a particular model
 configuration. Current-version records can be supplied with
 `--pilot-records` (and `--pilot-schedule` if the schedule is not embedded).
-For tasks with at least 20 matched pairs, the scheduler uses a 99.375% two-sided
+For tasks with at least 20 completed matched pairs, the scheduler uses a 99.375%
+two-sided
 Clopper-Pearson interval for baseline success and a one-sided exact 99.375%
 Clopper-Pearson upper bound for discordance. These eight bounds split the 5%
 pilot-parameter error budget across baseline and discordance for all four tasks,
@@ -802,7 +806,14 @@ by error code and request shape and reports timeout aggregates; the Markdown
 renderer includes both. Version 14 reads version-13 records, marks the new
 diagnostic fields unavailable for them, and requires the current fixture and
 protocol for resumed current-schema runs. Summary schema version 8 carries the
-new failure and timeout aggregates.
+new failure and timeout aggregates. Summary schema version 9 adds
+`completed_runs` to each mode summary, defines task-success rates and their
+sample counts over completed runs, and excludes incomplete matched pairs from
+task-success inferential statistics. It also distinguishes attempted from
+completed matched pairs and reports `incomplete_at_cap` with `continue: false`
+when a powered schedule has been fully attempted but lacks its planned
+completed evidence. Scheduled-run counts, invocation completion, and failure
+reasons continue to report every planned run.
 
 The runner accepts `--structured-final-answers` to constrain both arms to the
 task-specific strict JSON response schema. This option is off by default and
@@ -841,12 +852,15 @@ After each revision produces records, the collector also runs
 `benchmarks/analyze_agent_failures.py` and writes
 `agent-ab/<variant>/failure-analysis.json` plus its workload-result companion.
 
-The report includes per-task success counts and paired MCP-minus-control deltas,
-per-criterion final-answer counts and paired deltas, and source-specific MCP
-response exposure cross-tabs against answer pass/fail. `criterion_hit` means
-the criterion matched in a successful response; `response_without_criterion_hit`
-means a successful response was returned without a criterion match. Criterion
-absence does not establish semantic irrelevance.
+The report includes per-task success counts over completed runs and paired
+MCP-minus-control deltas, per-criterion final-answer counts and paired deltas,
+and source-specific MCP response exposure cross-tabs against answer pass/fail.
+Tasks or modes with zero completed runs retain an explicit `n/a` entry; that
+unavailable rate does not imply a zero task-success result. `criterion_hit`
+means the criterion matched in a successful response;
+`response_without_criterion_hit` means a successful response was returned
+without a criterion match. Criterion absence does not establish semantic
+irrelevance.
 `--agent-ab-only` skips the other benchmark sections. The default A/B run uses
 five repetitions per task and mode, runs once, and is labeled exploratory; it
 does not carry the powered design's statistical guarantee. An explicit
@@ -959,13 +973,18 @@ Create and compare an aggregate agent A/B baseline after a privacy review:
   --output /tmp/agent-ab-comparison.json
 ```
 
-The baseline stores agent and embedding model configuration, embedding mode and
+The baseline uses schema version 2 and stores the summary schema version that
+produced its metrics. Task-success rates are not comparable across summary
+schema versions because schema 9 uses completed runs as the denominator; such
+comparisons are unavailable until the older baseline is regenerated. The
+baseline stores agent and embedding model configuration, embedding mode and
 cache, fixture, seed, repetition, aggregate metrics, and explicit tolerances
 only. Objective task success and affirmative signal retrieval are primary
 gated outcomes; invocation completion is reported separately. The checked-in
-fixture v1 baseline predates objective scoring, so its task-success and
-retrieval values are unavailable. Regenerate it from a reviewed
-fixture-v5/rubric-v6 experiment before using those gates. It never stores prompts, transcripts, commands,
+fixture v1 baseline predates objective scoring and records summary schema
+version 1, so its task-success and retrieval values are unavailable. Regenerate
+it from a reviewed fixture-v5/rubric-v6 schema-9 experiment before using those
+gates. It never stores prompts, transcripts, commands,
 captures, or user content. This comparison is a documented manual workflow;
 live model calls are not part of required pull-request CI. Update a checked-in
 baseline only when fixture or model changes are explained in review.
