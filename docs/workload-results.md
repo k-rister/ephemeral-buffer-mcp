@@ -108,7 +108,9 @@ Consumers should treat unrecognized entries in those maps as opaque data.
   `workload_results.py` on the document first.
 - `details` carries the producer's native record for people who need it; its
   shape is producer-specific and versioned separately by
-  `workload.producer_schema_version`.
+  `workload.producer_schema_version`. Agent A/B summary results also record
+  `workload.parameters.summary_schema_version`; the agent A/B summary and its
+  records schema are distinct contracts.
 - The optional **experiment** block assigns the document to a named `group`
   of related runs and carries flat `metadata` (scalar values only) describing
   what varied; see "Organizing experiments" below. Every producer accepts
@@ -177,7 +179,10 @@ than ingestion. Outcomes are:
 - `missing`: the run, measurement, or statistic is absent, `null`, or has
   `samples: 0` on at least one side. These are listed with the side that lacks
   them, never silently skipped.
-- `incompatible`: both sides report the metric with different units.
+- `incompatible`: both sides report the metric with different units or otherwise
+  incompatible semantics. Agent A/B `success_rate` comparisons are incompatible
+  across summary schema versions because schema 9 uses completed runs as the
+  denominator while schema 8 used every scheduled run.
 
 Documents must describe the same `workload.name` unless
 `--allow-workload-mismatch` is given, and each comparison lists the

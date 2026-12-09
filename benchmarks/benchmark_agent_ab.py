@@ -2449,6 +2449,7 @@ def summary_workload_result(summary: dict[str, Any]) -> dict[str, Any]:
         parameters={
             "seed": summary["seed"],
             "repetitions": summary["repetitions"],
+            "summary_schema_version": summary["schema_version"],
             "task_rubric_version": summary.get("task_rubric_version"),
             "protocol": summary["protocol"],
         },
