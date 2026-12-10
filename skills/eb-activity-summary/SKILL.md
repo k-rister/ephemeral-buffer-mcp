@@ -158,6 +158,51 @@ runs by `id`. If a bounded window cannot be divided further and still exceeds
 1,000 results, retain at most 1,000 records and report unavoidable
 ceiling-limited truncation.
 
+**Parallel collection:** After the main session resolves the audience, author
+scope, reporting interval, repository identity, and completion/user-facing
+rules, use up to three read-only collector agents when a sub-agent tool is
+available and the request is broad enough to benefit from parallel work:
+
+1. **GitHub activity collector** — collect authored, merged, open,
+   closed-unmerged, and updated PR candidates; issue candidates; author-scoped
+   review candidates and review records; releases; and workflow runs.
+2. **Jira collector** — collect scoped PERFNFV tickets and all continuation-
+   backed changelog, comment, worklog, and attachment resources when a Jira
+   MCP server is available.
+3. **Commit evidence collector** — after the main session receives the GitHub
+   activity results and confirms that merged-PR candidate discovery is
+   complete, collect repository and local-history commits in the reporting
+   interval plus raw commit records for every supplied merged-PR candidate.
+   If candidate discovery is incomplete, this collector may still collect
+   interval commits, but per-PR evidence and user-facing filtering must be
+   marked incomplete.
+
+The GitHub activity and Jira collectors may run in parallel. Launch commit
+evidence as the second stage, passing the exact merged-PR candidate
+identifiers and completeness metadata after deduplicating the GitHub activity
+results. If no Jira MCP server is available, omit the Jira collector and still
+run the GitHub activity and commit evidence stages when they are useful. Give
+every collector the verified repository identity, canonical half-open interval,
+author/audience scope, applicable query rules, and any required dependent
+records. Each collector must return raw structured
+records with source, identifier, URL, repository, title, author or assignee,
+state, timestamps, labels, counts, qualifying activity types, errors, and
+truncation or completeness flags. Collectors must preserve the records and
+relationships needed for classification; they must not make final user-facing
+or completion inclusion decisions. Collector agents must not write the report
+or modify repository, GitHub, Jira, CI, or external files.
+
+The main session must wait for both GitHub activity and commit-evidence
+results before user-facing classification. It must deduplicate records by
+`node_id`, event `id`, review `id`, workflow-run `id`, release `id`, commit
+SHA, and Jira key; associate candidate issues with their closing PRs; classify
+completion and user-facing status using the collected evidence; then build the
+included merged-PR set from qualified merged candidates. The main session must
+resolve boundary conflicts, synthesize themes, and write the final Markdown
+and HTML reports. If collector results conflict or a collector reports an
+unavailable or incomplete source, mark the affected report section
+accordingly rather than choosing one partial source as complete.
+
 For an author-scoped review section, first use GitHub Search to identify
 candidate PRs:
 
@@ -324,6 +369,12 @@ Classify user-facing changes with explicit evidence before title heuristics:
 3. only then use title keywords;
 4. if classification remains uncertain, exclude the item and say so when the
    user asks for filtering details.
+
+The main session must have the raw commit-evidence results before applying
+this classification hierarchy. If commit evidence is unavailable for a
+merged-PR candidate and that evidence could change its classification, mark
+user-facing filtering incomplete rather than presenting the filtered set as
+complete.
 
 User-facing changes include new features, fixes, new tools or benchmarks,
 metrics/data/API/schema changes, user-facing CLI changes, and user-facing
