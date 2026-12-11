@@ -115,13 +115,15 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
     input_data = result["input"]
     fallback = result["budget_fallback_validation"]
     index_status = result["semantic_index_status"]
-    index_success = (
-        index_status in {"ready", "budget_exceeded"} and fallback["status"] != "failed"
+    index_success = index_status == "ready" or (
+        index_status == "budget_exceeded" and fallback["status"] == "passed"
     )
     if index_success:
         errors = []
     elif fallback["status"] == "failed":
         errors = ["semantic-index fallback validation failed"]
+    elif index_status == "budget_exceeded":
+        errors = [f"semantic-index fallback validation {fallback['status']}"]
     else:
         errors = [f"unexpected semantic-index status: {index_status}"]
 

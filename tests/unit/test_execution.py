@@ -1279,9 +1279,45 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 ("terminate", 123, 3.0),
                 ("marker", "marker"),
                 ("descendant-snapshot", (789,)),
+                ("marker", "marker"),
                 ("group", 456, (123, ("start", "boot"))),
             ],
         )
+
+    def test_subreaper_recovery_fails_closed_when_post_cleanup_marker_returns(self):
+        phase = {
+            "process_id": 123,
+            "process_group_id": 456,
+            "process_start_time": "start",
+            "process_boot_id": "boot",
+            "process_launch_token": "marker",
+            "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
+        }
+        with (
+            patch.object(
+                process_control, "_proc_identity", return_value=("start", "boot")
+            ),
+            patch.object(
+                process_control,
+                "_snapshot_descendant_identities",
+                return_value={789: ("child-start", "boot")},
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+            patch.object(
+                process_control,
+                "_terminate_marker_processes",
+                side_effect=[True, False],
+            ),
+            patch.object(
+                process_control,
+                "_terminate_descendant_snapshot",
+                return_value=True,
+            ),
+        ):
+            outcome = process_control._terminate_stale_process_outcome(phase)
+
+        self.assertFalse(outcome.confirmed)
+        self.assertEqual(outcome.blocked_reason_code, "PROCESS_NOT_CONFIRMED_GONE")
 
     def test_terminate_descendant_snapshot_expands_children_and_fails_closed(self):
         identities = {123: ("parent-start", "boot")}
@@ -1594,7 +1630,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
                     patch.object(
                         process_control,
                         "_marker_processes",
-                        side_effect=[{child_pid}, set()],
+                        side_effect=[{child_pid}, set(), set()],
                     ),
                 ):
                     recovered = PhaseExecutionManager(
@@ -3242,6 +3278,24 @@ class TestPhaseExecutionManager(unittest.TestCase):
         manager.create([self.phase("x", "x")], execution_id="duplicate-id")
         with self.assertRaisesRegex(ValueError, "already exists"):
             manager.create([self.phase("x", "x")], execution_id="duplicate-id")
+
+    def test_bounded_error_encodes_surrogates_and_stays_bounded(self):
+        self.assertEqual(
+            execution._bounded_error("short " + chr(0xD800) + " error"),
+            "short " + chr(92) + "ud800 error",
+        )
+        value = "long error message \ud800 after surrogate"
+        with patch.object(execution, "MAX_ERROR_BYTES", 8):
+            bounded = execution._bounded_error(value)
+        self.assertLessEqual(len(bounded.encode("utf-8")), 8)
+
+    def test_phase_cwd_is_validated_after_expansion(self):
+        manager = self.manager()
+        home = "/" + "h" * 2000
+        cwd = "~/" + "x" * 2500
+        with patch.dict(os.environ, {"HOME": home}):
+            with self.assertRaisesRegex(ValueError, "cwd exceeds"):
+                manager.create([self.phase("path", "path", cwd=cwd)])
 
     def test_store_missing_corrupt_and_list_behavior(self):
         with tempfile.TemporaryDirectory() as directory:

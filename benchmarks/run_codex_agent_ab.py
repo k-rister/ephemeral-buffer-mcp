@@ -1037,6 +1037,7 @@ def _run_codex_process(
             deadline = time.monotonic() + timeout
             timed_out = False
             process_group_terminated = False
+            reader_deadline = deadline
             while process.poll() is None:
                 if budget_exceeded.is_set():
                     tool_call_budget_exceeded = True
@@ -1050,7 +1051,6 @@ def _run_codex_process(
                     process_group_terminated = True
                     break
                 time.sleep(min(0.01, remaining))
-            reader_deadline = time.monotonic() + timeout
             _join_output_readers((stdout_reader, stderr_reader), reader_deadline)
             if stdout_reader.is_alive() or stderr_reader.is_alive():
                 _terminate_process_group(process, process_group_id)

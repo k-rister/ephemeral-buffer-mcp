@@ -189,7 +189,7 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
             }
 
         summary = summarize([sample(1.0), sample(3.0)])
-        self.assertEqual(summary["semantic_chunks_per_second"], 25.0)
+        self.assertEqual(summary["semantic_chunks_per_second"], 50.0)
 
     def test_engine_options_are_forwarded_and_reported(self):
         result = run_benchmark(

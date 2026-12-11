@@ -256,6 +256,9 @@ size for noisy or uncertain output. These synthetic measurements are guidance,
 not universal thresholds or a required CI gate. Both benchmark summaries use
 the nearest-rank p95 convention: for `n` samples, p95 is the value at sorted
 rank `ceil(0.95 * n)`, with ranks starting at one.
+Routing overhead is computed from paired direct/captured samples, and the
+benchmark records both paths’ output bytes and line counts; a truncated or
+otherwise incomparable captured sample is rejected before overhead reporting.
 
 Measure command-output handling effectiveness with deterministic synthetic data:
 ```bash

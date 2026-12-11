@@ -267,10 +267,11 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     total_index_seconds = sum(
         float(sample["semantic_index_seconds"]) for sample in samples
     )
+    total_semantic_chunks = sum(
+        int(sample["semantic_chunk_count"]) for sample in samples
+    )
     summary["semantic_chunks_per_second"] = (
-        first["semantic_chunk_count"] / total_index_seconds
-        if total_index_seconds > 0
-        else None
+        total_semantic_chunks / total_index_seconds if total_index_seconds > 0 else None
     )
     return summary
 

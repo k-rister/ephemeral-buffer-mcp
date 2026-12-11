@@ -69,7 +69,9 @@ def _measure_captured(
         "ingest_seconds": ingest_seconds,
         "summary_seconds": summary_seconds,
         "output_bytes": len(output.encode("utf-8")),
+        "captured_output_bytes": len(output.encode("utf-8")),
         "line_count": len(output.splitlines()),
+        "captured_line_count": len(output.splitlines()),
         "exit_code": exit_code,
     }
 
@@ -80,21 +82,34 @@ def _summary(samples: list[dict[str, float | int]], line_count: int) -> dict[str
         raise ValueError("samples must not be empty")
     direct = sorted(float(sample["direct_seconds"]) for sample in samples)
     captured = sorted(float(sample["captured_seconds"]) for sample in samples)
+    overheads = [
+        float(sample["captured_seconds"]) - float(sample["direct_seconds"])
+        for sample in samples
+    ]
+    ratios = [
+        float(sample["captured_seconds"]) / float(sample["direct_seconds"])
+        for sample in samples
+        if sample["direct_seconds"]
+    ]
+    if any(
+        sample["captured_output_bytes"] != sample["output_bytes"] for sample in samples
+    ) or any(sample["captured_line_count"] != line_count for sample in samples):
+        raise ValueError("captured output must match direct output")
     direct_median = statistics.median(direct)
     captured_median = statistics.median(captured)
     return {
         "profile": PROFILE_NAMES.get(line_count, "custom"),
         "line_count": line_count,
         "output_bytes": samples[0]["output_bytes"],
+        "captured_output_bytes": samples[0]["captured_output_bytes"],
+        "captured_line_count": samples[0]["captured_line_count"],
         "samples": len(samples),
         "direct_seconds_median": direct_median,
         "direct_seconds_p95": _nearest_rank(direct),
         "captured_seconds_median": captured_median,
         "captured_seconds_p95": _nearest_rank(captured),
-        "capture_overhead_seconds_median": captured_median - direct_median,
-        "capture_overhead_ratio_median": captured_median / direct_median
-        if direct_median
-        else None,
+        "capture_overhead_seconds_median": statistics.median(overheads),
+        "capture_overhead_ratio_median": statistics.median(ratios) if ratios else None,
     }
 
 
@@ -124,6 +139,8 @@ def run_benchmark(line_counts: tuple[int, ...], samples: int) -> dict[str, Any]:
                     {
                         "line_count": line_count,
                         "output_bytes": direct["output_bytes"],
+                        "captured_output_bytes": captured["captured_output_bytes"],
+                        "captured_line_count": captured["captured_line_count"],
                         "direct_seconds": direct["seconds"],
                         "captured_seconds": captured["seconds"],
                     }
@@ -164,6 +181,12 @@ def workload_result(results: dict[str, Any]) -> dict[str, Any]:
                 measurements={
                     "output_bytes": wr.measurement(
                         "bytes", value=profile["output_bytes"]
+                    ),
+                    "captured_output_bytes": wr.measurement(
+                        "bytes", value=profile["captured_output_bytes"]
+                    ),
+                    "captured_line_count": wr.measurement(
+                        "count", value=profile["captured_line_count"]
                     ),
                     "direct_seconds": wr.measurement(
                         "seconds",

@@ -538,6 +538,8 @@ def _terminate_stale_process_outcome(phase: Dict[str, Any]) -> CleanupOutcome:
             return CleanupOutcome(False, "PROCESS_NOT_CONFIRMED_GONE")
         if not _terminate_descendant_snapshot(descendant_identities):
             return CleanupOutcome(False, "PROCESS_NOT_CONFIRMED_GONE")
+        if not _terminate_marker_processes(marker):
+            return CleanupOutcome(False, "PROCESS_NOT_CONFIRMED_GONE")
         return result(
             _process_group_is_absent(
                 process_group_id,

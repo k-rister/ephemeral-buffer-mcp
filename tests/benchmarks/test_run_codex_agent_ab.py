@@ -1053,6 +1053,55 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertEqual(completed.stdout, "final answer\n")
         terminate.assert_not_called()
 
+    def test_output_readers_use_original_deadline_after_leader_exit(self):
+        class Lines:
+            def __init__(self, *lines):
+                self.lines = iter(lines)
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return next(self.lines)
+
+            def close(self):
+                return None
+
+        class Process:
+            pid = 42
+            returncode = 0
+            stdout = Lines("line\n")
+            stderr = Lines("error\n")
+
+            def poll(self):
+                return self.returncode
+
+        with (
+            patch(
+                "benchmarks.run_codex_agent_ab.subprocess.Popen",
+                return_value=Process(),
+            ),
+            patch("benchmarks.run_codex_agent_ab.os.getpgid", return_value=4242),
+            patch(
+                "benchmarks.run_codex_agent_ab._process_peak_rss_bytes",
+                return_value=0,
+            ),
+            patch("benchmarks.run_codex_agent_ab._terminate_process_group"),
+            patch("benchmarks.run_codex_agent_ab._join_output_readers") as join_readers,
+            patch(
+                "benchmarks.run_codex_agent_ab.time.monotonic",
+                side_effect=[10.0],
+            ),
+        ):
+            _run_codex_process(
+                ["codex"],
+                cwd=Path("."),
+                timeout=3,
+                max_tool_calls=1,
+            )
+
+        self.assertEqual(join_readers.call_args.args[1], 13.0)
+
     def test_timeout_emits_record_and_next_run_can_continue(self):
         item = {"sequence": 1, "repetition": 1, "task_id": "timeout", "mode": "control"}
         next_item = {

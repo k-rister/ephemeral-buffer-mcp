@@ -165,6 +165,14 @@ class TestSemanticMemoryWorkloadResult(unittest.TestCase):
         self.assertEqual(converted["runs"][1]["status"], "failure")
         self.assertIn("fallback validation failed", converted["errors"][0])
 
+    def test_skipped_budget_fallback_validation_marks_the_result_failed(self):
+        record = sample_record("skipped")
+        record["semantic_index_status"] = "budget_exceeded"
+        converted = benchmark_semantic_memory.workload_result(record)
+        self.assertEqual(converted["status"], "failure")
+        self.assertEqual(converted["runs"][1]["status"], "failure")
+        self.assertIn("fallback validation skipped", converted["errors"][0])
+
     def test_matched_target_rank_returns_the_matching_rank_or_none(self):
         search_result = {
             "matches": [

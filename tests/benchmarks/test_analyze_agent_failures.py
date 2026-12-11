@@ -609,7 +609,7 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
                 ],
                 raw_lines=[json.dumps({"prompt": private_values[0]})],
             )
-            records = records_payload([timeout_run(completed=True)])
+            records = records_payload([timeout_run()])
             records["runs"][0]["mcp_tool_failures"] = [
                 {
                     "tool": "search_capture",
@@ -649,7 +649,8 @@ class AnalyzeAgentFailuresTests(unittest.TestCase):
             result_payload = json.loads(result.read_text(encoding="utf-8"))
             serialized = json.dumps(analysis) + json.dumps(result_payload["details"])
 
-        self.assertIn('"timeout_classifications": 0', completed.stdout)
+        self.assertIn('"timeout_classifications": 1', completed.stdout)
+        self.assertEqual(analysis["inputs"]["failure_trace_files_read"], 1)
         for private_value in private_values:
             self.assertNotIn(private_value, serialized)
         self.assertEqual(result_payload["workload"]["name"], "agent-failure-analysis")
