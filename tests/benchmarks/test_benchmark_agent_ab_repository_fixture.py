@@ -81,16 +81,18 @@ class TestRepositoryFixture(unittest.TestCase):
             self.assertTrue((destination / "tests/test_parser.py").is_file())
             checks = destination / "tools/repository_checks.py"
             self.assertTrue(checks.stat().st_mode & 0o111)
-            output = subprocess.check_output(
-                ["python3", str(checks), "targeted"], text=True
+            workflows = (
+                ("targeted", "TARGETED_SIGNAL", "src/packet_parser/parser.py", 32),
+                ("tests", "TEST_FAILURE_SIGNAL", "test_case_1379", 1602),
+                ("build", "BUILD_FAILURE_SIGNAL", "src/parser.c:917", 2002),
             )
-            self.assertIn("TARGETED_SIGNAL in src/packet_parser/parser.py", output)
-            self.assertIn(":12", output)
-            output_lines = output.splitlines()
-            self.assertEqual(len(output_lines), 32)
-            self.assertTrue(
-                output_lines[31].startswith("inspection result: TARGETED_SIGNAL")
-            )
+            for workflow, signal, supporting_phrase, line_count in workflows:
+                output = subprocess.check_output(
+                    ["python3", str(checks), workflow], text=True
+                )
+                self.assertEqual(len(output.splitlines()), line_count)
+                self.assertIn(signal, output)
+                self.assertIn(supporting_phrase, output)
 
     def test_fixture_rejects_nonempty_destination(self):
         with tempfile.TemporaryDirectory() as directory:

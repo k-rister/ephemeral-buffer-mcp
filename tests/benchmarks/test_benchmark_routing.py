@@ -45,6 +45,8 @@ class TestRoutingBenchmark(unittest.TestCase):
                 "direct_seconds": value,
                 "captured_seconds": value,
                 "output_bytes": 100,
+                "captured_output_bytes": 100,
+                "captured_line_count": 16,
             }
             for value in (1, 2, 100)
         ]
@@ -60,7 +62,15 @@ class TestRoutingBenchmark(unittest.TestCase):
 
     def test_zero_direct_median_ratio_is_reported_as_not_available(self):
         profile = routing_summary(
-            [{"direct_seconds": 0.0, "captured_seconds": 0.1, "output_bytes": 10}],
+            [
+                {
+                    "direct_seconds": 0.0,
+                    "captured_seconds": 0.1,
+                    "output_bytes": 10,
+                    "captured_output_bytes": 10,
+                    "captured_line_count": 16,
+                }
+            ],
             16,
         )
         self.assertIsNone(profile["capture_overhead_ratio_median"])
@@ -75,6 +85,31 @@ class TestRoutingBenchmark(unittest.TestCase):
         ):
             benchmark_routing.main()
         self.assertIn("overhead_ratio=n/a", stdout.getvalue())
+
+    def test_overhead_is_computed_from_paired_samples(self):
+        samples = [
+            {
+                "direct_seconds": direct,
+                "captured_seconds": captured,
+                "output_bytes": 100,
+                "captured_output_bytes": 100,
+                "captured_line_count": 16,
+            }
+            for direct, captured in ((1.0, 3.0), (2.0, 1.0), (4.0, 3.0))
+        ]
+        profile = routing_summary(samples, 16)
+        self.assertEqual(profile["capture_overhead_seconds_median"], -1.0)
+
+    def test_summary_rejects_mismatched_captured_output(self):
+        sample = {
+            "direct_seconds": 1.0,
+            "captured_seconds": 1.1,
+            "output_bytes": 100,
+            "captured_output_bytes": 99,
+            "captured_line_count": 16,
+        }
+        with self.assertRaisesRegex(ValueError, "captured output must match"):
+            routing_summary([sample], 16)
 
     def test_benchmark_reports_profiles_and_comparable_timings(self):
         result = run_benchmark((2, 4), samples=2)
@@ -120,6 +155,8 @@ class TestRoutingBenchmark(unittest.TestCase):
             set(run["measurements"]),
             {
                 "output_bytes",
+                "captured_output_bytes",
+                "captured_line_count",
                 "direct_seconds",
                 "captured_seconds",
                 "capture_overhead_seconds",

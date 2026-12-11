@@ -99,11 +99,21 @@ class TestAgentAbFixtures(unittest.TestCase):
                 "TARGETED_SIGNAL",
                 (destination / "FIXTURE.md").read_text(encoding="utf-8"),
             )
-            first = subprocess.check_output(
-                ["python3", str(emitter), "build"], text=True
+            workflows = (
+                ("targeted", "TARGETED_SIGNAL", "TARGETED_SIGNAL", 32),
+                ("tests", "TEST_FAILURE_SIGNAL", "test_case_1379", 1602),
+                ("build", "BUILD_FAILURE_SIGNAL", "src/parser.c:917", 2002),
             )
-            self.assertEqual(first.count("BUILD_FAILURE_SIGNAL"), 1)
-            self.assertIn("src/parser.c:917", first)
+            for workflow, signal, supporting_phrase, line_count in workflows:
+                output = subprocess.check_output(
+                    ["python3", str(emitter), workflow], text=True
+                )
+                self.assertEqual(len(output.splitlines()), line_count)
+                matching_lines = [
+                    line for line in output.splitlines() if signal in line
+                ]
+                self.assertEqual(len(matching_lines), 1)
+                self.assertIn(supporting_phrase, output)
 
     def test_create_fixture_rejects_nonempty_destination(self):
         with tempfile.TemporaryDirectory() as directory:

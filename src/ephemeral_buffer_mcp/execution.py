@@ -528,10 +528,10 @@ def _now() -> str:
 def _bounded_error(value: Any) -> str:
     """Keep persisted exception text useful without allowing unbounded state."""
     text = str(value)
-    if len(text.encode("utf-8")) <= MAX_ERROR_BYTES:
-        return text
-    encoded = text.encode("utf-8")[:MAX_ERROR_BYTES]
-    return encoded.decode("utf-8", errors="ignore")
+    encoded = text.encode("utf-8", errors="backslashreplace")
+    if len(encoded) <= MAX_ERROR_BYTES:
+        return encoded.decode("utf-8")
+    return encoded[:MAX_ERROR_BYTES].decode("utf-8", errors="ignore")
 
 
 def _json_copy(value: Any, field_name: str) -> Any:
@@ -2779,6 +2779,7 @@ class PhaseExecutionManager:
         cwd = raw_phase.get("cwd") or default_cwd
         cwd = _validate_text(cwd, f"phases[{index}].cwd", 4096)
         cwd = str(Path(cwd).expanduser().resolve(strict=False))
+        cwd = _validate_text(cwd, f"phases[{index}].cwd", 4096)
         timeout = raw_phase.get("timeout_seconds", default_timeout)
         timeout = _validate_positive_number(timeout, f"phases[{index}].timeout_seconds")
         max_output = _validate_max_output(
