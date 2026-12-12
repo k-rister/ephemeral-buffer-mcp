@@ -260,9 +260,10 @@ search wait for an active job, index a still-queued capture on a dedicated
 thread instead of waiting behind older work, and retry failed jobs the same
 way, preserving the lazy path as the correctness fallback. Explicit cleanup
 drops queued work and lets running jobs finish. Process shutdown stops new
-admission, requests cancellation of active command and durable execution work,
-and waits for at most `EPHEMERAL_SHUTDOWN_GRACE_SECONDS` (default 10 seconds)
-for calls owned by that service context. Another context's admitted work does
+admission, requests Unix socket-listener shutdown, closes the service context
+to cancel owned command and durable-execution work, and then waits for the
+socket thread and path cleanup within the same grace period. Another service
+context's admitted work does
 not delay its shutdown or private state cleanup. Shutdown reports active work
 that remains after that bound. Running native
 embedding inference cannot be forcibly stopped by cancelling its await and may

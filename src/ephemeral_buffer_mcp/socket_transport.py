@@ -11,8 +11,10 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import contextmanager
+from collections.abc import Callable
 from typing import Any, Optional
 
 from .admission import (
@@ -67,6 +69,10 @@ _SOCKET_STARTUP_GATED = False
 _SOCKET_STARTUP_PROBE_ADDRESS: Optional[str] = None
 _SOCKET_STARTUP_PROBE_TOKEN: Optional[bytes] = None
 SOCKET_STARTUP_TIMEOUT_SECONDS = SETTINGS.socket_startup_timeout_seconds.value
+_SOCKET_SERVER_STOP_LOCK = threading.Lock()
+_SOCKET_SERVER_STOP_CALLBACK: Callable[[], None] | None = None
+_SOCKET_SERVER_STOP_REQUESTED = threading.Event()
+_SOCKET_SERVER_STOP_DEADLINE: float | None = None
 
 if _SOCKET_STATE == "disabled":
     _SOCKET_STARTUP_EVENT.set()
@@ -80,7 +86,7 @@ def _set_socket_state(state, failure=None):
         _SOCKET_FAILURE = failure
         if state == "starting":
             _SOCKET_STARTUP_EVENT.clear()
-        if state in {"ready", "failed", "disabled"}:
+        if state in {"ready", "failed", "disabled", "stopped"}:
             _SOCKET_STARTUP_EVENT.set()
 
 
@@ -563,7 +569,7 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
 
 def run_socket_server():
     """Runs a Unix domain socket server in a separate thread so CLI tools can pipe to it."""
-    global _SOCKET_STARTUP_GATED
+    global _SOCKET_STARTUP_GATED, _SOCKET_SERVER_STOP_DEADLINE
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     _set_socket_state("starting")
@@ -642,7 +648,7 @@ def run_socket_server():
 
         async def _main():
             nonlocal bound_socket_identity
-            global _SOCKET_STARTUP_GATED
+            global _SOCKET_STARTUP_GATED, _SOCKET_SERVER_STOP_CALLBACK
             socket_backlog = MAX_ACTIVE_SOCKET_CLIENTS + MAX_QUEUED_SOCKET_CLIENTS
             _SOCKET_STARTUP_GATED = True
             server = await asyncio.start_unix_server(
@@ -660,9 +666,25 @@ def run_socket_server():
                     bound_sockets[0], SOCKET_PATH
                 )
                 os.chmod(SOCKET_PATH, 0o600)
-                _set_socket_state("ready")
-                _SOCKET_STARTUP_GATED = False
-                await server.serve_forever()
+                event_loop = asyncio.get_running_loop()
+
+                def request_stop():
+                    event_loop.call_soon_threadsafe(server.close)
+
+                with _SOCKET_SERVER_STOP_LOCK:
+                    _SOCKET_SERVER_STOP_CALLBACK = request_stop
+                    stop_requested = _SOCKET_SERVER_STOP_REQUESTED.is_set()
+                if stop_requested:
+                    request_stop()
+                try:
+                    _set_socket_state("ready")
+                    _SOCKET_STARTUP_GATED = False
+                    await server.serve_forever()
+                    await _drain_socket_client_tasks(_SOCKET_SERVER_STOP_DEADLINE)
+                finally:
+                    with _SOCKET_SERVER_STOP_LOCK:
+                        if _SOCKET_SERVER_STOP_CALLBACK is request_stop:
+                            _SOCKET_SERVER_STOP_CALLBACK = None
 
         loop.run_until_complete(_main())
     except Exception as e:
@@ -702,6 +724,43 @@ def run_socket_server():
             if lock_acquired and socket_path_lock is not None:
                 socket_path_lock.__exit__(None, None, None)
             loop.close()
+            with _SOCKET_SERVER_STOP_LOCK:
+                _SOCKET_SERVER_STOP_CALLBACK = None
+                _SOCKET_SERVER_STOP_REQUESTED.clear()
+                _SOCKET_SERVER_STOP_DEADLINE = None
+            if _socket_lifecycle()[0] == "ready":
+                _set_socket_state("stopped")
+
+
+async def _drain_socket_client_tasks(deadline: float | None):
+    tasks = [task for task in _SOCKET_CLIENT_TASKS if not task.done()]
+    if not tasks:
+        return
+    if deadline is None:
+        await asyncio.gather(*tasks, return_exceptions=True)
+        return
+
+    pending = tasks
+    remaining_seconds = deadline - time.monotonic()
+    if remaining_seconds > 0:
+        done, pending = await asyncio.wait(tasks, timeout=remaining_seconds)
+        if done:
+            await asyncio.gather(*done, return_exceptions=True)
+    if not pending:
+        return
+
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "socket_client_drain_timeout",
+        deadline_seconds=remaining_seconds,
+    )
+    for task in pending:
+        task.cancel()
+    await asyncio.sleep(0)
+    finished = [task for task in pending if task.done()]
+    if finished:
+        await asyncio.gather(*finished, return_exceptions=True)
 
 
 def start_socket_server():
@@ -716,6 +775,10 @@ def start_socket_server():
         _SOCKET_STATE = "starting"
         _SOCKET_FAILURE = None
         _SOCKET_STARTUP_EVENT.clear()
+    with _SOCKET_SERVER_STOP_LOCK:
+        _SOCKET_SERVER_STOP_CALLBACK = None
+        _SOCKET_SERVER_STOP_REQUESTED.clear()
+        _SOCKET_SERVER_STOP_DEADLINE = None
     try:
         socket_thread = threading.Thread(target=run_socket_server, daemon=True)
         socket_thread.start()
@@ -723,3 +786,53 @@ def start_socket_server():
         _set_socket_state("failed", f"{type(exc).__name__}: {exc}")
         raise
     return socket_thread
+
+
+def stop_socket_server(
+    socket_thread: threading.Thread | None = None,
+    join_timeout_seconds: float | None = None,
+    shutdown_deadline: float | None = None,
+):
+    """Request listener shutdown and wait for its cleanup to finish."""
+    if join_timeout_seconds is not None and shutdown_deadline is not None:
+        raise ValueError(
+            "pass either join_timeout_seconds or shutdown_deadline, not both"
+        )
+    if shutdown_deadline is None and join_timeout_seconds is not None:
+        shutdown_deadline = time.monotonic() + max(0.0, join_timeout_seconds)
+    request_socket_server_stop(socket_thread, shutdown_deadline=shutdown_deadline)
+    if socket_thread is not None and socket_thread is not threading.current_thread():
+        if shutdown_deadline is None:
+            socket_thread.join()
+        else:
+            remaining_seconds = max(0.0, shutdown_deadline - time.monotonic())
+            socket_thread.join(remaining_seconds)
+            if socket_thread.is_alive():
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "socket_server_stop_timeout",
+                    grace_seconds=remaining_seconds,
+                )
+
+
+def request_socket_server_stop(
+    socket_thread: threading.Thread | None = None,
+    shutdown_deadline: float | None = None,
+):
+    """Request listener shutdown without waiting for cleanup to finish."""
+    with _SOCKET_SERVER_STOP_LOCK:
+        _SOCKET_SERVER_STOP_DEADLINE = shutdown_deadline
+        if socket_thread is not None:
+            _SOCKET_SERVER_STOP_REQUESTED.set()
+        stop_callback = _SOCKET_SERVER_STOP_CALLBACK
+    if stop_callback is not None:
+        try:
+            stop_callback()
+        except RuntimeError as exc:
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "socket_stop_request_failed",
+                error_type=type(exc).__name__,
+            )

@@ -195,9 +195,11 @@ candidate each select a single run, those two runs pair even though their ids
 differ, which compares two configurations recorded in the same document:
 
 For semantic-prefetch timing, run `benchmark_prefetch.py` once. It measures
-prefetch off and on with the same synthetic 256-line workload and five fresh
-engines per mode, then reports median ingest, first-search, and subsequent
-search times. First-search time includes any wait for background indexing.
+prefetch off and on with the same synthetic 256-line workload. Each mode creates
+six fresh engines—one unmeasured warmup engine and five engines that contribute
+measured samples—then reports median ingest, first-search, and subsequent search
+times. Measured pairs alternate the lazy/prefetch order. First-search time
+includes any wait for background indexing.
 
 ```bash
 # Agent configurations: control versus MCP in one A/B summary, or two

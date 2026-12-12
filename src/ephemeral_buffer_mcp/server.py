@@ -818,6 +818,26 @@ def start_socket_server():
     return module.start_socket_server()
 
 
+def request_socket_server_stop(socket_thread, shutdown_deadline=None):
+    """Request transport shutdown without waiting for its cleanup."""
+    module = import_module(".socket_transport", __package__)
+    return module.request_socket_server_stop(
+        socket_thread, shutdown_deadline=shutdown_deadline
+    )
+
+
+def stop_socket_server(
+    socket_thread, join_timeout_seconds=None, shutdown_deadline=None
+):
+    """Stop and join the Unix socket transport."""
+    module = import_module(".socket_transport", __package__)
+    return module.stop_socket_server(
+        socket_thread,
+        join_timeout_seconds=join_timeout_seconds,
+        shutdown_deadline=shutdown_deadline,
+    )
+
+
 def run_socket_server():
     """Run the Unix socket transport in the current worker thread."""
     module = import_module(".socket_transport", __package__)
@@ -909,8 +929,9 @@ def _run_server():
         raise SystemExit(
             "Socket isolation is required; set EPHEMERAL_SESSION_ID or EPHEMERAL_SOCKET_PATH"
         )
+    socket_thread = None
     if not SETTINGS.disable_socket_server.value:
-        start_socket_server()
+        socket_thread = start_socket_server()
         _require_socket_ready()
     try:
         DEFAULT_SERVICES.start()
@@ -919,4 +940,16 @@ def _run_server():
         mcp_module._refresh_mcp_instructions(mcp_app, DEFAULT_SERVICES)
         mcp_app.run()
     finally:
-        DEFAULT_SERVICES.close()
+        if socket_thread is not None:
+            shutdown_deadline = time.monotonic() + SETTINGS.shutdown_grace_seconds.value
+            request_socket_server_stop(
+                socket_thread, shutdown_deadline=shutdown_deadline
+            )
+        try:
+            DEFAULT_SERVICES.close()
+        finally:
+            if socket_thread is not None:
+                stop_socket_server(
+                    socket_thread,
+                    shutdown_deadline=shutdown_deadline,
+                )

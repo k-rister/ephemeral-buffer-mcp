@@ -119,7 +119,9 @@ EPHEMERAL_TEST_EMBEDDINGS=1 .venv/bin/python -m benchmarks.benchmark_prefetch \
 The prefetch harness reports ingestion, first semantic search, and subsequent
 semantic search medians for both modes. Prefetch can reduce first-query latency
 when work completes during ingestion, while adding bounded background resource
-use. In the release-preparation 256-line Linux run, first-search median changed
+use. The harness warms both modes once before measured samples and alternates
+the lazy/prefetch order in each sample pair; warmups are excluded from medians.
+In the release-preparation 256-line Linux run, first-search median changed
 from 0.435 seconds without prefetch to 0.425 seconds with it, while ingestion
 changed from 1.19 ms to 1.63 ms; treat this as deployment-specific diagnostic
 evidence rather than a guaranteed improvement.

@@ -497,6 +497,13 @@ def _parse_unified_file_path(line: str, header: str) -> Optional[str]:
         return None
 
 
+_DIFF_MARKER_PREFIXES = ("diff --git", "@@ ", "--- ", "+++ ")
+
+
+def _has_diff_marker(lines: List[str], limit: int = 50) -> bool:
+    return any(line.startswith(_DIFF_MARKER_PREFIXES) for line in lines[:limit])
+
+
 def parse_unified_diff(lines: List[str]) -> Optional[Dict[str, Any]]:
     """
     Parses unified diff lines to extract structured file-level metadata and line boundaries.
@@ -504,15 +511,8 @@ def parse_unified_diff(lines: List[str]) -> Optional[Dict[str, Any]]:
     if not lines:
         return None
 
-    diff_markers = sum(
-        1
-        for line in lines[:50]
-        if line.startswith("diff --git")
-        or line.startswith("@@ ")
-        or line.startswith("--- ")
-        or line.startswith("+++ ")
-    )
-    if diff_markers == 0:
+    has_diff_marker = any(line.startswith(_DIFF_MARKER_PREFIXES) for line in lines)
+    if not has_diff_marker:
         return None
 
     files: List[Dict[str, Any]] = []
@@ -696,7 +696,7 @@ def detect_content_type(
     is_diff_command = any(
         k in label_lower for k in ["diff", "patch", "git show", "git log -p", "pr diff"]
     )
-    diff_meta = parse_unified_diff(lines)
+    diff_meta = parse_unified_diff(lines) if _has_diff_marker(lines) else None
 
     if diff_meta or is_diff_command:
         if diff_meta:

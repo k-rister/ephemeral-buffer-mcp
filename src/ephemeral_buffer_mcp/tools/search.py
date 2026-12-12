@@ -132,7 +132,16 @@ def _search_capture_response(
             error=ToolErrorEnvelope(code="invalid_query", message=message),
             text=message,
         )
-    if len(query.encode("utf-8")) > SEARCH_QUERY_MAX_BYTES:
+    try:
+        query_bytes = query.encode("utf-8")
+    except UnicodeEncodeError:
+        message = "Search Error: query must contain valid UTF-8 text"
+        return ToolResponseEnvelope(
+            status="error",
+            error=ToolErrorEnvelope(code="invalid_query", message=message),
+            text=message,
+        )
+    if len(query_bytes) > SEARCH_QUERY_MAX_BYTES:
         message = (
             f"Search Error: query exceeds the {SEARCH_QUERY_MAX_BYTES:,}-byte limit"
         )

@@ -90,9 +90,15 @@ class _BoundedCapture:
             self.captured.extend(chunk)
             return
         if not self.truncated:
-            combined = bytes(self.captured) + chunk
-            self.head.extend(combined[: self.head_limit])
-            self.tail.extend(combined[-self.tail_limit :])
+            self.head.extend(self.captured[: self.head_limit])
+            if len(self.captured) < self.head_limit:
+                self.head.extend(chunk[: self.head_limit - len(self.captured)])
+            if len(chunk) >= self.tail_limit:
+                self.tail.extend(chunk[-self.tail_limit :])
+            else:
+                retained_tail = self.tail_limit - len(chunk)
+                self.tail.extend(self.captured[-retained_tail:])
+                self.tail.extend(chunk)
             self.truncated = True
             return
         self.tail.extend(chunk)

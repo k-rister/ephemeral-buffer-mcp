@@ -131,6 +131,74 @@ class TestEngineClassification(unittest.TestCase):
             parse_unified_diff(["@@ -1 +1 @@", "context without a file header"])
         )
 
+    def test_parse_unified_diff_accepts_long_preambles(self):
+        parsed = parse_unified_diff(
+            ["ordinary preamble"] * 51
+            + [
+                "--- a/example.py",
+                "+++ b/example.py",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ]
+        )
+
+        self.assertEqual(parsed["total_files"], 1)
+        self.assertEqual(parsed["total_additions"], 1)
+        self.assertEqual(parsed["total_deletions"], 1)
+
+    def test_explicit_diff_hint_accepts_long_preambles(self):
+        lines = ["ordinary preamble"] * 51 + [
+            "--- a/example.py",
+            "+++ b/example.py",
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+        ]
+
+        content_type, diff_meta = detect_content_type(lines, content_type_hint="diff")
+
+        self.assertEqual(content_type, "diff")
+        self.assertEqual(diff_meta["total_files"], 1)
+        self.assertEqual(diff_meta["total_additions"], 1)
+        self.assertEqual(diff_meta["total_deletions"], 1)
+
+    def test_auto_detection_does_not_parse_large_non_diff_content(self):
+        lines = ["ordinary command output without diff markers"] * 1000
+
+        with patch("ephemeral_buffer_mcp.engine.parse_unified_diff") as parse_diff:
+            content_type, diff_meta = detect_content_type(lines)
+
+        parse_diff.assert_not_called()
+        self.assertEqual(content_type, "text")
+        self.assertIsNone(diff_meta)
+
+    def test_auto_detection_uses_diff_like_label_without_full_parse(self):
+        lines = ["ordinary command output"] * 1000
+
+        with patch("ephemeral_buffer_mcp.engine.parse_unified_diff") as parse_diff:
+            content_type, diff_meta = detect_content_type(lines, label="git diff")
+
+        parse_diff.assert_not_called()
+        self.assertEqual(content_type, "diff")
+        self.assertIsNone(diff_meta)
+
+    def test_auto_detection_parses_diff_marker_in_bounded_prefix(self):
+        lines = [
+            "--- a/example.py",
+            "+++ b/example.py",
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+        ]
+
+        content_type, diff_meta = detect_content_type(lines)
+
+        self.assertEqual(content_type, "diff")
+        self.assertEqual(diff_meta["total_files"], 1)
+        self.assertEqual(diff_meta["total_additions"], 1)
+        self.assertEqual(diff_meta["total_deletions"], 1)
+
     def test_parse_unified_diff_handles_fallback_and_file_statuses(self):
         fallback = parse_unified_diff(
             [

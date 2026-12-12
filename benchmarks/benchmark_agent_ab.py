@@ -2112,6 +2112,14 @@ def summarize_records(
         mcp_tool_failures_by_mode = {}
         for mode in MODES:
             mode_records = [record for record in runs if record["mode"] == mode]
+            diagnostic_fields_available = records_schema_version >= 14 and all(
+                all(
+                    failure[field] is not None
+                    for field in MCP_FAILURE_DIAGNOSTIC_FIELDS
+                )
+                for record in mode_records
+                for failure in record["mcp_tool_failures"]
+            )
             task_summaries = {}
             for task_id in sorted({record["task_id"] for record in mode_records}):
                 task_records = [
@@ -2176,15 +2184,7 @@ def summarize_records(
                 }
             mcp_tool_failures_by_mode[mode] = {
                 "available": True,
-                "diagnostic_fields_available": records_schema_version >= 14
-                and all(
-                    all(
-                        failure[field] is not None
-                        for field in MCP_FAILURE_DIAGNOSTIC_FIELDS
-                    )
-                    for record in task_records
-                    for failure in record["mcp_tool_failures"]
-                ),
+                "diagnostic_fields_available": diagnostic_fields_available,
                 "tasks": task_summaries,
             }
 

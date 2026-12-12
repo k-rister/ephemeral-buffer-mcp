@@ -51,11 +51,8 @@ def _safe_type_name(value: Any) -> str:
     return "other"
 
 
-def _request_shape(function, args, kwargs, supplied_names=None) -> dict[str, str]:
-    try:
-        supplied = inspect.signature(function).bind_partial(*args, **kwargs).arguments
-    except TypeError:
-        supplied = kwargs
+def _request_shape(supplied_arguments, supplied_names=None) -> dict[str, str]:
+    supplied = supplied_arguments
     shape = {
         name: _safe_type_name(value)
         for name, value in supplied.items()
@@ -223,10 +220,11 @@ def _instrument_tool(name):
     def decorator(function):
         @wraps(function)
         def wrapper(*args, **kwargs):
+            function_signature = inspect.signature(function)
             invocation_mode = kwargs.pop("__invocation_mode", "direct")
             supplied_call_id = kwargs.pop("__call_id", None)
             persist_snapshot = invocation_mode != "mcp"
-            if "__invocation_mode" in inspect.signature(function).parameters:
+            if "__invocation_mode" in function_signature.parameters:
                 kwargs["__invocation_mode"] = invocation_mode
             call_id = (
                 supplied_call_id
@@ -236,7 +234,13 @@ def _instrument_tool(name):
             supplied_names = (
                 current_mcp_supplied_arguments() if invocation_mode == "mcp" else None
             )
-            request_shape = _request_shape(function, args, kwargs, supplied_names)
+            try:
+                supplied_arguments = function_signature.bind_partial(
+                    *args, **kwargs
+                ).arguments
+            except TypeError:
+                supplied_arguments = kwargs
+            request_shape = _request_shape(supplied_arguments, supplied_names)
             capture_id_supplied = "capture_id" in request_shape
             cursor_supplied = "cursor" in request_shape
             started = time.perf_counter()
@@ -253,7 +257,9 @@ def _instrument_tool(name):
                     try:
                         result = function(*args, **kwargs)
                     except Exception as exc:
-                        failure_category = _classify_tool_exception(name, exc, kwargs)
+                        failure_category = _classify_tool_exception(
+                            name, exc, supplied_arguments
+                        )
                         error_code = f"exception_{failure_category}"
                         failure_kind = "exception"
                         result_status = "exception"

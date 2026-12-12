@@ -1,5 +1,6 @@
 """Tests for opt-in, content-free local metrics."""
 
+import asyncio
 import os
 import threading
 import unittest
@@ -200,6 +201,24 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(stats["latency_ms"]["count"], 3)
         self.assertEqual(sum(stats["failure_categories"].values()), 1)
         self.assertEqual(stats["failure_categories"]["other"], 1)
+
+    def test_tool_measurement_counts_cancellation_and_interruption_as_failures(self):
+        for exception in (asyncio.CancelledError, KeyboardInterrupt):
+            with self.subTest(exception=exception.__name__):
+                metrics = LocalMetrics(enabled=True)
+                states = []
+                try:
+                    with metrics.measure("sample") as state:
+                        states.append(state)
+                        raise exception()
+                except BaseException:
+                    pass
+
+                self.assertFalse(states[0]["success"])
+                stats = metrics.snapshot()["tools"]["sample"]
+                self.assertEqual(stats["successes"], 0)
+                self.assertEqual(stats["failures"], 1)
+                self.assertEqual(stats["failure_categories"]["other"], 1)
 
     def test_record_result_count_takes_precedence_over_measurement_state(self):
         metrics = LocalMetrics(enabled=True)
