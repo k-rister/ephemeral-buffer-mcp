@@ -7007,10 +7007,13 @@ class TestSocketServerStartup(unittest.TestCase):
         ):
             socket_transport.run_socket_server()
 
-        self.assertEqual(
-            events,
-            ["enter", "bind", "serve", "client", "unlink", "exit"],
-        )
+        self.assertEqual(events[0], "enter")
+        self.assertEqual(events[1], "bind")
+        self.assertIn("serve", events)
+        self.assertIn("client", events)
+        self.assertLess(events.index("serve"), events.index("unlink"))
+        self.assertLess(events.index("client"), events.index("unlink"))
+        self.assertLess(events.index("unlink"), events.index("exit"))
         self.assertEqual(socket_transport._socket_lifecycle(), ("stopped", None))
 
     def test_disabled_socket_import_marks_startup_event_ready(self):

@@ -585,6 +585,22 @@ def _agent_ab_summary_schema_version(document: dict[str, Any]) -> int | None:
     return None
 
 
+def _semantic_prefetch_methodology_version(document: dict[str, Any]) -> int | None:
+    workload = document.get("workload", {})
+    if workload.get("name") != "semantic-prefetch":
+        return None
+    value = workload.get("parameters", {}).get("methodology_version")
+    if value is None:
+        value = workload.get("producer_schema_version")
+    if value is None:
+        details = document.get("details")
+        if isinstance(details, dict):
+            value = details.get("schema_version")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
 def _measurement_incompatibilities(
     baseline: dict[str, Any], candidate: dict[str, Any]
 ) -> dict[str, str]:
@@ -754,6 +770,19 @@ def compare(
             raise ComparisonError(
                 f"{document['reference']} measures workload {document['workload']['name']!r} but the baseline "
                 f"{baseline['reference']} measures {baseline['workload']['name']!r}; pass --allow-workload-mismatch to compare anyway"
+            )
+    baseline_methodology = _semantic_prefetch_methodology_version(baseline)
+    for document in documents[1:]:
+        candidate_methodology = _semantic_prefetch_methodology_version(document)
+        if (
+            baseline["workload"]["name"] == "semantic-prefetch"
+            and document["workload"]["name"] == "semantic-prefetch"
+            and baseline_methodology != candidate_methodology
+        ):
+            raise ComparisonError(
+                f"{document['reference']} uses semantic-prefetch methodology version "
+                f"{candidate_methodology}, but {baseline['reference']} uses version "
+                f"{baseline_methodology}; the measurements are not directly comparable"
             )
     comparisons = [
         compare_documents(

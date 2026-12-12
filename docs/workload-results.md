@@ -198,8 +198,10 @@ For semantic-prefetch timing, run `benchmark_prefetch.py` once. It measures
 prefetch off and on with the same synthetic 256-line workload. Each mode creates
 six fresh engines—one unmeasured warmup engine and five engines that contribute
 measured samples—then reports median ingest, first-search, and subsequent search
-times. Measured pairs alternate the lazy/prefetch order. First-search time
-includes any wait for background indexing.
+times. Measured pairs alternate the lazy/prefetch order; producer schema 2
+records that methodology version, warmup count, and ordering in the result
+metadata, and comparison rejects a direct pairing with a different methodology
+version. First-search time includes any wait for background indexing.
 
 ```bash
 # Agent configurations: control versus MCP in one A/B summary, or two

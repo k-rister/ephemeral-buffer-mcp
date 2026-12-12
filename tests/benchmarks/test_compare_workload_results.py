@@ -122,6 +122,28 @@ def agent_result(
     )
 
 
+def semantic_prefetch_result(methodology_version):
+    """A semantic-prefetch result whose methodology version the tests vary."""
+    return wr.build_result(
+        workload="semantic-prefetch",
+        kind="benchmark",
+        producer="benchmark_prefetch.py",
+        parameters={
+            "line_count": 4,
+            "samples": 1,
+            "methodology_version": methodology_version,
+        },
+        producer_schema_version=methodology_version,
+        runs=[
+            wr.run(
+                "prefetch-off",
+                labels={"mode": "lazy", "prefetch": False, "line_count": 4},
+                phases=[wr.phase("ingest", median=0.001, samples=1)],
+            )
+        ],
+    )
+
+
 class ResultFiles(unittest.TestCase):
     def setUp(self):
         self._directory = tempfile.TemporaryDirectory()
@@ -572,6 +594,19 @@ class TestCompare(ResultFiles):
             all(entry["outcome"] == "unchanged" for entry in success_entries)
         )
         self.assertEqual(item["summary"]["incompatible"], 0)
+
+    def test_semantic_prefetch_results_reject_mismatched_methodologies(self):
+        with self.assertRaisesRegex(
+            ComparisonError,
+            r"semantic-prefetch methodology version 2, but .* uses version 1",
+        ):
+            self.compare(semantic_prefetch_result(1), semantic_prefetch_result(2))
+
+        comparison = self.compare(
+            semantic_prefetch_result(2), semantic_prefetch_result(2)
+        )
+        [item] = comparison["comparisons"]
+        self.assertEqual(item["summary"]["runs_compared"], 1)
 
     def test_latency_regression_is_identified_with_phase_attribution(self):
         slower = latency_result(

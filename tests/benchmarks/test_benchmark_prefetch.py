@@ -13,7 +13,15 @@ from benchmarks.benchmark_prefetch import run_benchmark, workload_result
 class TestPrefetchBenchmark(unittest.TestCase):
     def test_benchmark_reports_both_modes(self):
         result = run_benchmark(line_count=4, samples=1)
-        self.assertEqual(result["schema_version"], 1)
+        self.assertEqual(result["schema_version"], 2)
+        self.assertEqual(
+            result["methodology"],
+            {
+                "version": 2,
+                "warmup_engines_per_mode": 1,
+                "measurement_order": "alternating-lazy-prefetch",
+            },
+        )
         self.assertEqual(set(result["summaries"]), {"false", "true"})
         self.assertTrue(
             all(
@@ -70,6 +78,22 @@ class TestPrefetchBenchmark(unittest.TestCase):
             result["runs"][1]["labels"],
             {"mode": "prefetch", "prefetch": True, "line_count": 4},
         )
+        self.assertEqual(
+            result["workload"],
+            {
+                "name": "semantic-prefetch",
+                "kind": "benchmark",
+                "producer": "benchmark_prefetch.py",
+                "parameters": {
+                    "line_count": 4,
+                    "samples": 1,
+                    "methodology_version": 2,
+                    "warmup_engines_per_mode": 1,
+                    "measurement_order": "alternating-lazy-prefetch",
+                },
+                "producer_schema_version": 2,
+            },
+        )
         for item in result["runs"]:
             self.assertEqual(
                 [entry["name"] for entry in item["phases"]],
@@ -101,6 +125,7 @@ class TestPrefetchBenchmark(unittest.TestCase):
             benchmark_prefetch.main()
         result = wr.validate_result(json.loads(stdout.getvalue()))
         self.assertEqual(result["workload"]["name"], "semantic-prefetch")
+        self.assertEqual(result["workload"]["producer_schema_version"], 2)
         self.assertEqual(
             result["experiment"],
             {
