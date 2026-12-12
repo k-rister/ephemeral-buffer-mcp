@@ -12,7 +12,10 @@ from typing import Any
 import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+METHODOLOGY_VERSION = 2
+WARMUP_ENGINES_PER_MODE = 1
+MEASUREMENT_ORDER = "alternating-lazy-prefetch"
 
 
 def _fixture(line_count: int) -> str:
@@ -76,6 +79,11 @@ def run_benchmark(line_count: int, samples: int) -> dict[str, Any]:
         }
     return {
         "schema_version": SCHEMA_VERSION,
+        "methodology": {
+            "version": METHODOLOGY_VERSION,
+            "warmup_engines_per_mode": WARMUP_ENGINES_PER_MODE,
+            "measurement_order": MEASUREMENT_ORDER,
+        },
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "line_count": line_count,
@@ -121,7 +129,13 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
         kind="benchmark",
         producer="benchmark_prefetch.py",
         producer_schema_version=result["schema_version"],
-        parameters={"line_count": result["line_count"], "samples": result["samples"]},
+        parameters={
+            "line_count": result["line_count"],
+            "samples": result["samples"],
+            "methodology_version": result["methodology"]["version"],
+            "warmup_engines_per_mode": result["methodology"]["warmup_engines_per_mode"],
+            "measurement_order": result["methodology"]["measurement_order"],
+        },
         runs=runs,
         details=result,
     )
