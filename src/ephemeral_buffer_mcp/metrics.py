@@ -500,7 +500,7 @@ class LocalMetrics:
                 scoped_state["pins"] = max(0, scoped_state["pins"] - 1)
         try:
             yield state
-        except Exception:
+        except BaseException:
             state["success"] = False
             raise
         finally:

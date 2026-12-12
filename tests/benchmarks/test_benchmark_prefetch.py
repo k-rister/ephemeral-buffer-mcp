@@ -29,6 +29,37 @@ class TestPrefetchBenchmark(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_benchmark(line_count=1, samples=0)
 
+    def test_benchmark_warms_both_modes_and_balances_measurement_order(self):
+        calls = []
+
+        def measure(prefetch, line_count):
+            calls.append((prefetch, line_count))
+            return {
+                "prefetch": prefetch,
+                "line_count": line_count,
+                "ingest_seconds": 1.0,
+                "first_search_seconds": 2.0,
+                "second_search_seconds": 3.0,
+            }
+
+        with patch.object(benchmark_prefetch, "_measure", side_effect=measure):
+            result = run_benchmark(line_count=4, samples=2)
+
+        self.assertEqual(
+            calls,
+            [
+                (False, 4),
+                (True, 4),
+                (False, 4),
+                (True, 4),
+                (True, 4),
+                (False, 4),
+            ],
+        )
+        self.assertEqual(result["samples"], 2)
+        self.assertEqual(result["summaries"]["false"]["ingest_seconds"], 1.0)
+        self.assertEqual(result["summaries"]["true"]["first_search_seconds"], 2.0)
+
     def test_workload_result_reports_a_phase_timeline_per_mode(self):
         result = workload_result(run_benchmark(line_count=4, samples=1))
         self.assertEqual(result["workload"]["name"], "semantic-prefetch")

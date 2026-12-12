@@ -3,6 +3,7 @@
 import errno
 import json
 import logging
+import math
 import os
 import re
 import stat
@@ -81,7 +82,24 @@ class _JsonFormatter(logging.Formatter):
         else:
             fields = getattr(record, "structured_fields", {})
             payload.update(fields)
-        return json.dumps(payload, sort_keys=True, default=str)
+        return json.dumps(
+            self._json_safe(payload),
+            sort_keys=True,
+            default=str,
+            allow_nan=False,
+        )
+
+    @classmethod
+    def _json_safe(cls, value: Any) -> Any:
+        if isinstance(value, float) and not math.isfinite(value):
+            if math.isnan(value):
+                return "NaN"
+            return "Infinity" if value > 0 else "-Infinity"
+        if isinstance(value, dict):
+            return {key: cls._json_safe(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [cls._json_safe(item) for item in value]
+        return value
 
 
 class _PrivateFileHandler(logging.FileHandler):

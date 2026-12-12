@@ -68,6 +68,17 @@ class TestBoundedCommandCapture(unittest.TestCase):
         self.assertLessEqual(len(output.encode("utf-8")), 512)
         self.assertIn("B", output)
 
+    def test_first_truncation_transition_handles_short_tail_chunk(self):
+        capture = _BoundedCapture(512)
+
+        capture.add(b"A" * 160)
+        capture.add(b"B" * 100)
+
+        self.assertTrue(capture.truncated)
+        self.assertEqual(bytes(capture.head), b"A" * 128)
+        self.assertEqual(bytes(capture.tail), b"A" * 28 + b"B" * 100)
+        self.assertEqual(capture.total_bytes, 260)
+
     def test_truncation_marker_is_bounded(self):
         capture = _BoundedCapture(512)
         capture.add(b"x" * 300)

@@ -1839,6 +1839,49 @@ class TestAgentAbBenchmark(unittest.TestCase):
         self.assertIsNone(task["failures"][1]["error_code"])
         self.assertIsNone(task["failures"][1]["request_shape"])
 
+    def test_v14_mode_diagnostic_availability_considers_every_task(self):
+        schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
+        complete_failure = {
+            "tool": "search_capture",
+            "category": "validation",
+            "kind": "exception",
+            "error_code": "exception_validation",
+            "request_shape": {"query": "string"},
+            "result_status": "exception",
+            "capture_id_supplied": False,
+            "cursor_supplied": False,
+            "duration_ms": 12.5,
+        }
+        incomplete_failure = {
+            **complete_failure,
+            "error_code": None,
+            "request_shape": None,
+            "result_status": None,
+            "capture_id_supplied": None,
+            "cursor_supplied": None,
+        }
+        for task_id, failure in (
+            ("build-log-search", incomplete_failure),
+            ("targeted-inspection", complete_failure),
+        ):
+            record = next(
+                item
+                for item in payload["runs"]
+                if item["task_id"] == task_id and item["mode"] == "mcp"
+            )
+            record["mcp_tool_failures"] = [failure]
+
+        summary = summarize_records(payload, schedule)
+
+        self.assertFalse(
+            summary["mcp_tool_failures_by_mode"]["mcp"]["diagnostic_fields_available"]
+        )
+        self.assertTrue(
+            summary["mcp_tool_failures_by_mode"]["mcp"]["tasks"]["targeted-inspection"][
+                "failures"
+            ]
+        )
+
     def test_timeout_diagnostics_are_summarized_and_rendered(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         record = next(

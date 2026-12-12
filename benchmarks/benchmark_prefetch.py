@@ -57,11 +57,12 @@ def run_benchmark(line_count: int, samples: int) -> dict[str, Any]:
         raise ValueError("line_count must be positive")
     if samples < 1:
         raise ValueError("samples must be positive")
-    records = [
+    for prefetch in (False, True):
         _measure(prefetch, line_count)
-        for _ in range(samples)
-        for prefetch in (False, True)
-    ]
+    records = []
+    for sample_index in range(samples):
+        order = (False, True) if sample_index % 2 == 0 else (True, False)
+        records.extend(_measure(prefetch, line_count) for prefetch in order)
     summaries = {}
     for prefetch in (False, True):
         selected = [record for record in records if record["prefetch"] == prefetch]

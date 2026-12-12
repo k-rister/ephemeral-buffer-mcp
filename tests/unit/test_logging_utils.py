@@ -49,6 +49,28 @@ class TestLoggingUtils(unittest.TestCase):
             self.assertEqual(record["count"], 2)
             self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
 
+    def test_non_finite_log_values_remain_strict_json(self):
+        record = logging.LogRecord(
+            "ephemeral_buffer.test_non_finite",
+            logging.INFO,
+            __file__,
+            1,
+            "test_event",
+            (),
+            None,
+        )
+        record.structured_fields = {
+            "values": [float("nan"), float("inf"), float("-inf")]
+        }
+
+        formatted = logging_utils._JsonFormatter().format(record)
+
+        def reject_constant(token):
+            raise ValueError(f"invalid JSON constant: {token}")
+
+        payload = json.loads(formatted, parse_constant=reject_constant)
+        self.assertEqual(payload["values"], ["NaN", "Infinity", "-Infinity"])
+
     def test_exception_logging_omits_exception_values_by_default(self):
         secret = "capture input: customer-token-123"
         stderr = io.StringIO()
