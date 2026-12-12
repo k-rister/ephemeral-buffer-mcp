@@ -7135,7 +7135,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
             patch.object(socket_transport.threading, "Thread") as thread,
         ):
-            thread.side_effect = RuntimeError("cannot create thread")
+            thread.return_value.start.side_effect = RuntimeError("cannot create thread")
             with self.assertRaisesRegex(RuntimeError, "cannot create thread"):
                 socket_transport.start_socket_server()
 
@@ -7147,10 +7147,11 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertTrue(startup_event.is_set())
 
             thread.side_effect = None
+            thread.return_value.start.side_effect = None
             socket_transport.start_socket_server()
 
             self.assertEqual(thread.call_count, 2)
-            thread.return_value.start.assert_called_once()
+            self.assertEqual(thread.return_value.start.call_count, 2)
             self.assertEqual(socket_transport._socket_lifecycle()[0], "starting")
             self.assertIsNone(socket_transport._socket_lifecycle()[1])
             self.assertFalse(startup_event.is_set())
@@ -7158,35 +7159,25 @@ class TestSocketServerStartup(unittest.TestCase):
     def test_stop_socket_server_requests_stop_and_joins_thread(self):
         stop_callback = Mock()
         socket_thread = Mock()
-        stop_requested = threading.Event()
+        stop_state = socket_transport._SocketServerStopState()
+        stop_state.callback = stop_callback
+        socket_thread._socket_stop_state = stop_state
 
-        with (
-            patch.object(
-                socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", stop_callback
-            ),
-            patch.object(
-                socket_transport, "_SOCKET_SERVER_STOP_REQUESTED", stop_requested
-            ),
-        ):
-            socket_transport.stop_socket_server(socket_thread)
+        socket_transport.stop_socket_server(socket_thread)
 
         stop_callback.assert_called_once_with()
         socket_thread.join.assert_called_once_with()
-        self.assertTrue(stop_requested.is_set())
+        self.assertTrue(stop_state.requested.is_set())
 
     def test_stop_socket_server_bounds_join_when_thread_remains_alive(self):
         stop_callback = Mock()
         socket_thread = Mock()
-        stop_requested = threading.Event()
+        stop_state = socket_transport._SocketServerStopState()
+        stop_state.callback = stop_callback
         socket_thread.is_alive.return_value = True
+        socket_thread._socket_stop_state = stop_state
 
         with (
-            patch.object(
-                socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", stop_callback
-            ),
-            patch.object(
-                socket_transport, "_SOCKET_SERVER_STOP_REQUESTED", stop_requested
-            ),
             patch.object(socket_transport, "log_event") as log_event,
             patch.object(
                 socket_transport.time, "monotonic", side_effect=[100.0, 100.0]
@@ -7277,11 +7268,11 @@ class TestSocketServerStartup(unittest.TestCase):
 
     def test_stop_socket_server_handles_already_closed_listener_loop(self):
         stop_callback = Mock(side_effect=RuntimeError("Event loop is closed"))
+        stop_state = socket_transport._SocketServerStopState()
+        stop_state.callback = stop_callback
 
         with (
-            patch.object(
-                socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", stop_callback
-            ),
+            patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", stop_state),
             patch.object(socket_transport, "log_event") as log_event,
         ):
             socket_transport.stop_socket_server(None)
@@ -7290,13 +7281,12 @@ class TestSocketServerStartup(unittest.TestCase):
         log_event.assert_called_once()
 
     def test_stop_socket_server_without_callback_or_thread_is_noop(self):
-        with patch.object(socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", None):
+        with patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None):
             socket_transport.stop_socket_server(None)
 
     def test_stop_socket_server_honors_request_during_delayed_startup(self):
         startup_event = threading.Event()
         startup_delay = threading.Event()
-        stop_requested = threading.Event()
 
         class Listener:
             sockets = (FAKE_BOUND_SOCKET,)
@@ -7333,10 +7323,6 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_SOCKET_STATE", "not-started"),
             patch.object(socket_transport, "_SOCKET_FAILURE", None),
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
-            patch.object(socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", None),
-            patch.object(
-                socket_transport, "_SOCKET_SERVER_STOP_REQUESTED", stop_requested
-            ),
             patch.object(
                 socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
             ),
@@ -7367,12 +7353,13 @@ class TestSocketServerStartup(unittest.TestCase):
             patch("sys.stderr", new_callable=io.StringIO),
         ):
             socket_thread = socket_transport.start_socket_server()
+            stop_state = socket_thread._socket_stop_state
             stopper = threading.Thread(
                 target=socket_transport.stop_socket_server,
                 args=(socket_thread,),
             )
             stopper.start()
-            self.assertTrue(stop_requested.wait(timeout=5))
+            self.assertTrue(stop_state.requested.wait(timeout=5))
             startup_delay.set()
             stopper.join(timeout=5)
 
@@ -7417,7 +7404,6 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_SOCKET_STATE", "not-started"),
             patch.object(socket_transport, "_SOCKET_FAILURE", None),
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
-            patch.object(socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", None),
             patch.object(
                 socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
             ),
@@ -7456,9 +7442,239 @@ class TestSocketServerStartup(unittest.TestCase):
         self.assertFalse(socket_thread.is_alive())
         self.assertTrue(listener.closed)
 
+    def test_stop_socket_server_honors_deadline_for_active_client(self):
+        startup_event = threading.Event()
+        active_started = threading.Event()
+        unlink_calls = []
+
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+            stopped = asyncio.Event()
+            closed = False
+
+            def close(self):
+                self.closed = True
+                self.stopped.set()
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                return False
+
+            async def serve_forever(self):
+                await self.stopped.wait()
+
+        listener = Listener()
+        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
+
+        async def active_client():
+            active_started.set()
+            await asyncio.Event().wait()
+
+        async def start_server_with_active_client(*_args, **_kwargs):
+            task = asyncio.create_task(active_client())
+            socket_transport._SOCKET_CLIENT_TASKS.add(task)
+            task.add_done_callback(socket_transport._SOCKET_CLIENT_TASKS.discard)
+            return listener
+
+        def record_unlink(*_args):
+            unlink_calls.append(True)
+            return True
+
+        with (
+            patch.object(
+                socket_transport,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+            ),
+            patch.object(socket_transport, "_SOCKET_STATE", "not-started"),
+            patch.object(socket_transport, "_SOCKET_FAILURE", None),
+            patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
+            patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None),
+            patch.object(
+                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+            ),
+            patch.object(socket_transport.os.path, "lexists", return_value=False),
+            patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+            patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+            patch.object(
+                socket_transport.asyncio,
+                "start_unix_server",
+                new=AsyncMock(side_effect=start_server_with_active_client),
+            ),
+            patch.object(
+                socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
+            ),
+            patch.object(
+                socket_transport,
+                "_connect_socket_probe",
+                new=successful_socket_probe_connector(),
+            ),
+            patch.object(socket_transport.os, "chmod"),
+            patch.object(
+                socket_transport, "_socket_path_lock", return_value=nullcontext()
+            ),
+            patch.object(
+                socket_transport,
+                "_unlink_socket_if_identity",
+                side_effect=record_unlink,
+            ),
+            patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            socket_thread = socket_transport.start_socket_server()
+            self.assertTrue(active_started.wait(timeout=5))
+            stop_state = socket_thread._socket_stop_state
+            shutdown_deadline = time.monotonic() + 0.25
+
+            stop_started = time.perf_counter()
+            socket_transport.stop_socket_server(
+                socket_thread, shutdown_deadline=shutdown_deadline
+            )
+            stop_elapsed = time.perf_counter() - stop_started
+            socket_thread.join(timeout=2)
+
+            self.assertEqual(stop_state.deadline, shutdown_deadline)
+            self.assertFalse(socket_thread.is_alive())
+            self.assertTrue(listener.closed)
+            self.assertEqual(unlink_calls, [True])
+            self.assertLess(stop_elapsed, 2.0)
+
+    def test_failed_generation_cleanup_does_not_clear_replacement_stop_request(self):
+        old_reached_failed = threading.Event()
+        allow_old_finally = threading.Event()
+        replacement_started = threading.Event()
+        allow_replacement_startup = threading.Event()
+        original_set_state = socket_transport._set_socket_state
+
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+            stopped = asyncio.Event()
+            closed = False
+
+            def close(self):
+                self.closed = True
+                self.stopped.set()
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                return False
+
+            async def serve_forever(self):
+                await self.stopped.wait()
+
+        listener = Listener()
+        socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
+
+        def block_old_cleanup(state, failure=None):
+            original_set_state(state, failure)
+            if state == "failed" and not old_reached_failed.is_set():
+                old_reached_failed.set()
+                if not allow_old_finally.wait(timeout=5):
+                    self.fail("old socket generation remained blocked")
+
+        async def delayed_start_server(*_args, **_kwargs):
+            replacement_started.set()
+            if not allow_replacement_startup.wait(timeout=5):
+                self.fail("replacement socket startup remained blocked")
+            return listener
+
+        with ExitStack() as failure_stack:
+            failure_stack.enter_context(
+                patch.object(
+                    socket_transport,
+                    "SETTINGS",
+                    settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+                )
+            )
+            failure_stack.enter_context(
+                patch.object(socket_transport, "_SOCKET_STATE", "not-started")
+            )
+            failure_stack.enter_context(
+                patch.object(socket_transport, "_SOCKET_FAILURE", None)
+            )
+            failure_stack.enter_context(
+                patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None)
+            )
+            failure_stack.enter_context(
+                patch.object(socket_transport, "_set_socket_state", block_old_cleanup)
+            )
+            failure_stack.enter_context(
+                patch.object(
+                    socket_transport, "socket_isolation_required", return_value=True
+                )
+            )
+            failure_stack.enter_context(
+                patch.object(
+                    socket_transport, "socket_isolation_configured", return_value=False
+                )
+            )
+            old_thread = socket_transport.start_socket_server()
+            self.assertTrue(old_reached_failed.wait(timeout=5))
+
+        with (
+            patch.object(
+                socket_transport,
+                "SETTINGS",
+                settings_with_environment(EPHEMERAL_DISABLE_SOCKET_SERVER="0"),
+            ),
+            patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None),
+            patch.object(
+                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+            ),
+            patch.object(socket_transport.os.path, "lexists", return_value=False),
+            patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+            patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+            patch.object(
+                socket_transport.asyncio,
+                "start_unix_server",
+                new=AsyncMock(side_effect=delayed_start_server),
+            ),
+            patch.object(
+                socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
+            ),
+            patch.object(
+                socket_transport,
+                "_connect_socket_probe",
+                new=successful_socket_probe_connector(),
+            ),
+            patch.object(socket_transport.os, "chmod"),
+            patch.object(
+                socket_transport, "_socket_path_lock", return_value=nullcontext()
+            ),
+            patch.object(
+                socket_transport, "_unlink_socket_if_identity", return_value=True
+            ),
+            patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            replacement_thread = socket_transport.start_socket_server()
+            self.assertTrue(replacement_started.wait(timeout=5))
+            replacement_stop_state = replacement_thread._socket_stop_state
+            shutdown_deadline = time.monotonic() + 5.0
+
+            socket_transport.request_socket_server_stop(
+                replacement_thread, shutdown_deadline=shutdown_deadline
+            )
+            self.assertTrue(replacement_stop_state.requested.is_set())
+
+            allow_old_finally.set()
+            old_thread.join(timeout=5)
+            self.assertFalse(old_thread.is_alive())
+            self.assertTrue(replacement_stop_state.requested.is_set())
+            self.assertEqual(replacement_stop_state.deadline, shutdown_deadline)
+
+            allow_replacement_startup.set()
+            replacement_thread.join(timeout=5)
+            self.assertFalse(replacement_thread.is_alive())
+            self.assertTrue(listener.closed)
+            self.assertFalse(replacement_stop_state.requested.is_set())
+
     def test_server_entrypoint_cancels_active_socket_work_before_waiting(self):
         startup_event = threading.Event()
-        stop_requested = threading.Event()
         listener_closed = threading.Event()
         service_cancellation = threading.Event()
         events = []
@@ -7553,14 +7769,6 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event)
             )
             enter_context(
-                patch.object(socket_transport, "_SOCKET_SERVER_STOP_CALLBACK", None)
-            )
-            enter_context(
-                patch.object(
-                    socket_transport, "_SOCKET_SERVER_STOP_REQUESTED", stop_requested
-                )
-            )
-            enter_context(
                 patch.object(
                     socket_transport,
                     "SOCKET_PATH",
@@ -7629,7 +7837,7 @@ class TestSocketServerStartup(unittest.TestCase):
             socket_thread = started_threads[0]
 
             self.assertFalse(socket_thread.is_alive())
-            self.assertFalse(stop_requested.is_set())
+            self.assertFalse(socket_thread._socket_stop_state.requested.is_set())
             self.assertTrue(service_cancellation.is_set())
             self.assertTrue(listener.closed)
             self.assertEqual(socket_transport._socket_lifecycle(), ("stopped", None))
