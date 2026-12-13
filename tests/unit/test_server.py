@@ -7266,6 +7266,34 @@ class TestSocketServerStartup(unittest.TestCase):
         asyncio.run(scenario(time.monotonic() + 0.01))
         asyncio.run(scenario(time.monotonic() - 1))
 
+    def test_drain_socket_client_tasks_awaits_cancelled_task_cleanup(self):
+        async def scenario():
+            started = asyncio.Event()
+            cleanup_finished = asyncio.Event()
+
+            async def stalled_client():
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+                    cleanup_finished.set()
+                    raise
+
+            task = asyncio.create_task(stalled_client())
+            await started.wait()
+            with (
+                patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", {task}),
+                patch.object(socket_transport, "log_event"),
+            ):
+                await socket_transport._drain_socket_client_tasks(time.monotonic() - 1)
+
+            self.assertTrue(task.cancelled())
+            self.assertTrue(cleanup_finished.is_set())
+
+        asyncio.run(scenario())
+
     def test_stop_socket_server_handles_already_closed_listener_loop(self):
         stop_callback = Mock(side_effect=RuntimeError("Event loop is closed"))
         stop_state = socket_transport._SocketServerStopState()

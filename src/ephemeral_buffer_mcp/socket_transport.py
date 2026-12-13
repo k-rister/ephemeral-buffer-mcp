@@ -810,10 +810,7 @@ async def _drain_socket_client_tasks(deadline: float | None):
     )
     for task in pending:
         task.cancel()
-    await asyncio.sleep(0)
-    finished = [task for task in pending if task.done()]
-    if finished:
-        await asyncio.gather(*finished, return_exceptions=True)
+    await asyncio.gather(*pending, return_exceptions=True)
 
 
 def start_socket_server():

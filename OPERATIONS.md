@@ -1263,8 +1263,10 @@ CODEX_HOME=/path/to/writable-codex-home \
 The runner creates a temporary worktree at the baseline ref, runs every
 available benchmark on both revisions, compares their workload-result files,
 and runs the same synthetic agent A/B schedule against each revision (five
-exploratory repetitions per task and mode by default, in one shot). This
-default does not carry the powered design's statistical guarantee. Pass
+exploratory repetitions per task and mode by default, in one shot). General
+benchmark sampling defaults to five, while semantic prefetch uses six even
+samples to balance direction order. The A/B default does not carry the powered
+design's statistical guarantee. Pass
 `--agent-ab-powered` to use the staged powered design; it cannot be combined
 with `--repetitions` or `--agent-ab-repetitions`. The current powered design
 uses 1,419 repetitions per task and mode, so it requires substantially more
@@ -1277,8 +1279,10 @@ under `/tmp`; `manifest.json` records the revisions, run settings, Python and
 platform details, artifact paths, and command status counts. `REPORT.md`,
 `STATUS.tsv`, native measurements, common result files, comparison reports,
 and logs are collected alongside it. A benchmark absent from the baseline is
-recorded as skipped, while incompatible result metrics remain visible in the
-comparison reports. Keep the generated bundle outside the repository.
+recorded as skipped. A cross-release semantic-prefetch comparison with an
+incompatible methodology version is also skipped, while each revision's
+prefetch-policy comparison remains available. Keep the generated bundle
+outside the repository.
 For each `agent-ab/<revision>` directory, release collection retains
 content-free lifecycle logs under `agent-ab/<revision>/lifecycle` and
 automatically enables raw stdout/stderr traces for unsuccessful invocations

@@ -23,6 +23,7 @@ provider_id=""
 profile_config_hash=""
 output_dir=""
 samples=5
+prefetch_samples=6
 semantic_samples=3
 repetitions=5
 agent_ab_repetitions=""
@@ -44,7 +45,8 @@ Usage: scripts/collect-release-benchmarks.sh --baseline-ref TAG [options]
 
 Options:
   --output-dir PATH          New output directory (default: timestamped path under /tmp)
-  --samples N                Latency, prefetch, routing, and warm-up samples (default: 5)
+  --samples N                Latency, routing, and warm-up samples (default: 5)
+  --prefetch-samples N       Even prefetch sample count (default: 6)
   --semantic-samples N       Semantic-index samples per size (default: 3)
   --repetitions N            Effectiveness repetitions (default: 5)
   --agent-ab-repetitions N   Agent A/B exploratory repetitions (default: 5; an explicit --repetitions also applies)
@@ -69,6 +71,7 @@ while (($#)); do
         --baseline-ref) baseline_ref="${2:?missing value for --baseline-ref}"; shift 2 ;;
         --output-dir) output_dir="${2:?missing value for --output-dir}"; shift 2 ;;
         --samples) samples="${2:?missing value for --samples}"; shift 2 ;;
+        --prefetch-samples) prefetch_samples="${2:?missing value for --prefetch-samples}"; shift 2 ;;
         --semantic-samples) semantic_samples="${2:?missing value for --semantic-samples}"; shift 2 ;;
         --repetitions) repetitions="${2:?missing value for --repetitions}"; repetitions_explicit=1; shift 2 ;;
         --agent-ab-repetitions) agent_ab_repetitions="${2:?missing value for --agent-ab-repetitions}"; agent_ab_repetitions_explicit=1; shift 2 ;;
@@ -100,7 +103,7 @@ fi
 if ((agent_ab_repetitions_explicit == 0 && repetitions_explicit == 1)); then
     agent_ab_repetitions="$repetitions"
 fi
-counts=("$samples" "$semantic_samples" "$repetitions" "$agent_timeout" "$benchmark_timeout")
+counts=("$samples" "$prefetch_samples" "$semantic_samples" "$repetitions" "$agent_timeout" "$benchmark_timeout")
 if [[ -n "$agent_ab_repetitions" ]]; then
     counts+=("$agent_ab_repetitions")
 fi
@@ -110,6 +113,10 @@ for count in "${counts[@]}"; do
         exit 2
     fi
 done
+if ((prefetch_samples % 2 != 0)); then
+    echo "--prefetch-samples must be even to balance lazy/prefetch order" >&2
+    exit 2
+fi
 if [[ ! -x "$python_bin" ]]; then
     echo "Python executable not found: $python_bin" >&2
     exit 2
@@ -305,7 +312,7 @@ run_revision_suite() {
     run_benchmark "$revision" "$source_dir" latency 0 benchmark_latency.py \
         --samples "$samples" --output "$native/latency.json" --result "$results/latency.result.json"
     run_benchmark "$revision" "$source_dir" prefetch 0 benchmark_prefetch.py \
-        --line-count 256 --samples "$samples" --output "$native/prefetch.json" --result "$results/prefetch.result.json"
+        --line-count 256 --samples "$prefetch_samples" --output "$native/prefetch.json" --result "$results/prefetch.result.json"
     run_benchmark "$revision" "$source_dir" routing 1 benchmark_routing.py \
         --samples "$samples" --output "$native/routing.json" --result "$results/routing.result.json"
     run_benchmark "$revision" "$source_dir" warmup 0 benchmark_warmup.py \
@@ -349,8 +356,48 @@ run_revision_suite() {
 
 compare_result() {
     local name="$1" baseline_result="$2" candidate_result="$3" destination="$4"
+    if [[ "$name" == "prefetch" ]]; then
+        local baseline_methodology candidate_methodology
+        if ! baseline_methodology="$(prefetch_methodology "$baseline_result")"; then
+            skip "compare-$name" "baseline prefetch result is invalid"
+            return
+        fi
+        if ! candidate_methodology="$(prefetch_methodology "$candidate_result")"; then
+            skip "compare-$name" "candidate prefetch result is invalid"
+            return
+        fi
+        if [[ "$baseline_methodology" != "$candidate_methodology" ]]; then
+            skip "compare-$name" \
+                "semantic-prefetch methodology mismatch: baseline=$baseline_methodology candidate=$candidate_methodology"
+            return
+        fi
+    fi
     run_tool "compare-$name" "$repo_dir" 0 compare_workload_results.py \
         "$baseline_result" "$candidate_result" --statistic all --output "$destination"
+}
+
+prefetch_methodology() {
+    "$python_bin" - "$1" <<'PY'
+import json
+import sys
+
+try:
+    document = json.load(open(sys.argv[1], encoding="utf-8"))
+    workload = document["workload"]
+    if workload.get("name") != "semantic-prefetch":
+        raise ValueError("not a semantic-prefetch result")
+    value = workload.get("parameters", {}).get("methodology_version")
+    if value is None:
+        value = workload.get("producer_schema_version")
+    if value is None:
+        value = document.get("details", {}).get("schema_version")
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError("methodology version is missing")
+except (OSError, ValueError, KeyError, TypeError) as exc:
+    print(f"invalid semantic-prefetch result: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+print(value)
+PY
 }
 
 if ((agent_ab_only == 0)); then
@@ -546,6 +593,7 @@ if ! RELEASE_BENCHMARK_BASELINE_REF="$baseline_ref" \
     RELEASE_BENCHMARK_CODEX_PROVIDER="$provider_id" \
     RELEASE_BENCHMARK_CODEX_PROFILE_CONFIG_HASH="$profile_config_hash" \
     RELEASE_BENCHMARK_SAMPLES="$samples" \
+    RELEASE_BENCHMARK_PREFETCH_SAMPLES="$prefetch_samples" \
     RELEASE_BENCHMARK_SEMANTIC_SAMPLES="$semantic_samples" \
     RELEASE_BENCHMARK_REPETITIONS="$repetitions" \
     RELEASE_BENCHMARK_AGENT_AB_REPETITIONS="$agent_ab_repetitions" \
@@ -591,6 +639,7 @@ manifest = {
             "config_sha256": os.environ["RELEASE_BENCHMARK_CODEX_PROFILE_CONFIG_HASH"],
         },
         "samples": int(os.environ["RELEASE_BENCHMARK_SAMPLES"]),
+        "prefetch_samples": int(os.environ["RELEASE_BENCHMARK_PREFETCH_SAMPLES"]),
         "semantic_index_samples": int(os.environ["RELEASE_BENCHMARK_SEMANTIC_SAMPLES"]),
         "repetitions": int(os.environ["RELEASE_BENCHMARK_REPETITIONS"]),
         "agent_ab_repetitions": int(os.environ["RELEASE_BENCHMARK_AGENT_AB_REPETITIONS"]),
@@ -637,7 +686,7 @@ if ! {
     printf '%s\n' "- Baseline: \`$baseline_ref\` (\`${baseline_revision:0:12}\`)"
     printf '%s\n' "- Candidate: \`${candidate_revision:0:12}\`"
     printf '%s\n' "- Codex profile: \`$codex_profile\` (model \`$model\`, provider \`$provider_id\`)"
-    printf '%s\n' "- Repetitions: effectiveness=$repetitions; agent A/B=$agent_ab_repetitions ($agent_ab_mode); seed: $seed; samples: $samples; semantic-index samples: $semantic_samples"
+    printf '%s\n' "- Repetitions: effectiveness=$repetitions; agent A/B=$agent_ab_repetitions ($agent_ab_mode); seed: $seed; samples: $samples; prefetch samples: $prefetch_samples; semantic-index samples: $semantic_samples"
     printf '%s\n' "- Timeouts: local benchmark=${benchmark_timeout}s (5s cleanup grace); agent A/B=${agent_timeout}s per task"
     if ((agent_ab_only)); then
         printf '%s\n' '- Scope: agent A/B only; other local benchmarks and comparisons were skipped.'
