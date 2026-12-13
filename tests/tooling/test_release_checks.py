@@ -37,6 +37,24 @@ class TestReleaseChecks(unittest.TestCase):
         self.assertEqual(project_metadata["license"], "Apache-2.0")
         self.assertEqual(project_metadata["license-files"], ["LICENSE"])
 
+    def test_distributions_ship_matching_license_files(self):
+        project_paths = [
+            REPOSITORY_ROOT / "pyproject.toml",
+            REPOSITORY_ROOT / "packaging" / "full" / "pyproject.toml",
+            REPOSITORY_ROOT / "packaging" / "lexical" / "pyproject.toml",
+        ]
+        expected_license = (REPOSITORY_ROOT / "LICENSE").read_bytes()
+        for project in project_paths:
+            with project.open("rb") as stream:
+                project_metadata = release_checks.tomllib.load(stream)["project"]
+                license_file_name = project_metadata["license-files"][0]
+
+            self.assertEqual(project_metadata["license"], "Apache-2.0")
+            self.assertEqual(project_metadata["license-files"], ["LICENSE"])
+            self.assertEqual(
+                project.with_name(license_file_name).read_bytes(), expected_license
+            )
+
     def test_distributions_require_setuptools_for_spdx_license(self):
         project_paths = [
             REPOSITORY_ROOT / "pyproject.toml",
@@ -84,6 +102,9 @@ class TestReleaseChecks(unittest.TestCase):
             with project_path.open("rb") as stream:
                 project = release_checks.tomllib.load(stream)["project"]
             self.assertEqual(project["requires-python"], ">=3.11")
+            self.assertEqual(project["license"], "Apache-2.0")
+            self.assertEqual(project["license-files"], ["LICENSE"])
+            self.assertTrue(project_path.with_name("LICENSE").is_file())
             self.assertEqual(
                 {
                     classifier
@@ -105,6 +126,7 @@ class TestReleaseChecks(unittest.TestCase):
             core = temporary / "core.toml"
             core.write_text(
                 '[project]\nname="ephemeral-buffer-mcp-core"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
+                'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
                 '[project.optional-dependencies]\nsemantic=["filelock>=4.3,<5", '
@@ -116,6 +138,7 @@ class TestReleaseChecks(unittest.TestCase):
             full = temporary / "full.toml"
             full.write_text(
                 '[project]\nname="ephemeral-buffer-mcp"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
+                'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["ephemeral-buffer-mcp-core[semantic]==1.2.3"]\n',
                 encoding="utf-8",
@@ -123,10 +146,12 @@ class TestReleaseChecks(unittest.TestCase):
             lexical = temporary / "lexical.toml"
             lexical.write_text(
                 '[project]\nname="ephemeral-buffer-mcp-lexical"\nversion="1.2.2"\nrequires-python=">=3.11"\n'
+                'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
                 'dependencies=["ephemeral-buffer-mcp-core==1.2.3"]\n',
                 encoding="utf-8",
             )
+            (temporary / "LICENSE").write_text("Apache-2.0", encoding="utf-8")
             with self.assertRaisesRegex(
                 ReleaseCheckError, "does not match release version"
             ):
@@ -141,6 +166,10 @@ class TestReleaseChecks(unittest.TestCase):
                 "lexical_name": "ephemeral-buffer-mcp-lexical",
                 "version": "1.2.3",
                 "requires_python": ">=3.11",
+                "license": "Apache-2.0",
+                "license_files": ["LICENSE"],
+                "ship_license": True,
+                "license_contents": None,
                 "classifiers": [
                     "Programming Language :: Python :: 3",
                     "Programming Language :: Python :: 3.11",
@@ -164,35 +193,64 @@ class TestReleaseChecks(unittest.TestCase):
                 "lexical_dependencies": ["ephemeral-buffer-mcp-core==1.2.3"],
             }
             values.update(overrides)
-            core = directory / "core.toml"
+            core_directory = directory / "core"
+            full_directory = directory / "full"
+            lexical_directory = directory / "lexical"
+            for distribution_directory in (
+                core_directory,
+                full_directory,
+                lexical_directory,
+            ):
+                distribution_directory.mkdir()
+
+            core = core_directory / "core.toml"
             core.write_text(
                 f'[project]\nname="{values["core_name"]}"\n'
                 f'version="{values["version"]}"\n'
                 f'requires-python="{values["requires_python"]}"\n'
+                f'license="{values["license"]}"\n'
+                f"license-files={json.dumps(values['license_files'])}\n"
                 f"classifiers={json.dumps(values['classifiers'])}\n"
                 f"dependencies={json.dumps(values['core_dependencies'])}\n"
                 "[project.optional-dependencies]\n"
                 f"semantic={json.dumps(values['semantic_extra'])}\n",
                 encoding="utf-8",
             )
-            full = directory / "full.toml"
+            full = full_directory / "full.toml"
             full.write_text(
                 f'[project]\nname="{values["full_name"]}"\n'
                 f'version="{values["version"]}"\n'
                 f'requires-python="{values["requires_python"]}"\n'
+                f'license="{values["license"]}"\n'
+                f"license-files={json.dumps(values['license_files'])}\n"
                 f"classifiers={json.dumps(values['classifiers'])}\n"
                 f"dependencies={json.dumps(values['full_dependencies'])}\n",
                 encoding="utf-8",
             )
-            lexical = directory / "lexical.toml"
+            lexical = lexical_directory / "lexical.toml"
             lexical.write_text(
                 f'[project]\nname="{values["lexical_name"]}"\n'
                 f'version="{values["version"]}"\n'
                 f'requires-python="{values["requires_python"]}"\n'
+                f'license="{values["license"]}"\n'
+                f"license-files={json.dumps(values['license_files'])}\n"
                 f"classifiers={json.dumps(values['classifiers'])}\n"
                 f"dependencies={json.dumps(values['lexical_dependencies'])}\n",
                 encoding="utf-8",
             )
+            if values["ship_license"]:
+                contents = {
+                    "core": b"Apache-2.0",
+                    "full": b"Apache-2.0",
+                    "lexical": b"Apache-2.0",
+                }
+                contents.update(values["license_contents"] or {})
+                for kind, distribution_directory in (
+                    ("core", core_directory),
+                    ("full", full_directory),
+                    ("lexical", lexical_directory),
+                ):
+                    (distribution_directory / "LICENSE").write_bytes(contents[kind])
             return core, full, lexical
 
         invalid_cases = (
@@ -221,6 +279,13 @@ class TestReleaseChecks(unittest.TestCase):
                 {"classifiers": "Operating System :: MacOS"},
                 "classifiers must be a list",
             ),
+            ({"license": "MIT"}, "license must be the Apache-2.0 expression"),
+            ({"license_files": []}, "must ship only the package LICENSE file"),
+            ({"ship_license": False}, "must include the LICENSE file"),
+            (
+                {"license_contents": {"full": b"Apache-2.0 nonmatching"}},
+                "distribution LICENSE files must have identical contents",
+            ),
             (
                 {"classifiers": ["Operating System :: MacOS"]},
                 "must advertise only macOS and Linux support",
@@ -247,6 +312,17 @@ class TestReleaseChecks(unittest.TestCase):
                     core, full, lexical = write_set(temporary / str(index), **overrides)
                     with self.assertRaisesRegex(ReleaseCheckError, message):
                         validate_distribution_metadata(core, full, lexical, "1.2.3")
+
+            core, full, lexical = write_set(temporary / "unreadable-license")
+            with patch.object(
+                release_checks.Path,
+                "read_bytes",
+                side_effect=OSError("permission denied"),
+            ):
+                with self.assertRaisesRegex(
+                    ReleaseCheckError, "LICENSE file is not readable"
+                ):
+                    validate_distribution_metadata(core, full, lexical, "1.2.3")
 
             with self.assertRaisesRegex(
                 ReleaseCheckError, "unable to read project metadata"

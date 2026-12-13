@@ -17,6 +17,13 @@ from unittest.mock import patch
 import ephemeral_buffer_mcp.logging_utils as logging_utils
 
 
+def strict_json_loads(payload):
+    def reject_constant(token):
+        raise ValueError(f"invalid JSON constant: {token}")
+
+    return json.loads(payload, parse_constant=reject_constant)
+
+
 class TestLoggingUtils(unittest.TestCase):
     def tearDown(self):
         logger = logging.getLogger(f"{logging_utils.LOGGER_NAME}.test_file_logging")
@@ -44,7 +51,7 @@ class TestLoggingUtils(unittest.TestCase):
             finally:
                 os.umask(original_umask)
 
-            record = json.loads(log_path.read_text(encoding="utf-8"))
+            record = strict_json_loads(log_path.read_text(encoding="utf-8"))
             self.assertEqual(record["event"], "test_event")
             self.assertEqual(record["count"], 2)
             self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
@@ -68,7 +75,7 @@ class TestLoggingUtils(unittest.TestCase):
         def reject_constant(token):
             raise ValueError(f"invalid JSON constant: {token}")
 
-        payload = json.loads(formatted, parse_constant=reject_constant)
+        payload = strict_json_loads(formatted)
         self.assertEqual(payload["values"], ["NaN", "Infinity", "-Infinity"])
 
     def test_exception_logging_omits_exception_values_by_default(self):
@@ -98,8 +105,8 @@ class TestLoggingUtils(unittest.TestCase):
             for handler in logger.handlers:
                 handler.flush()
 
-            stderr_record = json.loads(stderr.getvalue())
-            file_record = json.loads(
+            stderr_record = strict_json_loads(stderr.getvalue())
+            file_record = strict_json_loads(
                 (Path(directory) / "events.jsonl").read_text(encoding="utf-8")
             )
             file_mode = stat.S_IMODE((Path(directory) / "events.jsonl").stat().st_mode)
@@ -153,8 +160,8 @@ class TestLoggingUtils(unittest.TestCase):
             for handler in logger.handlers:
                 handler.flush()
 
-            stderr_record = json.loads(stderr.getvalue())
-            file_record = json.loads(
+            stderr_record = strict_json_loads(stderr.getvalue())
+            file_record = strict_json_loads(
                 (Path(directory) / "events.jsonl").read_text(encoding="utf-8")
             )
             file_mode = stat.S_IMODE((Path(directory) / "events.jsonl").stat().st_mode)
@@ -190,7 +197,7 @@ class TestLoggingUtils(unittest.TestCase):
             for handler in logger.handlers:
                 handler.flush()
 
-        record = json.loads(stderr.getvalue())
+        record = strict_json_loads(stderr.getvalue())
         self.assertNotIn(secret, json.dumps(record))
         self.assertNotIn("protected_traceback", record)
 

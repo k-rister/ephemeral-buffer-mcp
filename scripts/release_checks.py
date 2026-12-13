@@ -78,8 +78,13 @@ def validate_distribution_metadata(
         "full": "ephemeral-buffer-mcp",
         "lexical": "ephemeral-buffer-mcp-lexical",
     }
-    projects = {"core": core, "full": full, "lexical": lexical}
-    for kind, project in projects.items():
+    projects = {
+        "core": (core, core_path),
+        "full": (full, full_path),
+        "lexical": (lexical, lexical_path),
+    }
+    license_contents = {}
+    for kind, (project, project_path) in projects.items():
         if project.get("name") != expected_names[kind]:
             raise ReleaseCheckError(
                 f"{kind} distribution must be named {expected_names[kind]!r}"
@@ -93,6 +98,24 @@ def validate_distribution_metadata(
             raise ReleaseCheckError(
                 f"{expected_names[kind]} must require Python >=3.11"
             )
+        if project.get("license") != "Apache-2.0":
+            raise ReleaseCheckError(
+                f"{expected_names[kind]} license must be the Apache-2.0 expression"
+            )
+        if project.get("license-files") != ["LICENSE"]:
+            raise ReleaseCheckError(
+                f"{expected_names[kind]} must ship only the package LICENSE file"
+            )
+        if not project_path.with_name("LICENSE").is_file():
+            raise ReleaseCheckError(
+                f"{expected_names[kind]} must include the LICENSE file"
+            )
+        try:
+            license_contents[kind] = project_path.with_name("LICENSE").read_bytes()
+        except OSError as exc:
+            raise ReleaseCheckError(
+                f"{expected_names[kind]} LICENSE file is not readable"
+            ) from exc
         classifiers = project.get("classifiers", [])
         if not isinstance(classifiers, list):
             raise ReleaseCheckError(
@@ -112,6 +135,10 @@ def validate_distribution_metadata(
             raise ReleaseCheckError(
                 f"{expected_names[kind]} must not advertise Python 3.10 support"
             )
+    if len(set(license_contents.values())) != 1:
+        raise ReleaseCheckError(
+            "distribution LICENSE files must have identical contents"
+        )
 
     core_dependency = f"ephemeral-buffer-mcp-core=={version}"
     semantic_core_dependency = f"ephemeral-buffer-mcp-core[semantic]=={version}"

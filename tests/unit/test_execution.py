@@ -1284,6 +1284,46 @@ class TestPhaseExecutionManager(unittest.TestCase):
             ],
         )
 
+    def test_subreaper_recovery_terminates_descendant_that_appears_after_snapshot(self):
+        calls = []
+
+        def descendants(process_id):
+            calls.append(("descendants", process_id))
+            return {999} if process_id == 789 else set()
+
+        def identity(process_id):
+            calls.append(("identity", process_id))
+            return ("late-child-start", "boot")
+
+        def terminate(process_id, expected_identity=None):
+            calls.append(("terminate", process_id, expected_identity))
+            return True
+
+        with (
+            patch.object(
+                process_control,
+                "process_descendants",
+                side_effect=descendants,
+            ),
+            patch.object(process_control, "_proc_identity", side_effect=identity),
+            patch.object(process_control, "_terminate_pidfd", side_effect=terminate),
+        ):
+            confirmed = process_control._terminate_descendant_snapshot(
+                {789: ("child-start", "boot")}
+            )
+
+        self.assertTrue(confirmed)
+        self.assertEqual(
+            calls,
+            [
+                ("descendants", 789),
+                ("identity", 999),
+                ("terminate", 789, ("child-start", "boot")),
+                ("descendants", 999),
+                ("terminate", 999, ("late-child-start", "boot")),
+            ],
+        )
+
     def test_subreaper_recovery_fails_closed_when_post_cleanup_marker_returns(self):
         phase = {
             "process_id": 123,

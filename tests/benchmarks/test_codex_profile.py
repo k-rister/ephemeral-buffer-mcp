@@ -65,10 +65,18 @@ class TestCodexProfile(unittest.TestCase):
             self.assertNotIn("test-secret-key", json.dumps(identity))
 
             first_hash = identity["config_sha256"]
-            (home / "config.toml").write_text(
-                (home / "config.toml")
-                .read_text(encoding="utf-8")
-                .replace("example.invalid", "changed.invalid"),
+            base_configuration = home / "config.toml"
+            profile_configuration = home / "local-eval.config.toml"
+            base_configuration.write_text(
+                base_configuration.read_text(encoding="utf-8").replace(
+                    "example.invalid", "changed.invalid"
+                ),
+                encoding="utf-8",
+            )
+            profile_configuration.write_text(
+                profile_configuration.read_text(encoding="utf-8").replace(
+                    "custom-model-v1", "changed-model-v1"
+                ),
                 encoding="utf-8",
             )
             self.assertNotEqual(
@@ -99,6 +107,26 @@ class TestCodexProfile(unittest.TestCase):
             key_file.chmod(0)
             with self.assertRaisesRegex(ValueError, "API key file"):
                 self._validate(home, key_file)
+
+    def test_key_reader_rejects_malformed_key_content_without_exposing_it(self):
+        malformed_contents = (
+            b"\xff\xfe invalid utf-8",
+            b"valid-prefix\x00invalid-nul",
+            b"first-line\nsecond-line",
+            b"first-line\rsecond-line",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key_file = root / "api-key"
+            for content in malformed_contents:
+                with self.subTest(content=content):
+                    key_file.write_bytes(content)
+                    with self.assertRaises(ValueError) as caught:
+                        read_api_key(str(key_file))
+                    self.assertEqual(
+                        str(caught.exception),
+                        "API key file must be readable and nonempty",
+                    )
 
     def test_rejects_missing_profile_mismatched_env_key_and_openai_auth(self):
         with tempfile.TemporaryDirectory() as directory:

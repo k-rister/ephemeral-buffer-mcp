@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -130,7 +130,21 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
         )
 
     def test_measure_once_unregisters_its_indexing_observer(self):
-        engine = EphemeralEngine(
+        class ObservableIndexingEngine(EphemeralEngine):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.active_indexing_observers = set()
+
+            @contextmanager
+            def observe_semantic_indexing(self, observer):
+                self.active_indexing_observers.add(observer)
+                try:
+                    with super().observe_semantic_indexing(observer):
+                        yield
+                finally:
+                    self.active_indexing_observers.discard(observer)
+
+        engine = ObservableIndexingEngine(
             max_captures=1,
             embedding_warmup=False,
             semantic_prefetch=False,
@@ -138,7 +152,7 @@ class TestSemanticIndexBenchmark(unittest.TestCase):
         try:
             measurement = benchmark_semantic_index.measure_once(engine, 8)
             self.assertGreater(measurement["semantic_index_seconds"], 0)
-            self.assertEqual(engine._semantic_index._indexing_observers, {})
+            self.assertEqual(engine.active_indexing_observers, set())
         finally:
             engine.shutdown()
 

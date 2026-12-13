@@ -295,7 +295,8 @@ class TestToolInstrumentation(unittest.TestCase):
             ),
         ):
             result = capture_tools._socket_capture_text(
-                "private content", __ingest_metadata={"source": "socket"}
+                "private content\nprivate command",
+                __ingest_metadata={"source": "socket"},
             )
 
         payload = json.loads(result)
