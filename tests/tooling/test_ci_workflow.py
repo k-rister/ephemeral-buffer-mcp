@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
+from pathlib import Path
 
 import ephemeral_buffer_mcp.server as server
 from tests.paths import REPOSITORY_ROOT
@@ -16,6 +18,7 @@ from tests.paths import REPOSITORY_ROOT
 CI_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "release.yml"
 RELEASE_BENCHMARK_SCRIPT = REPOSITORY_ROOT / "scripts" / "collect-release-benchmarks.sh"
+TIMEOUT_RUNNER = REPOSITORY_ROOT / "scripts" / "run_with_timeout.py"
 AGENT_AB_RUNNER = REPOSITORY_ROOT / "benchmarks" / "run_agent_ab_experiment.sh"
 AGENT_AB_REPORTER = REPOSITORY_ROOT / "benchmarks" / "render_agent_ab_report.py"
 TOOL_REFERENCE = REPOSITORY_ROOT / "docs" / "tool-reference.md"
@@ -343,7 +346,7 @@ class TestCiWorkflow(unittest.TestCase):
                 timeout=30,
             )
 
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             with open(
                 os.path.join(output_directory, "STATUS.tsv"), encoding="utf-8"
             ) as stream:
@@ -368,6 +371,241 @@ class TestCiWorkflow(unittest.TestCase):
             self.assertIn("benchmarks.benchmark_relevance", invocations)
             self.assertIn("benchmark_baseline.json", invocations)
             self.assertIn("benchmark_relevance_baseline.json", invocations)
+
+    def test_release_collector_handles_prefetch_methodology_transition(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            repository = root / "repository"
+            scripts = repository / "scripts"
+            benchmarks = repository / "benchmarks"
+            data = benchmarks / "data"
+            scripts.mkdir(parents=True)
+            data.mkdir(parents=True)
+            shutil.copyfile(
+                RELEASE_BENCHMARK_SCRIPT, scripts / RELEASE_BENCHMARK_SCRIPT.name
+            )
+            shutil.copyfile(TIMEOUT_RUNNER, scripts / TIMEOUT_RUNNER.name)
+
+            prefetch_source = textwrap.dedent(
+                """
+                import json, pathlib, sys
+                args = sys.argv[1:]
+                result_path = pathlib.Path(args[args.index('--result') + 1])
+                output_path = pathlib.Path(args[args.index('--output') + 1])
+                samples = int(args[args.index('--samples') + 1])
+                methodology = {METHODOLOGY}
+                document = {
+                    'workload': {
+                        'name': 'semantic-prefetch',
+                        'parameters': {'methodology_version': methodology},
+                        'producer_schema_version': methodology,
+                        'details': {'schema_version': methodology},
+                    },
+                    'details': {'schema_version': methodology},
+                }
+                result_path.write_text(json.dumps(document), encoding='utf-8')
+                output_path.write_text(json.dumps({'samples': samples}), encoding='utf-8')
+                """
+            )
+            (benchmarks / "benchmark_prefetch.py").write_text(
+                prefetch_source.replace("{METHODOLOGY}", "1"), encoding="utf-8"
+            )
+
+            def git(*arguments):
+                return subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git("init", "--quiet")
+            git("config", "user.name", "CI test")
+            git("config", "user.email", "ci-test@example.invalid")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "old prefetch methodology")
+            baseline_revision = git("rev-parse", "HEAD")
+
+            (benchmarks / "benchmark_prefetch.py").write_text(
+                prefetch_source.replace("{METHODOLOGY}", "3"), encoding="utf-8"
+            )
+            (benchmarks / "compare_workload_results.py").write_text(
+                textwrap.dedent(
+                    """
+                    import pathlib, sys
+                    args = sys.argv[1:]
+                    output = pathlib.Path(args[args.index('--output') + 1])
+                    output.write_text('{}', encoding='utf-8')
+                    """
+                ),
+                encoding="utf-8",
+            )
+            git("add", ".")
+            git("commit", "--quiet", "-m", "new prefetch methodology")
+
+            fake_python = root / "python"
+            fake_python_log = root / "python.log"
+            fake_python.write_text(
+                textwrap.dedent(
+                    """
+                    #!/usr/bin/env python3
+                    import json, os, runpy, subprocess, sys
+                    if 'benchmarks.codex_profile' in sys.argv:
+                        print(json.dumps({'name': 'local-eval', 'model_id': 'test-model', 'provider_id': 'self_hosted', 'config_sha256': 'sha256:' + 'a' * 64}))
+                        raise SystemExit(0)
+                    if sys.argv[1:2] == ['-']:
+                        sys.argv = ['-', *sys.argv[2:]]
+                        exec(compile(sys.stdin.read(), '<stdin>', 'exec'))
+                        raise SystemExit(0)
+                    if sys.argv[1:2] == ['-c']:
+                        print(os.path.realpath(sys.argv[3]))
+                        raise SystemExit(0)
+                    if sys.argv[1].endswith('run_with_timeout.py'):
+                        separator = sys.argv.index('--')
+                        raise SystemExit(subprocess.run(sys.argv[separator + 1:]).returncode)
+                        raise SystemExit(0)
+                    with open(os.environ['FAKE_PYTHON_LOG'], 'a', encoding='utf-8') as log:
+                        log.write(json.dumps(sys.argv[1:]) + '\\n')
+                    if '-m' not in sys.argv:
+                        raise SystemExit(0)
+                    module = sys.argv[2] if sys.argv[1] == '-m' else sys.argv[3]
+                    runpy.run_module(module, run_name='__main__')
+                    """
+                ).lstrip(),
+                encoding="utf-8",
+            )
+            fake_python.chmod(0o700)
+            codex_home = root / "codex-home"
+            binary_directory = root / "bin"
+            codex_home.mkdir()
+            binary_directory.mkdir()
+            fake_codex = binary_directory / "codex"
+            fake_codex.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_codex.chmod(0o700)
+            profile_environment = _write_codex_test_profile(
+                codex_home, root / "api-key"
+            )
+            output_directory = root / "bundle"
+            environment = os.environ.copy()
+            environment.update(
+                {
+                    "PYTHON_BIN": str(fake_python),
+                    "FAKE_PYTHON_LOG": str(fake_python_log),
+                    "CODEX_HOME": str(codex_home),
+                    "PATH": str(binary_directory)
+                    + os.pathsep
+                    + environment.get("PATH", ""),
+                    **profile_environment,
+                }
+            )
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(scripts / RELEASE_BENCHMARK_SCRIPT.name),
+                    "--baseline-ref",
+                    baseline_revision,
+                    "--output-dir",
+                    str(output_directory),
+                    "--samples",
+                    "1",
+                    "--repetitions",
+                    "1",
+                    "--agent-ab-repetitions",
+                    "1",
+                ],
+                cwd=repository,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+            if result.returncode != 0:
+                logs = "".join(
+                    path.read_text(encoding="utf-8")
+                    for path in (output_directory / "logs").glob("*")
+                    if path.is_file()
+                )
+                self.fail(result.stdout + result.stderr + logs)
+            statuses = (output_directory / "STATUS.tsv").read_text(encoding="utf-8")
+            methodology_values = (
+                json.loads(
+                    (
+                        output_directory / "baseline/results/prefetch.result.json"
+                    ).read_text(encoding="utf-8")
+                )["workload"]["parameters"]["methodology_version"],
+                json.loads(
+                    (
+                        output_directory / "candidate/results/prefetch.result.json"
+                    ).read_text(encoding="utf-8")
+                )["workload"]["parameters"]["methodology_version"],
+            )
+            self.assertEqual(methodology_values, (1, 3), statuses)
+            self.assertIn(
+                "skipped\tcompare-prefetch\t-\t"
+                "semantic-prefetch methodology mismatch: baseline=1 candidate=3",
+                statuses,
+            )
+            assert (
+                output_directory / "baseline/results/prefetch.result.json"
+            ).is_file()
+            assert (
+                output_directory / "candidate/results/prefetch.result.json"
+            ).is_file()
+            manifest = json.loads(
+                (output_directory / "manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["configuration"]["prefetch_samples"], 6)
+
+            invocations = [
+                json.loads(line)
+                for line in fake_python_log.read_text(encoding="utf-8").splitlines()
+            ]
+            prefetch_runs = [
+                item
+                for item in invocations
+                if item[:2] == ["-m", "benchmarks.benchmark_prefetch"]
+            ]
+            self.assertEqual(len(prefetch_runs), 2)
+            for invocation in prefetch_runs:
+                self.assertEqual(invocation[invocation.index("--samples") + 1], "6")
+
+            policy_comparisons = [
+                item
+                for item in invocations
+                if item[:2] == ["-m", "benchmarks.compare_workload_results"]
+                and any("prefetch.result.json" in value for value in item)
+            ]
+            self.assertEqual(len(policy_comparisons), 2)
+            self.assertFalse(
+                any(
+                    "baseline/results/prefetch.result.json" in " ".join(item)
+                    and "candidate/results/prefetch.result.json" in " ".join(item)
+                    for item in policy_comparisons
+                )
+            )
+
+    def test_release_collector_rejects_odd_prefetch_samples(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            script = Path(temporary_directory) / "collect-release-benchmarks.sh"
+            shutil.copyfile(RELEASE_BENCHMARK_SCRIPT, script)
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(script),
+                    "--baseline-ref",
+                    "ignored",
+                    "--prefetch-samples",
+                    "5",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--prefetch-samples must be even", result.stderr)
 
     def test_agent_ab_runner_requires_profile_before_generating_fixture(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
