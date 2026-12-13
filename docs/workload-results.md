@@ -195,13 +195,15 @@ candidate each select a single run, those two runs pair even though their ids
 differ, which compares two configurations recorded in the same document:
 
 For semantic-prefetch timing, run `benchmark_prefetch.py` once. It measures
-prefetch off and on with the same synthetic 256-line workload. Each mode creates
-six fresh engines—one unmeasured warmup engine and five engines that contribute
-measured samples—then reports median ingest, first-search, and subsequent search
-times. Measured pairs alternate the lazy/prefetch order; producer schema 2
-records that methodology version, warmup count, and ordering in the result
-metadata, and comparison rejects a direct pairing with a different methodology
-version. First-search time includes any wait for background indexing.
+prefetch off and on with the same synthetic 256-line workload. Required even
+sample counts create an equal number of alternating lazy/prefetch and
+prefetch/lazy blocks. The default six measured samples give each mode seven
+fresh engines—one unmeasured warmup engine and six engines that contribute
+measured samples—then report median ingest, first-search, and subsequent search
+times. Producer schema 2 records methodology version 3, warmup count, and
+ordering in the result metadata, and comparison rejects a direct pairing with a
+different methodology version. First-search time includes any wait for
+background indexing.
 
 ```bash
 # Agent configurations: control versus MCP in one A/B summary, or two
@@ -212,7 +214,7 @@ version. First-search time includes any wait for background indexing.
   --select mode=mcp --metric input_tokens --metric output_tokens --metric wall_time_seconds --metric tool_calls
 
 # Semantic-prefetch policies: compare phase medians for the same synthetic workload.
-.venv/bin/python -m benchmarks.benchmark_prefetch --line-count 256 --samples 5 --result semantic-prefetch.result.json
+.venv/bin/python -m benchmarks.benchmark_prefetch --line-count 256 --samples 6 --result semantic-prefetch.result.json
 .venv/bin/python -m benchmarks.compare_workload_results semantic-prefetch.result.json#prefetch-off semantic-prefetch.result.json#prefetch-on \
   --metric ingest --metric first_search --metric subsequent_search --statistic median
 

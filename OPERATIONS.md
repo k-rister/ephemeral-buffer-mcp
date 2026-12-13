@@ -259,13 +259,16 @@ by the capture limit because eviction removes queued work. Semantic and hybrid
 search wait for an active job, index a still-queued capture on a dedicated
 thread instead of waiting behind older work, and retry failed jobs the same
 way, preserving the lazy path as the correctness fallback. Explicit cleanup
-drops queued work and lets running jobs finish. Graceful stdio shutdown or
-Python exception unwinding stops new admission, requests Unix socket-listener
-shutdown, closes the service context to cancel owned command and
-durable-execution work, and then waits for the socket thread and path cleanup
-within the same grace period. An external `SIGTERM` or `SIGKILL` does not
-invoke these Python hooks, so a supervisor must request or reproduce that
-cleanup if a graceful process exit is required. Another service
+drops queued work and lets running jobs finish. After socket startup succeeds
+and `_run_server()` takes listener ownership, graceful stdio shutdown or Python
+exception unwinding stops new admission, requests Unix socket-listener shutdown,
+closes the service context to cancel owned command and durable-execution work,
+and then waits for the socket thread and path cleanup within the same grace
+period. A required-socket startup failure raises before that ownership block,
+so it does not request listener shutdown or wait for path cleanup. An external
+`SIGTERM` or `SIGKILL` does not invoke these Python hooks, so a supervisor must
+request or reproduce that cleanup if a graceful process exit is required.
+Another service
 context's admitted work does
 not delay its shutdown or private state cleanup. Shutdown reports active work
 that remains after that bound. Running native

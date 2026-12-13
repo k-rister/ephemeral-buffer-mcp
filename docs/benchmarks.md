@@ -114,20 +114,21 @@ optional, not a required pull-request check.
 Compare lazy semantic indexing with the default asynchronous prefetch:
 ```bash
 EPHEMERAL_TEST_EMBEDDINGS=1 .venv/bin/python -m benchmarks.benchmark_prefetch \
-  --line-count 256 --samples 5 --output benchmark-prefetch.json
+  --line-count 256 --samples 6 --output benchmark-prefetch.json
 ```
 The prefetch harness reports ingestion, first semantic search, and subsequent
 semantic search medians for both modes. Prefetch can reduce first-query latency
 when work completes during ingestion, while adding bounded background resource
-use. The harness warms both modes once before measured samples and alternates
-the lazy/prefetch order in each sample pair; warmups are excluded from medians.
-Producer schema 2 records that methodology in `methodology`, and comparison
-tooling rejects direct pairing with an older differently measured result.
+use. The harness warms both modes once before measured samples, requires an
+even sample count, and alternates the lazy/prefetch order in each sample pair;
+warmups are excluded from medians. Producer schema 2 records methodology
+version 3 in `methodology`, and comparison tooling rejects direct pairing with
+an older differently measured result.
 In the release-preparation 256-line Linux run, first-search median changed
 from 0.435 seconds without prefetch to 0.425 seconds with it, while ingestion
-changed from 1.19 ms to 1.63 ms. That run predates schema 2, so retain its
-numbers as historical diagnostic evidence rather than directly comparable
-schema-2 measurements or a guaranteed improvement.
+changed from 1.19 ms to 1.63 ms. That run predates methodology version 3, so
+retain its numbers as historical diagnostic evidence rather than directly
+comparable current-methodology measurements or a guaranteed improvement.
 
 Measure semantic indexing cost and first hybrid-search latency by capture size:
 ```bash

@@ -13,9 +13,9 @@ import benchmarks.workload_results as wr
 from ephemeral_buffer_mcp.engine import EphemeralEngine
 
 SCHEMA_VERSION = 2
-METHODOLOGY_VERSION = 2
+METHODOLOGY_VERSION = 3
 WARMUP_ENGINES_PER_MODE = 1
-MEASUREMENT_ORDER = "alternating-lazy-prefetch"
+MEASUREMENT_ORDER = "balanced-lazy-prefetch-pairs"
 
 
 def _fixture(line_count: int) -> str:
@@ -60,6 +60,8 @@ def run_benchmark(line_count: int, samples: int) -> dict[str, Any]:
         raise ValueError("line_count must be positive")
     if samples < 1:
         raise ValueError("samples must be positive")
+    if samples % 2 != 0:
+        raise ValueError("samples must be even to balance lazy/prefetch order")
     for prefetch in (False, True):
         _measure(prefetch, line_count)
     records = []
@@ -144,7 +146,7 @@ def workload_result(result: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--line-count", type=int, default=256)
-    parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--samples", type=int, default=6)
     parser.add_argument("--output", type=Path)
     wr.add_result_argument(parser)
     args = parser.parse_args()
