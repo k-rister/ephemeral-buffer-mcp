@@ -9259,12 +9259,14 @@ class TestSocketServerStartup(unittest.TestCase):
         class FakeThread:
             def __init__(self):
                 self.alive = False
+                self.join_calls = []
 
             def start(self):
                 self.started = True
                 self.alive = True
 
             def join(self, timeout=None):
+                self.join_calls.append(timeout)
                 self.alive = False
 
             def is_alive(self):
@@ -9273,6 +9275,7 @@ class TestSocketServerStartup(unittest.TestCase):
         fake_thread = FakeThread()
         mcp_app = SimpleNamespace(run=Mock())
         created_contexts = []
+        cleanup_events = []
 
         def create_mcp_app(context):
             created_contexts.append(context)
@@ -9287,7 +9290,11 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(server, "SETTINGS", runtime_settings),
             patch.object(socket_transport, "SETTINGS", runtime_settings),
             patch.object(server.DEFAULT_SERVICES, "start"),
-            patch.object(server.DEFAULT_SERVICES, "close"),
+            patch.object(
+                server.DEFAULT_SERVICES,
+                "close",
+                side_effect=lambda: cleanup_events.append("close"),
+            ) as close_services,
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", ReadyEvent()),
             patch.object(
                 socket_transport.threading, "Thread", return_value=fake_thread
@@ -9298,17 +9305,39 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 mcp_transport, "_refresh_mcp_instructions"
             ) as refresh_instructions,
+            patch.object(
+                socket_transport,
+                "request_socket_server_stop",
+                side_effect=lambda thread, shutdown_deadline: cleanup_events.append(
+                    ("request-stop", thread, shutdown_deadline)
+                ),
+            ),
+            patch.object(
+                socket_transport,
+                "stop_socket_server",
+                side_effect=lambda thread, **kwargs: (
+                    cleanup_events.append(("stop", thread, kwargs)),
+                    thread.join(),
+                ),
+            ),
         ):
             with self.assertRaises(SystemExit) as raised:
                 runpy.run_module("ephemeral_buffer_mcp.server", run_name="__main__")
 
         self.assertTrue(fake_thread.started)
+        self.assertFalse(fake_thread.alive)
+        self.assertEqual(fake_thread.join_calls, [None])
         self.assertEqual(raised.exception.code, 0)
         self.assertEqual(len(created_contexts), 1)
         self.assertIs(created_contexts[0], server.DEFAULT_SERVICES)
         self.assertIs(socket_transport.DEFAULT_SERVICES, server.DEFAULT_SERVICES)
         refresh_instructions.assert_called_once_with(mcp_app, server.DEFAULT_SERVICES)
         mcp_app.run.assert_called_once_with()
+        close_services.assert_called_once_with()
+        self.assertEqual(len(cleanup_events), 3)
+        self.assertEqual(cleanup_events[0][1], fake_thread)
+        self.assertEqual(cleanup_events[1], "close")
+        self.assertEqual(cleanup_events[2][1], fake_thread)
 
     def test_module_entrypoint_rejects_missing_required_isolation(self):
         with (

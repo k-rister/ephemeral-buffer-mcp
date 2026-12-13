@@ -80,7 +80,7 @@ boundaries where relevant.
 
 ## CI and release checks
 
-CI covers Python 3.11 and 3.12, checks the supported MCP SDK range, enforces
+CI covers Python 3.11 and 3.12, checks the pinned supported MCP SDK, enforces
 runtime coverage, audits dependencies, and builds and smoke-tests the package.
 The Python 3.11 lane audits the exact installed environment, while Python 3.12
 audits its hashed lock. The exact local validation commands are in

@@ -438,7 +438,7 @@ optional `idempotency_key` is persisted as an audit identifier, not as a
 claim that the external system deduplicates requests. Keep the state directory
 access-controlled because it contains the stored commands and bounded output.
 
-Execution record schema v2 validates the record version and recovery-critical
+Execution record schema v3 validates the record version and recovery-critical
 fields before recovery can inspect or signal processes. Known v1 records are
 normalized in memory through the v1 compatibility adapter; reading them does
 not rewrite their files. Unknown schema versions and malformed records stay on
@@ -961,7 +961,7 @@ response states for each source: phrase matched, successful response without a
 phrase match, and no successful response. Phrase matching case-folds text,
 normalizes whitespace, and checks phrase boundaries. No successful response
 does not establish whether the tool was called, and phrase absence does not
-establish semantic irrelevance. The analyzer reads records from versions 1 through 14; a missing
+establish semantic irrelevance. The analyzer reads records from versions 1 through 15; a missing
 version field is treated as version 1. Data-path and provider metrics absent
 from older records are reported as unavailable, not zero. Criterion-level
 scores are unavailable for versions 1 through 6; task-success and affirmative

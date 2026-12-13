@@ -9,6 +9,7 @@ description = "Full-featured Ephemeral Buffer MCP server with hybrid search"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Karl Rister", email = "krister@redhat.com" }]
 classifiers = [
     "Development Status :: 4 - Beta",

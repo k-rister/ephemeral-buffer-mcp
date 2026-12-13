@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import copy
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
@@ -772,8 +773,15 @@ class TestCodexAgentRunner(unittest.TestCase):
         self.assertAlmostEqual(
             metadata["timing"]["duration_seconds"], record["duration_seconds"]
         )
-        self.assertRegex(metadata["timing"]["started_at"], r"^2026-.*Z$")
-        self.assertRegex(metadata["timing"]["ended_at"], r"^2026-.*Z$")
+        started_at = datetime.fromisoformat(metadata["timing"]["started_at"])
+        ended_at = datetime.fromisoformat(metadata["timing"]["ended_at"])
+        now = datetime.now(timezone.utc)
+        self.assertEqual(started_at.tzinfo, timezone.utc)
+        self.assertEqual(ended_at.tzinfo, timezone.utc)
+        self.assertGreaterEqual(
+            started_at, now.replace(microsecond=0) - timedelta(days=1)
+        )
+        self.assertGreaterEqual(ended_at, started_at)
         self.assertNotIn("TARGETED_SIGNAL", json.dumps(record))
 
     def test_failure_trace_write_error_does_not_change_task_result(self):

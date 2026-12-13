@@ -129,6 +129,8 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   persistent state, bounded output, quotas, and lifecycle.
 - `process_control.py` — tracks process identity and safely cleans up or recovers
   command process groups for durable execution.
+- `process_tree.py` — reads procfs-based process ancestry and identity without
+  sending signals; durable recovery uses it to recognize descendants safely.
 - `capture_utils.py` — runs bounded commands and reads bounded files, including
   process cleanup for command capture.
 

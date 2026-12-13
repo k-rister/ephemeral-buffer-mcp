@@ -738,7 +738,7 @@ task scoring, even if they repeat a signal marker.
 Review prompts, fixtures, and generated records for privacy before sharing;
 the runner does not persist transcripts in its records output.
 
-Runner records use version 14. Version 7 added `criterion_passes`, ordered
+Runner records use version 15. Version 7 added `criterion_passes`, ordered
 booleans for the task's required answer criteria, including literal phrases and
 typed line numbers. Summary indexes are one-based and scoped to the task ID and
 fixture version. Criterion text and final answers are not stored. Empty or

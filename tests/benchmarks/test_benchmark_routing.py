@@ -138,7 +138,24 @@ class TestRoutingBenchmark(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_benchmark((1,), samples=0)
         # Sizes become run IDs, so a repeated size is rejected before any work runs.
-        with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
+        with (
+            self.assertRaisesRegex(ValueError, "must not contain duplicates"),
+            patch.object(
+                benchmark_routing,
+                "_measure_direct",
+                side_effect=AssertionError("direct work must not start"),
+            ),
+            patch.object(
+                benchmark_routing,
+                "_measure_captured",
+                side_effect=AssertionError("captured work must not start"),
+            ),
+            patch.object(
+                benchmark_routing,
+                "EphemeralEngine",
+                side_effect=AssertionError("engine must not start"),
+            ),
+        ):
             run_benchmark((2, 2), samples=1)
 
     def test_workload_result_reports_one_run_per_profile(self):

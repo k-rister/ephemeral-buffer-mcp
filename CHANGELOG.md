@@ -106,6 +106,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   the release benchmark collector to their physical repository paths.
 - Use SPDX license metadata and an explicit license-files list for the core
   distribution, and require setuptools 77 or newer to build it.
+- Copy the Apache-2.0 LICENSE into the full and lexical distributions and
+  require packaged license files to be byte-identical during release
+  validation.
 - Run release Git checks from the repository root so unrelated clean repositories cannot
   satisfy tag and ancestry guardrails.
 - Allow dependency-audit exceptions to be scoped by canonical ASCII Python versions
