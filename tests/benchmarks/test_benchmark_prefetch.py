@@ -12,14 +12,14 @@ from benchmarks.benchmark_prefetch import run_benchmark, workload_result
 
 class TestPrefetchBenchmark(unittest.TestCase):
     def test_benchmark_reports_both_modes(self):
-        result = run_benchmark(line_count=4, samples=1)
+        result = run_benchmark(line_count=4, samples=2)
         self.assertEqual(result["schema_version"], 2)
         self.assertEqual(
             result["methodology"],
             {
-                "version": 2,
+                "version": 3,
                 "warmup_engines_per_mode": 1,
-                "measurement_order": "alternating-lazy-prefetch",
+                "measurement_order": "balanced-lazy-prefetch-pairs",
             },
         )
         self.assertEqual(set(result["summaries"]), {"false", "true"})
@@ -36,6 +36,10 @@ class TestPrefetchBenchmark(unittest.TestCase):
             run_benchmark(line_count=0, samples=1)
         with self.assertRaises(ValueError):
             run_benchmark(line_count=1, samples=0)
+        with self.assertRaisesRegex(
+            ValueError, "samples must be even to balance lazy/prefetch order"
+        ):
+            run_benchmark(line_count=4, samples=5)
 
     def test_benchmark_warms_both_modes_and_balances_measurement_order(self):
         calls = []
@@ -69,7 +73,7 @@ class TestPrefetchBenchmark(unittest.TestCase):
         self.assertEqual(result["summaries"]["true"]["first_search_seconds"], 2.0)
 
     def test_workload_result_reports_a_phase_timeline_per_mode(self):
-        result = workload_result(run_benchmark(line_count=4, samples=1))
+        result = workload_result(run_benchmark(line_count=4, samples=2))
         self.assertEqual(result["workload"]["name"], "semantic-prefetch")
         self.assertEqual(
             [item["id"] for item in result["runs"]], ["prefetch-off", "prefetch-on"]
@@ -86,10 +90,10 @@ class TestPrefetchBenchmark(unittest.TestCase):
                 "producer": "benchmark_prefetch.py",
                 "parameters": {
                     "line_count": 4,
-                    "samples": 1,
-                    "methodology_version": 2,
+                    "samples": 2,
+                    "methodology_version": 3,
                     "warmup_engines_per_mode": 1,
-                    "measurement_order": "alternating-lazy-prefetch",
+                    "measurement_order": "balanced-lazy-prefetch-pairs",
                 },
                 "producer_schema_version": 2,
             },
@@ -99,7 +103,7 @@ class TestPrefetchBenchmark(unittest.TestCase):
                 [entry["name"] for entry in item["phases"]],
                 ["ingest", "first_search", "subsequent_search"],
             )
-            self.assertTrue(all(entry["samples"] == 1 for entry in item["phases"]))
+            self.assertTrue(all(entry["samples"] == 2 for entry in item["phases"]))
 
     def test_result_flag_emits_json_on_stdout(self):
         argv = [
@@ -107,7 +111,7 @@ class TestPrefetchBenchmark(unittest.TestCase):
             "--line-count",
             "2",
             "--samples",
-            "1",
+            "2",
             "--result",
             "-",
             "--experiment",
