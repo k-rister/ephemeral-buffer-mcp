@@ -7284,7 +7284,7 @@ class TestSocketServerStartup(unittest.TestCase):
         with patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None):
             socket_transport.stop_socket_server(None)
 
-    def test_stop_socket_server_honors_request_during_delayed_startup(self):
+    def test_stop_socket_server_without_thread_honors_delayed_startup(self):
         startup_event = threading.Event()
         startup_delay = threading.Event()
 
@@ -7354,16 +7354,11 @@ class TestSocketServerStartup(unittest.TestCase):
         ):
             socket_thread = socket_transport.start_socket_server()
             stop_state = socket_thread._socket_stop_state
-            stopper = threading.Thread(
-                target=socket_transport.stop_socket_server,
-                args=(socket_thread,),
-            )
-            stopper.start()
-            self.assertTrue(stop_state.requested.wait(timeout=5))
+            socket_transport.stop_socket_server(None)
+            self.assertTrue(stop_state.requested.is_set())
             startup_delay.set()
-            stopper.join(timeout=5)
+            socket_thread.join(timeout=5)
 
-            self.assertFalse(stopper.is_alive())
             self.assertFalse(socket_thread.is_alive())
             self.assertTrue(listener.closed)
             self.assertEqual(socket_transport._socket_lifecycle(), ("stopped", None))
@@ -7541,11 +7536,15 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertEqual(unlink_calls, [True])
             self.assertLess(stop_elapsed, 2.0)
 
-    def test_failed_generation_cleanup_does_not_clear_replacement_stop_request(self):
+    def test_failed_generation_cleanup_preserves_replacement_ready_state_and_stop_request(
+        self,
+    ):
         old_reached_failed = threading.Event()
         allow_old_finally = threading.Event()
         replacement_started = threading.Event()
         allow_replacement_startup = threading.Event()
+        replacement_serving = threading.Event()
+        allow_replacement_exit = threading.Event()
         original_set_state = socket_transport._set_socket_state
 
         class Listener:
@@ -7555,7 +7554,7 @@ class TestSocketServerStartup(unittest.TestCase):
 
             def close(self):
                 self.closed = True
-                self.stopped.set()
+                allow_replacement_exit.set()
 
             async def __aenter__(self):
                 return self
@@ -7564,7 +7563,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 return False
 
             async def serve_forever(self):
-                await self.stopped.wait()
+                replacement_serving.set()
+                while not self.stopped.is_set():
+                    await asyncio.sleep(0.01)
 
         listener = Listener()
         socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
@@ -7661,13 +7662,22 @@ class TestSocketServerStartup(unittest.TestCase):
             )
             self.assertTrue(replacement_stop_state.requested.is_set())
 
+            allow_replacement_startup.set()
+            self.assertTrue(replacement_serving.wait(timeout=5))
+
+            self.assertTrue(replacement_thread.is_alive())
+            self.assertEqual(socket_transport._socket_lifecycle(), ("ready", None))
+
             allow_old_finally.set()
             old_thread.join(timeout=5)
             self.assertFalse(old_thread.is_alive())
             self.assertTrue(replacement_stop_state.requested.is_set())
             self.assertEqual(replacement_stop_state.deadline, shutdown_deadline)
+            self.assertEqual(socket_transport._socket_lifecycle(), ("ready", None))
 
-            allow_replacement_startup.set()
+            self.assertTrue(allow_replacement_exit.wait(timeout=5))
+            self.assertTrue(listener.closed)
+            listener.stopped.set()
             replacement_thread.join(timeout=5)
             self.assertFalse(replacement_thread.is_alive())
             self.assertTrue(listener.closed)

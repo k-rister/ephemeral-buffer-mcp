@@ -83,11 +83,10 @@ class _SocketServerStopState:
             self.callback = callback
             return self.requested.is_set()
 
-    def request_stop(self, shutdown_deadline, *, mark_requested):
+    def request_stop(self, shutdown_deadline):
         with self.lock:
             self.deadline = shutdown_deadline
-            if mark_requested:
-                self.requested.set()
+            self.requested.set()
             return self.callback
 
     def snapshot_deadline(self):
@@ -106,6 +105,7 @@ class _SocketServerStopState:
 
 _SOCKET_SERVER_STOP_LOCK = threading.Lock()
 _SOCKET_SERVER_STOP_STATE: _SocketServerStopState | None = None
+_SOCKET_READY_STOP_STATE: _SocketServerStopState | None = None
 
 if _SOCKET_STATE == "disabled":
     _SOCKET_STARTUP_EVENT.set()
@@ -126,6 +126,27 @@ def _set_socket_state(state, failure=None):
 def _socket_lifecycle():
     with _SOCKET_STATE_LOCK:
         return _SOCKET_STATE, _SOCKET_FAILURE
+
+
+def _set_socket_ready_state(stop_state):
+    global _SOCKET_STATE, _SOCKET_FAILURE, _SOCKET_READY_STOP_STATE
+    with _SOCKET_STATE_LOCK:
+        _SOCKET_READY_STOP_STATE = stop_state
+        _SOCKET_STATE = "ready"
+        _SOCKET_FAILURE = None
+        _SOCKET_STARTUP_EVENT.set()
+
+
+def _set_socket_stopped_state(stop_state):
+    global _SOCKET_STATE, _SOCKET_FAILURE, _SOCKET_READY_STOP_STATE
+    with _SOCKET_STATE_LOCK:
+        if _SOCKET_READY_STOP_STATE is not stop_state:
+            return
+        _SOCKET_READY_STOP_STATE = None
+        if _SOCKET_STATE == "ready":
+            _SOCKET_STATE = "stopped"
+            _SOCKET_FAILURE = None
+            _SOCKET_STARTUP_EVENT.set()
 
 
 def _socket_identity(path):
@@ -712,7 +733,7 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                 if stop_requested:
                     request_stop()
                 try:
-                    _set_socket_state("ready")
+                    _set_socket_ready_state(stop_state)
                     _SOCKET_STARTUP_GATED = False
                     await server.serve_forever()
                     await _drain_socket_client_tasks(stop_state.snapshot_deadline())
@@ -761,8 +782,7 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                 if _SOCKET_SERVER_STOP_STATE is stop_state:
                     _SOCKET_SERVER_STOP_STATE = None
             stop_state.clear_request()
-            if _socket_lifecycle()[0] == "ready":
-                _set_socket_state("stopped")
+            _set_socket_stopped_state(stop_state)
 
 
 async def _drain_socket_client_tasks(deadline: float | None):
@@ -870,9 +890,7 @@ def request_socket_server_stop(
     if thread_stop_state is None:
         return
 
-    stop_callback = thread_stop_state.request_stop(
-        shutdown_deadline, mark_requested=socket_thread is not None
-    )
+    stop_callback = thread_stop_state.request_stop(shutdown_deadline)
     if stop_callback is not None:
         try:
             stop_callback()
