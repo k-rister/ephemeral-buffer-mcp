@@ -7926,15 +7926,11 @@ class TestSocketServerStartup(unittest.TestCase):
             ) as import_module,
             patch.object(server, "request_socket_server_stop") as request_stop_socket,
         ):
-            request_stop_socket.side_effect = (
-                lambda handled_thread, shutdown_deadline: events.append(
-                    ("request-stop", handled_thread, shutdown_deadline)
-                )
+            request_stop_socket.side_effect = lambda handled_thread, shutdown_deadline: (
+                events.append(("request-stop", handled_thread, shutdown_deadline))
             )
-            stop_socket.side_effect = (
-                lambda handled_thread, shutdown_deadline: events.append(
-                    ("stop", handled_thread, shutdown_deadline)
-                )
+            stop_socket.side_effect = lambda handled_thread, shutdown_deadline: (
+                events.append(("stop", handled_thread, shutdown_deadline))
             )
             server._run_server()
 

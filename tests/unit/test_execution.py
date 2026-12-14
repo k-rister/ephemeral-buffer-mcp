@@ -1398,9 +1398,9 @@ class TestPhaseExecutionManager(unittest.TestCase):
             patch.object(
                 process_control,
                 "process_descendants",
-                side_effect=lambda process_id: {124, 125}
-                if process_id == 123
-                else set(),
+                side_effect=lambda process_id: (
+                    {124, 125} if process_id == 123 else set()
+                ),
             ),
             patch.object(
                 process_control, "_proc_identity", return_value=("new-start", "boot")
