@@ -67,21 +67,22 @@ class TestCodexProfile(unittest.TestCase):
             first_hash = identity["config_sha256"]
             base_configuration = home / "config.toml"
             profile_configuration = home / "local-eval.config.toml"
-            base_configuration.write_text(
-                base_configuration.read_text(encoding="utf-8").replace(
-                    "example.invalid", "changed.invalid"
-                ),
-                encoding="utf-8",
+            original_base = base_configuration.read_bytes()
+            original_profile = profile_configuration.read_bytes()
+
+            profile_configuration.write_bytes(
+                original_profile.replace(b"custom-model-v1", b"profile-only-change")
             )
-            profile_configuration.write_text(
-                profile_configuration.read_text(encoding="utf-8").replace(
-                    "custom-model-v1", "changed-model-v1"
-                ),
-                encoding="utf-8",
+            profile_hash = self._validate(home, key_file)["config_sha256"]
+            self.assertNotEqual(first_hash, profile_hash)
+
+            profile_configuration.write_bytes(original_profile)
+            base_configuration.write_bytes(
+                original_base.replace(b"example.invalid", b"base-only-change.invalid")
             )
-            self.assertNotEqual(
-                first_hash, self._validate(home, key_file)["config_sha256"]
-            )
+            base_hash = self._validate(home, key_file)["config_sha256"]
+            self.assertNotEqual(first_hash, base_hash)
+            self.assertNotEqual(profile_hash, base_hash)
 
     def test_rejects_missing_empty_and_unreadable_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
