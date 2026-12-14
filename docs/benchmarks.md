@@ -137,10 +137,10 @@ Measure semantic indexing cost and first hybrid-search latency by capture size:
 ```
 The semantic-index harness ingests a fresh deterministic log-like capture per
 sample, then reports median and p95 timings for ingestion, lazy embedding
-materialization, the first hybrid (or `--mode semantic`) search that triggers
-it, and a subsequent search over the complete index, plus chunk count and
-indexing throughput. Throughput is the sized capture's semantic chunk count
-divided by the total semantic-index elapsed time across all samples. The first
+  materialization, the first hybrid (or `--mode semantic`) search that triggers
+  it, and a subsequent search over the complete index, plus chunk count and
+  indexing throughput. Throughput is the sum of semantic chunk counts across all
+  samples divided by the total semantic-index elapsed time across all samples. The first
 search runs against the semantic wait budget
 (`--semantic-wait-seconds`, default `EPHEMERAL_SEMANTIC_WAIT_SECONDS` or 10),
 so the report shows how often it answered with pending semantic coverage
