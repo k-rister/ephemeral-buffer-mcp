@@ -3352,9 +3352,10 @@ class PhaseExecutionManager:
                         phase["cwd"],
                         phase["max_output_bytes"],
                         phase["timeout_seconds"],
-                        process_started=lambda process_id,
-                        process_group_id: self._record_process_identity(
-                            record, phase, process_id, process_group_id
+                        process_started=lambda process_id, process_group_id: (
+                            self._record_process_identity(
+                                record, phase, process_id, process_group_id
+                            )
                         ),
                         process_marker=phase["process_launch_token"],
                         **cancellation_options,
@@ -3752,11 +3753,10 @@ class PhaseExecutionManager:
                 worker_submitted = True
                 self._background_futures[execution_id] = future
                 future.add_done_callback(
-                    lambda done,
-                    active_id=execution_id,
-                    active_future=future,
-                    active_cancellation=cancellation_event: self._finish_background(
-                        active_id, active_future, active_cancellation
+                    lambda done, active_id=execution_id, active_future=future, active_cancellation=cancellation_event: (
+                        self._finish_background(
+                            active_id, active_future, active_cancellation
+                        )
                     )
                 )
             except BaseException:
