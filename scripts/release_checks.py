@@ -70,6 +70,9 @@ def validate_distribution_metadata(
     version: str,
 ) -> None:
     """Validate names, versions, and dependency boundaries for all PyPI distributions."""
+    core_path = core_path.resolve()
+    full_path = full_path.resolve()
+    lexical_path = lexical_path.resolve()
     core = _project_metadata(core_path)
     full = _project_metadata(full_path)
     lexical = _project_metadata(lexical_path)
