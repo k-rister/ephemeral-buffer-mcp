@@ -55,6 +55,62 @@ class TestReleaseChecks(unittest.TestCase):
                 project.with_name(license_file_name).read_bytes(), expected_license
             )
 
+    def test_distribution_set_resolves_symlinked_project_paths_for_license_validation(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            physical_core = temporary / "physical-core"
+            linked_core = temporary / "linked-core"
+            full = temporary / "full"
+            lexical = temporary / "lexical"
+            for directory_path in (physical_core, linked_core, full, lexical):
+                directory_path.mkdir()
+
+            (physical_core / "LICENSE").write_bytes(b"physical core license")
+            (linked_core / "LICENSE").write_bytes(b"matching license")
+            (full / "LICENSE").write_bytes(b"matching license")
+            (lexical / "LICENSE").write_bytes(b"matching license")
+            (physical_core / "core.toml").write_text(
+                '[project]\nname="ephemeral-buffer-mcp-core"\n'
+                'version="1.2.3"\nrequires-python=">=3.11"\n'
+                'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
+                'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
+                'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
+                "[project.optional-dependencies]\n"
+                'semantic=["filelock>=4.3,<5", "huggingface-hub>=0.20,<3", '
+                '"numpy>=1.24.0", "onnxruntime>=1.17,<2", "tokenizers>=0.15,<1"]\n',
+                encoding="utf-8",
+            )
+            (linked_core / "core.toml").symlink_to(physical_core / "core.toml")
+            (full / "full.toml").write_text(
+                '[project]\nname="ephemeral-buffer-mcp"\n'
+                'version="1.2.3"\nrequires-python=">=3.11"\n'
+                'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
+                'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
+                'dependencies=["ephemeral-buffer-mcp-core[semantic]==1.2.3"]\n',
+                encoding="utf-8",
+            )
+            (lexical / "lexical.toml").write_text(
+                '[project]\nname="ephemeral-buffer-mcp-lexical"\n'
+                'version="1.2.3"\nrequires-python=">=3.11"\n'
+                'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
+                'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
+                'dependencies=["ephemeral-buffer-mcp-core==1.2.3"]\n',
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(
+                ReleaseCheckError,
+                "distribution LICENSE files must have identical contents",
+            ):
+                validate_distribution_metadata(
+                    linked_core / "core.toml",
+                    full / "full.toml",
+                    lexical / "lexical.toml",
+                    "1.2.3",
+                )
+
     def test_distributions_require_setuptools_for_spdx_license(self):
         project_paths = [
             REPOSITORY_ROOT / "pyproject.toml",
