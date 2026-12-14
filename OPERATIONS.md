@@ -589,7 +589,8 @@ Each phase's `events` array keeps ordered transition entries with `status`,
 error, or fence metadata.
 
 The record schema version is separate from MCP response schema versions. The
-current record reader normalizes known v1 records into the v2 in-memory shape
+ current record reader normalizes known v1 and v2 records into the current v3
+ in-memory shape
 without rewriting their files. Treat incompatible changes to stored fields or
 their meaning as a record-schema change: increment the record version and
 retain an explicit reader for older records that must remain resumable. If an
@@ -1375,11 +1376,11 @@ release blocker.
 
 ### PyPI trusted publishing setup
 
-Configure one GitHub Actions trusted publisher for each distribution. The
-existing `ephemeral-buffer-mcp` project uses its project-level **Manage →
-Publishing** settings. Configure the two new package names as pending
-publishers from the PyPI account-level **Publishing** page before the first
-upload; that form includes the new PyPI project name.
+Configure one GitHub Actions trusted publisher for each distribution. All
+three existing publishers are active after the successful `v0.13.0` release.
+For any future package, configure its pending publisher from the PyPI
+account-level **Publishing** page before the first upload; that form includes
+the new PyPI project name.
 
 Use these values, with a distinct GitHub environment for each project:
 
@@ -1400,10 +1401,10 @@ under repository Settings → Environments only if you want to configure those
 controls before a release. The release workflow has a separate publishing job
 for each environment and stages only that project's wheel and source
 distribution for upload. The full package uses the existing `pypi`
-environment; the distinct `pypi-core` and `pypi-lexical` names give the two
-pending publishers separate OIDC identities. The core publishing job runs
-before the full and lexical jobs because both distributions depend on that core
-version.
+environment; the distinct `pypi-core` and `pypi-lexical` names give the core
+and lexical publishers separate OIDC identities. The core publishing job runs
+before the full and lexical jobs because both distributions depend on that
+core version.
 
 PyPI converts each pending publisher into a regular project publisher on its
 first successful upload. No long-lived PyPI token is stored in GitHub. PyPI
@@ -1413,11 +1414,12 @@ version number.
 ## CI and branch protection
 
 Changes to `main` must come through a pull request. The required checks are
-`test (3.11)` and `test (3.12)`, and linear history is required. Reviews are
-not currently required. The concurrency benchmark is optional and runs only
-on its weekly schedule or through manual workflow dispatch. The real-model
-compatibility smoke uses the same schedule and manual dispatch, exercises its
-three dependency lanes, and uploads a JSON diagnostic report for each lane.
+`lint`, `test (3.11)`, and `test (3.12)`, and linear history is required.
+Reviews are not currently required. The concurrency benchmark is optional and
+runs only on its weekly schedule or through manual workflow dispatch. The
+real-model compatibility smoke uses the same schedule and manual dispatch,
+exercises its three dependency lanes, and uploads a JSON diagnostic report for
+each lane.
 Both jobs stay outside the required pull-request checks. All GitHub Actions
 are pinned to full commit SHAs; when updating an action, resolve the intended
 release tag to its commit, retain the version comment beside the pin, and let

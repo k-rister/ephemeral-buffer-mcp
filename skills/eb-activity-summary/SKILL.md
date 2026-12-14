@@ -430,7 +430,9 @@ The HTML report should:
 - begin with `<meta charset="UTF-8">`;
 - HTML-escape all dynamic GitHub and Jira content by replacing `&`, `<`, `>`,
   and `"` with their entity references;
-- use only simple `<p>`, `<ul>`, `<li>`, `<b>`, `<br>`, and `<a>` elements;
+- restrict the report body to simple `<p>`, `<ul>`, `<li>`, `<b>`, `<br>`,
+  and `<a>` elements; the required `<meta charset="UTF-8">` prolog is exempt
+  from this restriction;
 - use HTML entities such as `&mdash;` and `&ndash;` instead of raw special
   punctuation;
 - make all GitHub and Jira references clickable;

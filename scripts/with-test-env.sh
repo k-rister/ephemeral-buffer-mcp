@@ -14,7 +14,8 @@ trap cleanup EXIT
 
 # Test subprocesses inherit one private namespace even when the caller started
 # inside an active EB session with explicit socket or execution-state paths.
-export EPHEMERAL_SESSION_ID="test-$(basename "$test_runtime_dir")"
+session_id="test-$(basename "$test_runtime_dir")"
+export EPHEMERAL_SESSION_ID="$session_id"
 export EPHEMERAL_SOCKET_PATH="$test_runtime_dir/ephemeral-buffer.sock"
 export EPHEMERAL_EXECUTION_STATE_DIR="$test_runtime_dir/executions"
 export EPHEMERAL_METRICS_FILE="$test_runtime_dir/metrics.json"
