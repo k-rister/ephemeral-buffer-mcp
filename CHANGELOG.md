@@ -4,6 +4,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Resolve the 2026-12-14 audit findings: correct record-schema guidance,
+  required CI checks, trusted-publisher status, release-action annotations,
+  activity-report formatting, and test-environment session ID handling.
 - Advance agent A/B summaries to schema version 9: report task success over
   completed runs, use completed-run sample counts, exclude incomplete matched
   pairs from inferential statistics, and stop fully attempted schedules as
