@@ -422,8 +422,8 @@ MCP initialization instructions describe this policy to the client, and the
 environment checks enforce isolation independently.
 
 The CLI bounds each socket connect, send, and receive operation to 10 seconds
-by default. The server uses the same setting to bound how long an admitted
-client can take to send a complete request frame. Set
+by default. The server uses the same setting as one budget for admission and
+complete request-frame receipt. Set
 `EPHEMERAL_SOCKET_TIMEOUT_SECONDS` to a positive number of seconds when a
 different limit is appropriate; CLI timeout failures return a nonzero result,
 and stalled server-side reads return `socket_read_timeout` and release their

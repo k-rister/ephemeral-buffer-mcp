@@ -6064,6 +6064,48 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gate._active, 0)
         self.assertTrue(writer.closed)
 
+    async def test_socket_frame_read_uses_remaining_admission_deadline(self):
+        class ImmediateGate:
+            async def acquire(self, work_type):
+                return ticket
+
+        class Ticket:
+            def release(self):
+                pass
+
+        ticket = Ticket()
+        gate = ImmediateGate()
+        writer = FakeWriter()
+        reader = StalledReader(FRAME_MAGIC + b"\x01")
+        timeouts = []
+        original_wait_for = asyncio.wait_for
+
+        async def immediate_timeout_read(_reader, _read_limit):
+            raise asyncio.TimeoutError()
+
+        async def tracked_wait_for(awaitable, timeout):
+            timeouts.append(timeout)
+            if len(timeouts) == 1:
+                return await original_wait_for(awaitable, timeout)
+            await awaitable
+
+        with (
+            patch.object(socket_transport, "admission_gate", return_value=gate),
+            patch.object(socket_transport, "SOCKET_CLIENT_READ_TIMEOUT_SECONDS", 0.2),
+            patch.object(
+                socket_transport, "_read_socket_payload", immediate_timeout_read
+            ),
+            patch.object(socket_transport.asyncio, "wait_for", tracked_wait_for),
+        ):
+            task = socket_transport.handle_socket_client(reader, writer)
+            await task
+
+        response = response_json(writer)
+        self.assertEqual(response["code"], "socket_read_timeout")
+        self.assertEqual(len(timeouts), 2)
+        self.assertLess(timeouts[1], timeouts[0])
+        self.assertTrue(writer.closed)
+
     async def test_socket_admission_deadline_rejects_before_gate_acquisition(self):
         class Context:
             def __init__(self):

@@ -83,8 +83,9 @@ Known socket error codes include `server_starting`, `server_shutting_down`,
 `server_busy`, `socket_admission_failed`, `socket_read_timeout`,
 `socket_admission_timeout`, `invalid_socket_payload`, and the fallback
 `socket_request_failed`. Socket admission is bounded by the configured client
-read timeout; a request that cannot be admitted before that deadline is
-rejected without reading its payload. Unknown
+read timeout, and the remaining part of that same deadline bounds request-frame
+receipt; a request that cannot be admitted before the deadline is rejected
+without reading its payload. Unknown
 response fields are ignored, while required fields and their types are
 validated.
 

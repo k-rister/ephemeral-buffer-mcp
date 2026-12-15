@@ -113,8 +113,8 @@ export EPHEMERAL_SOCKET_TIMEOUT_SECONDS=30
 ```
 
 The CLI timeout applies to connecting, sending the capture, and receiving the
-server response. The server uses the same setting to bound receipt of each
-complete request frame after admission; stalled reads return
+server response. The server uses the same setting as one budget for admission
+and complete request-frame receipt; stalled reads return
 `socket_read_timeout` and release their admission slot. A CLI timeout produces
 a nonzero result rather than leaving a shell pipeline blocked indefinitely.
 
