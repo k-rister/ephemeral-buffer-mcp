@@ -4,6 +4,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Carry the socket admission deadline into request-frame reads so a request
+  cannot spend nearly all of the timeout waiting for admission and then wait a
+  second full timeout for its frame.
 - Resolve the 2026-12-14 audit findings: correct record-schema guidance,
   required CI checks, trusted-publisher status, release-action annotations,
   activity-report formatting, and test-environment session ID handling.

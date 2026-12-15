@@ -532,10 +532,11 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                     engine.max_buffer_bytes * SOCKET_JSON_MAX_EXPANSION
                     + SOCKET_PAYLOAD_OVERHEAD
                 )
+                remaining = admission_deadline - asyncio.get_running_loop().time()
                 try:
                     data = await asyncio.wait_for(
                         _read_socket_payload(reader, read_limit),
-                        timeout=SOCKET_CLIENT_READ_TIMEOUT_SECONDS,
+                        timeout=remaining,
                     )
                 except asyncio.TimeoutError:
                     log_event(LOGGER, logging.WARNING, "socket_client_read_timeout")
