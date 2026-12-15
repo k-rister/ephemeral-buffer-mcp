@@ -6064,18 +6064,29 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gate._active, 0)
         self.assertTrue(writer.closed)
 
-    async def test_socket_frame_read_uses_remaining_admission_deadline(self):
-        class NearlyExhaustedGate:
+    async def run_socket_deadline_case(self, current_time_after_admission):
+        class FakeLoop:
+            def __init__(self):
+                self.current_time = 100.0
+
+            def time(self):
+                return self.current_time
+
+        class ImmediateGate:
             async def acquire(self, work_type):
-                await asyncio.sleep(0.45)
+                fake_loop.current_time = current_time_after_admission
                 return ticket
 
         class Ticket:
-            def release(self):
-                pass
+            def __init__(self):
+                self.released = False
 
+            def release(self):
+                self.released = True
+
+        fake_loop = FakeLoop()
         ticket = Ticket()
-        gate = NearlyExhaustedGate()
+        gate = ImmediateGate()
         writer = FakeWriter()
         reader = StalledReader(FRAME_MAGIC + b"\x01")
         timeouts = []
@@ -6096,16 +6107,32 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 socket_transport, "_read_socket_payload", immediate_timeout_read
             ),
-            patch.object(socket_transport.asyncio, "wait_for", tracked_wait_for),
+            patch.object(asyncio, "get_running_loop", lambda: fake_loop),
+            patch.object(asyncio, "wait_for", tracked_wait_for),
         ):
             task = socket_transport.handle_socket_client(reader, writer)
             await task
 
         response = response_json(writer)
+        return response, timeouts, ticket, writer
+
+    async def test_socket_frame_read_uses_remaining_admission_deadline(self):
+        response, timeouts, ticket, writer = await self.run_socket_deadline_case(100.45)
+
         self.assertEqual(response["code"], "socket_read_timeout")
         self.assertEqual(len(timeouts), 2)
         self.assertGreater(timeouts[1], 0)
         self.assertLess(timeouts[1], 0.1)
+        self.assertTrue(ticket.released)
+        self.assertTrue(writer.closed)
+
+    async def test_socket_frame_read_rejects_nonpositive_remaining_deadline(self):
+        response, timeouts, ticket, writer = await self.run_socket_deadline_case(100.6)
+
+        self.assertEqual(response["code"], "socket_read_timeout")
+        self.assertEqual(len(timeouts), 2)
+        self.assertLessEqual(timeouts[1], 0)
+        self.assertTrue(ticket.released)
         self.assertTrue(writer.closed)
 
     async def test_socket_admission_deadline_rejects_before_gate_acquisition(self):
