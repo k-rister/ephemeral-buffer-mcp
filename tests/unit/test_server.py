@@ -6834,6 +6834,549 @@ class TestSocketServerStartup(unittest.TestCase):
 
         self.assertEqual(len(probe.attempted_addresses), 2)
 
+    def test_startup_path_is_deterministic_and_never_longer_than_configured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            configured_path = os.path.join(directory, "configured.socket")
+            private_path = socket_transport._startup_socket_path(configured_path)
+
+            self.assertEqual(
+                private_path,
+                socket_transport._startup_socket_path(configured_path),
+            )
+            self.assertTrue(os.path.basename(private_path).startswith("."))
+            self.assertLessEqual(
+                len(os.fsencode(private_path)), len(os.fsencode(configured_path))
+            )
+
+    def test_startup_path_rejects_tiny_and_digest_equal_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNone(
+                socket_transport._startup_socket_path(os.path.join(directory, "s"))
+            )
+
+        digest = SimpleNamespace(hexdigest=lambda: "abc")
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(socket_transport.hashlib, "sha256", return_value=digest),
+        ):
+            self.assertIsNone(
+                socket_transport._startup_socket_path(os.path.join(directory, ".abc"))
+            )
+
+    def test_reclaim_stale_startup_socket_recovers_dead_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            private_path = os.path.join(directory, ".stale")
+            stale_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                stale_listener.bind(private_path)
+            except PermissionError as exc:
+                stale_listener.close()
+                self.skipTest(f"Unix socket bind unavailable: {exc}")
+            stale_listener.close()
+
+            self.assertTrue(
+                socket_transport._reclaim_stale_startup_socket(private_path)
+            )
+            self.assertFalse(os.path.exists(private_path))
+
+    def test_reclaim_startup_socket_handles_missing_and_inaccessible_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            private_path = os.path.join(directory, ".private")
+            with (
+                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport,
+                    "_socket_identity",
+                    side_effect=FileNotFoundError(),
+                ),
+            ):
+                self.assertTrue(
+                    socket_transport._reclaim_stale_startup_socket(private_path)
+                )
+
+            with (
+                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport, "_socket_identity", side_effect=PermissionError()
+                ),
+                patch.object(socket_transport, "log_event") as log_event,
+            ):
+                self.assertFalse(
+                    socket_transport._reclaim_stale_startup_socket(private_path)
+                )
+
+            self.assertIn(
+                call(
+                    socket_transport.LOGGER,
+                    logging.WARNING,
+                    "socket_cleanup_failed",
+                    socket_path=private_path,
+                    error_type="PermissionError",
+                ),
+                log_event.call_args_list,
+            )
+
+            probe = Mock()
+            probe.connect.side_effect = FileNotFoundError()
+            with (
+                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(socket_transport, "_socket_identity", return_value=(1, 2)),
+                patch.object(socket_transport, "_new_socket_probe", return_value=probe),
+            ):
+                self.assertTrue(
+                    socket_transport._reclaim_stale_startup_socket(private_path)
+                )
+            probe.close.assert_called_once_with()
+
+    def test_reclaim_startup_socket_contains_cleanup_and_probe_errors(self):
+        cases = (
+            (ConnectionRefusedError(), FileNotFoundError(), True, False),
+            (ConnectionRefusedError(), PermissionError(), False, True),
+            (OSError("probe denied"), None, False, True),
+        )
+        for probe_error, cleanup_error, expected_result, expect_log in cases:
+            with self.subTest(probe=type(probe_error).__name__):
+                probe = Mock()
+                probe.connect.side_effect = probe_error
+                cleanup_kwargs = (
+                    {"side_effect": cleanup_error}
+                    if cleanup_error is not None
+                    else {"return_value": False}
+                )
+                with (
+                    patch.object(
+                        socket_transport.os.path, "lexists", return_value=True
+                    ),
+                    patch.object(
+                        socket_transport, "_socket_identity", return_value=(1, 2)
+                    ),
+                    patch.object(
+                        socket_transport, "_new_socket_probe", return_value=probe
+                    ),
+                    patch.object(
+                        socket_transport,
+                        "_unlink_socket_if_identity_unlocked",
+                        **cleanup_kwargs,
+                    ) as cleanup,
+                    patch.object(socket_transport, "log_event") as log_event,
+                ):
+                    self.assertEqual(
+                        socket_transport._reclaim_stale_startup_socket("/tmp/private"),
+                        expected_result,
+                    )
+
+                probe.close.assert_called_once_with()
+                if isinstance(probe_error, ConnectionRefusedError):
+                    cleanup.assert_called_once_with("/tmp/private", (1, 2))
+                else:
+                    cleanup.assert_not_called()
+                self.assertEqual(
+                    any(
+                        call_args.args[2] == "socket_cleanup_failed"
+                        for call_args in log_event.call_args_list
+                    ),
+                    expect_log,
+                )
+
+    def test_locked_cleanup_reuses_held_path_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "ephemeral.sock")
+            with patch.object(
+                socket_transport,
+                "_unlink_socket_if_identity_unlocked",
+                return_value=True,
+            ) as cleanup:
+                with socket_transport._socket_path_lock(path):
+                    self.assertTrue(
+                        socket_transport._unlink_socket_if_identity(path, (1, 2))
+                    )
+
+            cleanup.assert_called_once_with(path, (1, 2))
+
+    def test_reclaim_startup_socket_preserves_unusable_candidates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            regular_path = os.path.join(directory, ".regular")
+            Path(regular_path).write_text("occupied", encoding="utf-8")
+            self.assertFalse(
+                socket_transport._reclaim_stale_startup_socket(regular_path)
+            )
+            self.assertEqual(Path(regular_path).read_text(encoding="utf-8"), "occupied")
+
+            live_path = os.path.join(directory, ".live")
+            live_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                live_listener.bind(live_path)
+            except PermissionError as exc:
+                live_listener.close()
+                self.skipTest(f"Unix socket bind unavailable: {exc}")
+            live_listener.listen()
+            try:
+                self.assertFalse(
+                    socket_transport._reclaim_stale_startup_socket(live_path)
+                )
+                self.assertTrue(os.path.exists(live_path))
+            finally:
+                live_listener.close()
+
+    def test_reclaim_startup_socket_preserves_replacement_during_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            private_path = os.path.join(directory, ".replaced")
+            stale_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                stale_listener.bind(private_path)
+            except PermissionError as exc:
+                stale_listener.close()
+                self.skipTest(f"Unix socket bind unavailable: {exc}")
+            stale_listener.close()
+
+            def replace_candidate(path, _identity):
+                os.unlink(path)
+                Path(path).write_text("replacement", encoding="utf-8")
+                return False
+
+            with patch.object(
+                socket_transport,
+                "_unlink_socket_if_identity_unlocked",
+                side_effect=replace_candidate,
+            ):
+                self.assertFalse(
+                    socket_transport._reclaim_stale_startup_socket(private_path)
+                )
+
+            self.assertEqual(
+                Path(private_path).read_text(encoding="utf-8"), "replacement"
+            )
+
+    def test_private_cleanup_preserves_replacement_after_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            private_path = os.path.join(directory, ".private")
+            public_path = os.path.join(directory, "ephemeral.sock")
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                listener.bind(private_path)
+            except PermissionError as exc:
+                listener.close()
+                self.skipTest(f"Unix socket bind unavailable: {exc}")
+
+            replacement_path = os.path.join(directory, "replacement")
+            try:
+                private_identity = os.lstat(private_path)
+                expected_identity = (private_identity.st_dev, private_identity.st_ino)
+                os.link(private_path, public_path)
+                Path(replacement_path).write_text("replacement", encoding="utf-8")
+                os.rename(replacement_path, private_path)
+
+                self.assertFalse(
+                    socket_transport._unlink_socket_if_identity_unlocked(
+                        private_path, expected_identity
+                    )
+                )
+                self.assertEqual(
+                    Path(private_path).read_text(encoding="utf-8"), "replacement"
+                )
+                self.assertTrue(os.path.exists(public_path))
+            finally:
+                listener.close()
+                try:
+                    os.unlink(public_path)
+                except FileNotFoundError:
+                    pass
+
+    def test_unusable_private_candidate_falls_back_to_direct_bind(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                return False
+
+            async def serve_forever(self):
+                raise RuntimeError("listener stopped")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        scenarios = (
+            ("tiny basename", "s", False),
+            ("occupied private path", "ephemeral.sock", True),
+        )
+        for label, basename, occupy_private_path in scenarios:
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as directory:
+                    socket_path = os.path.join(directory, basename)
+                    private_path = socket_transport._startup_socket_path(socket_path)
+                    if occupy_private_path:
+                        Path(private_path).write_text("occupied", encoding="utf-8")
+
+                    socket_stat = os.stat_result(
+                        (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
+                    )
+                    identity = (socket_stat.st_dev, socket_stat.st_ino)
+                    listener = Listener()
+                    with (
+                        patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                        patch.object(
+                            socket_transport.asyncio,
+                            "new_event_loop",
+                            return_value=RunningLoop(),
+                        ),
+                        patch.object(socket_transport.asyncio, "set_event_loop"),
+                        patch.object(
+                            socket_transport.asyncio,
+                            "start_unix_server",
+                            new=mock_startup_server(listener),
+                        ) as start,
+                        patch.object(
+                            socket_transport.os, "lstat", return_value=socket_stat
+                        ),
+                        patch.object(
+                            socket_transport,
+                            "_reclaim_stale_startup_socket",
+                            return_value=False,
+                        ) as reclaim,
+                        patch.object(
+                            socket_transport,
+                            "_prove_bound_socket_path",
+                            new=AsyncMock(return_value=identity),
+                        ),
+                        patch.object(
+                            socket_transport,
+                            "_verify_socket_path_identity",
+                            return_value=identity,
+                        ),
+                        patch.object(socket_transport.os, "chmod"),
+                        patch.object(
+                            socket_transport,
+                            "_socket_path_lock",
+                            return_value=nullcontext(),
+                        ) as lock,
+                        patch.object(
+                            socket_transport,
+                            "_unlink_socket_if_identity_unlocked",
+                            return_value=True,
+                        ) as cleanup,
+                        patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                    ):
+                        socket_transport.run_socket_server()
+
+                    self.assertEqual(start.await_args.kwargs["path"], socket_path)
+                    lock.assert_called_once_with(socket_path)
+                    cleanup.assert_called_once_with(socket_path, identity)
+                    self.assertIn("listener stopped", stderr.getvalue())
+                    if occupy_private_path:
+                        reclaim.assert_called_once_with(private_path)
+                        self.assertEqual(
+                            Path(private_path).read_text(encoding="utf-8"),
+                            "occupied",
+                        )
+
+    def test_private_bind_failure_falls_back_to_direct_bind(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                return False
+
+            async def serve_forever(self):
+                raise RuntimeError("listener stopped")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        listener = Listener()
+        successful_server = mock_startup_server(listener)
+        bind_attempts = []
+
+        async def fallback_server(*args, **kwargs):
+            bind_attempts.append(kwargs["path"])
+            if len(bind_attempts) == 1:
+                raise OSError("private bind failed")
+            return await successful_server(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
+            socket_stat = os.stat_result(
+                (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
+            )
+            identity = (socket_stat.st_dev, socket_stat.st_ino)
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=fallback_server,
+                ),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_prove_bound_socket_path",
+                    new=AsyncMock(return_value=identity),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_verify_socket_path_identity",
+                    return_value=identity,
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(
+                    socket_transport, "_socket_path_lock", return_value=nullcontext()
+                ),
+                patch.object(
+                    socket_transport,
+                    "_unlink_socket_if_identity_unlocked",
+                    return_value=True,
+                ) as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            self.assertEqual(bind_attempts, [private_path, socket_path])
+            cleanup.assert_called_once_with(socket_path, identity)
+            self.assertIn("listener stopped", stderr.getvalue())
+
+    def test_direct_bind_failure_is_reported(self):
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        async def failing_server(*_args, **_kwargs):
+            raise OSError("direct bind failed")
+
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=failing_server,
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(
+                    socket_transport, "_startup_socket_path", return_value=None
+                ),
+                patch.object(
+                    socket_transport, "_socket_path_lock", return_value=nullcontext()
+                ),
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+        self.assertIn("direct bind failed", stderr.getvalue())
+        self.assertEqual(socket_transport._socket_lifecycle()[0], "failed")
+
+    def test_private_cleanup_failure_after_publication_is_contained(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                return False
+
+            async def serve_forever(self):
+                raise RuntimeError("listener stopped")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        listener = Listener()
+        startup_server = mock_startup_server(listener)
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
+            socket_stat = os.stat_result(
+                (stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0)
+            )
+            identity = (socket_stat.st_dev, socket_stat.st_ino)
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=startup_server,
+                ),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_unlink_socket_if_identity_unlocked",
+                    side_effect=[PermissionError("cleanup denied"), True],
+                ) as cleanup,
+                patch.object(
+                    socket_transport,
+                    "_prove_bound_socket_path",
+                    new=AsyncMock(return_value=identity),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_verify_socket_path_identity",
+                    return_value=identity,
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(
+                    socket_transport, "_socket_path_lock", return_value=nullcontext()
+                ),
+                patch.object(socket_transport, "log_event") as log_event,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            self.assertEqual(
+                [call_args.args for call_args in cleanup.call_args_list],
+                [(private_path, identity), (socket_path, identity)],
+            )
+            self.assertIn(
+                call(
+                    socket_transport.LOGGER,
+                    logging.WARNING,
+                    "socket_cleanup_failed",
+                    socket_path=private_path,
+                    error_type="PermissionError",
+                ),
+                log_event.call_args_list,
+            )
+            self.assertIn("listener stopped", stderr.getvalue())
+
     def test_bound_socket_verification_rejects_non_socket_descriptor(self):
         regular_stat = os.stat_result((stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
         with patch.object(socket_transport.os, "fstat", return_value=regular_stat):
@@ -7064,7 +7607,9 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport.os, "chmod"),
             patch.object(socket_transport, "_socket_path_lock", return_value=Lock()),
             patch.object(
-                socket_transport, "_unlink_socket_if_identity", return_value=True
+                socket_transport,
+                "_unlink_socket_if_identity_unlocked",
+                return_value=True,
             ),
             patch("sys.stderr", new_callable=io.StringIO),
         ):
@@ -7156,21 +7701,26 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_socket_path_lock", return_value=Lock()),
             patch.object(
                 socket_transport,
-                "_unlink_socket_if_identity",
-                side_effect=lambda *_args: events.append("unlink") or True,
+                "_unlink_socket_if_identity_unlocked",
+                side_effect=lambda path, _identity: (
+                    events.append(("unlink", path)) or True
+                ),
             ),
             patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", client_tasks),
             patch("sys.stderr", new_callable=io.StringIO),
         ):
             socket_transport.run_socket_server()
 
+        socket_path = os.path.join(directory, "ephemeral.sock")
+        private_path = startup_server.await_args.kwargs["path"]
         self.assertEqual(events[0], "enter")
         self.assertEqual(events[1], "bind")
         self.assertIn("serve", events)
         self.assertIn("client", events)
-        self.assertLess(events.index("serve"), events.index("unlink"))
-        self.assertLess(events.index("client"), events.index("unlink"))
-        self.assertLess(events.index("unlink"), events.index("exit"))
+        self.assertLess(events.index(("unlink", private_path)), events.index("serve"))
+        self.assertLess(events.index("client"), events.index(("unlink", socket_path)))
+        self.assertLess(events.index("serve"), events.index(("unlink", socket_path)))
+        self.assertLess(events.index(("unlink", socket_path)), events.index("exit"))
         self.assertEqual(socket_transport._socket_lifecycle(), ("stopped", None))
 
     def test_disabled_socket_import_marks_startup_event_ready(self):
@@ -7535,7 +8085,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
             patch.object(
-                socket_transport, "_unlink_socket_if_identity", return_value=True
+                socket_transport,
+                "_unlink_socket_if_identity_unlocked",
+                return_value=True,
             ),
             patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()),
             patch("sys.stderr", new_callable=io.StringIO),
@@ -7613,7 +8165,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
             patch.object(
-                socket_transport, "_unlink_socket_if_identity", return_value=True
+                socket_transport,
+                "_unlink_socket_if_identity_unlocked",
+                return_value=True,
             ),
             patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()),
             patch("sys.stderr", new_callable=io.StringIO),
@@ -7664,8 +8218,8 @@ class TestSocketServerStartup(unittest.TestCase):
 
         startup_server = mock_startup_server(listener, before=start_active_client)
 
-        def record_unlink(*_args):
-            unlink_calls.append(True)
+        def record_unlink(path, _identity):
+            unlink_calls.append(path)
             return True
 
         with (
@@ -7706,7 +8260,7 @@ class TestSocketServerStartup(unittest.TestCase):
             ),
             patch.object(
                 socket_transport,
-                "_unlink_socket_if_identity",
+                "_unlink_socket_if_identity_unlocked",
                 side_effect=record_unlink,
             ),
             patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()),
@@ -7727,7 +8281,9 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertEqual(stop_state.deadline, shutdown_deadline)
             self.assertFalse(socket_thread.is_alive())
             self.assertTrue(listener.closed)
-            self.assertEqual(unlink_calls, [True])
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = startup_server.await_args.kwargs["path"]
+            self.assertEqual(unlink_calls, [private_path, socket_path])
             self.assertLess(stop_elapsed, 2.0)
 
     def test_failed_generation_cleanup_preserves_replacement_ready_state_and_stop_request(
@@ -7846,7 +8402,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
             patch.object(
-                socket_transport, "_unlink_socket_if_identity", return_value=True
+                socket_transport,
+                "_unlink_socket_if_identity_unlocked",
+                return_value=True,
             ),
             patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()),
             patch("sys.stderr", new_callable=io.StringIO),
@@ -8023,7 +8581,9 @@ class TestSocketServerStartup(unittest.TestCase):
             )
             enter_context(
                 patch.object(
-                    socket_transport, "_unlink_socket_if_identity", return_value=True
+                    socket_transport,
+                    "_unlink_socket_if_identity_unlocked",
+                    return_value=True,
                 )
             )
             enter_context(patch.object(socket_transport, "_SOCKET_CLIENT_TASKS", set()))
@@ -8546,7 +9106,11 @@ class TestSocketServerStartup(unittest.TestCase):
                     return_value=FailingLoop(),
                 ),
                 patch.object(socket_transport.asyncio, "set_event_loop"),
-                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport.os.path,
+                    "lexists",
+                    side_effect=lambda candidate: candidate == str(socket_path),
+                ),
                 patch.object(
                     socket_transport.os,
                     "lstat",
@@ -8599,7 +9163,11 @@ class TestSocketServerStartup(unittest.TestCase):
                     return_value=FailingLoop(),
                 ),
                 patch.object(socket_transport.asyncio, "set_event_loop"),
-                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport.os.path,
+                    "lexists",
+                    side_effect=lambda candidate: candidate == str(socket_path),
+                ),
                 patch.object(
                     socket_transport.os,
                     "lstat",
@@ -8651,7 +9219,11 @@ class TestSocketServerStartup(unittest.TestCase):
                     return_value=FailingLoop(),
                 ),
                 patch.object(socket_transport.asyncio, "set_event_loop"),
-                patch.object(socket_transport.os.path, "lexists", return_value=True),
+                patch.object(
+                    socket_transport.os.path,
+                    "lexists",
+                    side_effect=lambda candidate: candidate == str(socket_path),
+                ),
                 patch.object(
                     socket_transport.os,
                     "lstat",
@@ -8851,6 +9423,10 @@ class TestSocketServerStartup(unittest.TestCase):
             ):
                 socket_transport.run_socket_server()
 
+            startup_path = start.await_args.kwargs["path"]
+            self.assertTrue(os.path.exists(socket_path + ".lock"))
+            self.assertFalse(os.path.exists(startup_path + ".lock"))
+
         start.assert_awaited_once()
         start_args, start_kwargs = start.await_args
         self.assertEqual(start_args, (socket_transport.handle_socket_client,))
@@ -8860,9 +9436,11 @@ class TestSocketServerStartup(unittest.TestCase):
             + socket_transport.MAX_QUEUED_SOCKET_CLIENTS,
         )
         self.assertEqual(os.path.dirname(start_kwargs["path"]), directory)
-        self.assertRegex(
-            os.path.basename(start_kwargs["path"]),
-            r"^\.\d+-\d+-[0-9a-f]{32}\.sock$",
+        self.assertEqual(
+            start_kwargs["path"], socket_transport._startup_socket_path(socket_path)
+        )
+        self.assertLessEqual(
+            len(os.fsencode(start_kwargs["path"])), len(os.fsencode(socket_path))
         )
         fstat.assert_any_call(41)
         chmod.assert_called_once_with(socket_path, 0o600)
@@ -8910,7 +9488,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "chmod") as chmod,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -8957,6 +9537,7 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
 
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
@@ -8995,7 +9576,9 @@ class TestSocketServerStartup(unittest.TestCase):
                     new=successful_socket_probe_connector(),
                 ),
                 patch.object(socket_transport.os, "chmod") as chmod,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -9003,7 +9586,9 @@ class TestSocketServerStartup(unittest.TestCase):
 
         self.assertTrue(listener.closed)
         chmod.assert_not_called()
-        cleanup.assert_not_called()
+        cleanup.assert_called_once_with(
+            private_path, (bound_stat.st_dev, bound_stat.st_ino)
+        )
         self.assertTrue(replacement_preserved)
         self.assertIn("Socket path changed while verifying", stderr.getvalue())
 
@@ -9038,6 +9623,7 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
 
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
@@ -9060,7 +9646,9 @@ class TestSocketServerStartup(unittest.TestCase):
                     side_effect=[socket_stat, regular_stat, regular_stat],
                 ),
                 patch.object(socket_transport.os, "chmod") as chmod,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -9069,7 +9657,9 @@ class TestSocketServerStartup(unittest.TestCase):
 
         self.assertTrue(listener.closed)
         chmod.assert_not_called()
-        cleanup.assert_not_called()
+        cleanup.assert_called_once_with(
+            private_path, (socket_stat.st_dev, socket_stat.st_ino)
+        )
         self.assertIn(
             "Socket path changed while publishing the bound listener",
             stderr.getvalue(),
@@ -9119,7 +9709,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "lstat", return_value=regular_stat),
                 patch.object(socket_transport.os, "link") as link,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -9279,7 +9871,9 @@ class TestSocketServerStartup(unittest.TestCase):
                     side_effect=[socket_stat, existing_stat],
                 ),
                 patch.object(socket_transport.os, "chmod") as chmod,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -9368,7 +9962,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     socket_transport.os,
                     "unlink",
                     side_effect=FileNotFoundError(),
-                ) as unlink,
+                ),
                 patch.object(
                     socket_transport,
                     "_prove_bound_socket_path",
@@ -9378,7 +9972,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(
-                    socket_transport, "_unlink_socket_if_identity", return_value=True
+                    socket_transport,
+                    "_unlink_socket_if_identity_unlocked",
+                    return_value=True,
                 ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
@@ -9390,9 +9986,11 @@ class TestSocketServerStartup(unittest.TestCase):
         self.assertTrue(listener.closed)
         self.assertTrue(private_path_removed)
         link.assert_called_once_with(startup_path, socket_path)
-        unlink.assert_called_once_with(startup_path)
-        cleanup.assert_called_once_with(
-            socket_path, (socket_stat.st_dev, socket_stat.st_ino)
+        cleanup.assert_has_calls(
+            [
+                call(startup_path, (socket_stat.st_dev, socket_stat.st_ino)),
+                call(socket_path, (socket_stat.st_dev, socket_stat.st_ino)),
+            ]
         )
         self.assertIn("listener stopped", stderr.getvalue())
 
@@ -9474,7 +10072,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 ),
                 patch.object(
                     socket_transport,
-                    "_unlink_socket_if_identity",
+                    "_unlink_socket_if_identity_unlocked",
                     side_effect=cleanup_error,
                 ) as cleanup,
                 patch.object(socket_transport, "log_event") as log_event,
@@ -9622,7 +10220,9 @@ class TestSocketServerStartup(unittest.TestCase):
                     side_effect=RuntimeError("verification failed"),
                 ),
                 patch.object(socket_transport.os, "chmod") as chmod,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch.object(socket_transport, "log_event") as log_event,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
@@ -9675,6 +10275,7 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -9702,14 +10303,19 @@ class TestSocketServerStartup(unittest.TestCase):
                     new=successful_socket_probe_connector(b"wrong-token"),
                 ),
                 patch.object(socket_transport.os, "chmod") as chmod,
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
 
         chmod.assert_not_called()
-        cleanup.assert_called_once_with(
-            socket_path, (socket_stat.st_dev, socket_stat.st_ino)
+        cleanup.assert_has_calls(
+            [
+                call(private_path, (socket_stat.st_dev, socket_stat.st_ino)),
+                call(socket_path, (socket_stat.st_dev, socket_stat.st_ino)),
+            ]
         )
         self.assertIn(
             "Socket path did not acknowledge the bound listener", stderr.getvalue()
@@ -9752,6 +10358,7 @@ class TestSocketServerStartup(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -9780,14 +10387,19 @@ class TestSocketServerStartup(unittest.TestCase):
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(
-                    socket_transport, "_unlink_socket_if_identity", return_value=True
+                    socket_transport,
+                    "_unlink_socket_if_identity_unlocked",
+                    return_value=True,
                 ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO),
             ):
                 socket_transport.run_socket_server()
 
-        cleanup.assert_called_once_with(
-            socket_path, (socket_stat.st_dev, socket_stat.st_ino)
+        cleanup.assert_has_calls(
+            [
+                call(private_path, (socket_stat.st_dev, socket_stat.st_ino)),
+                call(socket_path, (socket_stat.st_dev, socket_stat.st_ino)),
+            ]
         )
 
     def test_shutdown_tolerates_socket_already_removed(self):
@@ -9865,7 +10477,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(
                     socket_transport,
-                    "_unlink_socket_if_identity",
+                    "_unlink_socket_if_identity_unlocked",
                     side_effect=FileNotFoundError(),
                 ),
                 patch.object(socket_transport.os, "unlink") as unlink,
@@ -9914,6 +10526,7 @@ class TestSocketServerStartup(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
+            private_path = socket_transport._startup_socket_path(socket_path)
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -9950,12 +10563,16 @@ class TestSocketServerStartup(unittest.TestCase):
                     new=mock_startup_server(Listener()),
                 ),
                 patch.object(socket_transport.os, "chmod"),
-                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO),
             ):
                 socket_transport.run_socket_server()
 
-        cleanup.assert_not_called()
+        cleanup.assert_called_once_with(
+            private_path, (socket_stat.st_dev, socket_stat.st_ino)
+        )
 
     def test_shutdown_does_not_remove_replacement_socket(self):
         class Listener:
@@ -10025,6 +10642,7 @@ class TestSocketServerStartup(unittest.TestCase):
                         bound_stat,
                         bound_stat,
                         bound_stat,
+                        replacement_stat,
                         replacement_stat,
                     ],
                 ),

@@ -5,9 +5,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 ## Unreleased
 
 - Contain Unix socket cleanup failures after failed startup verification,
-  preserve proof-backed replacement-safe cleanup, publish startup listeners
-  without exposing the configured path before proof, and log inaccessible
-  cleanup attempts as `socket_cleanup_failed` warnings.
+  preserve proof-backed replacement-safe cleanup, capture listener identity
+  before proving a hard-link-published path, and log inaccessible cleanup
+  attempts as `socket_cleanup_failed` warnings.
 - Carry the socket admission deadline into request-frame reads so a request
   cannot spend nearly all of the timeout waiting for admission and then wait a
   second full timeout for its frame.

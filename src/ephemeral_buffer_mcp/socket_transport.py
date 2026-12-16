@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import hashlib
 import logging
 import os
 import socket
@@ -195,12 +196,67 @@ async def _connect_socket_probe(probe, path):
 
 
 def _startup_socket_path(path):
-    """Return a unique private bind path in the public path's directory."""
+    """Return a deterministic private path no longer than the public path."""
     parent = os.path.dirname(path) or "."
-    return os.path.join(
-        parent,
-        f".{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex}.sock",
+    basename = os.path.basename(path)
+    basename_size = len(os.fsencode(basename))
+    if basename_size < 2:
+        return None
+
+    digest = hashlib.sha256(os.fsencode(os.path.abspath(path))).hexdigest()
+    candidate_size = min(basename_size, len(digest) + 1)
+    candidate_basename = os.fsdecode((b"." + digest.encode("ascii"))[:candidate_size])
+    candidate = os.path.join(parent, candidate_basename)
+    if candidate == path or len(os.fsencode(candidate)) > len(os.fsencode(path)):
+        return None
+    return candidate
+
+
+def _log_socket_cleanup_failure(path, exc):
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "socket_cleanup_failed",
+        socket_path=path,
+        error_type=type(exc).__name__,
     )
+
+
+def _reclaim_stale_startup_socket(path):
+    """Reclaim a dead deterministic startup socket without touching replacements."""
+    if not os.path.lexists(path):
+        return True
+
+    try:
+        identity = _socket_identity(path)
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        _log_socket_cleanup_failure(path, exc)
+        return False
+    if identity is None:
+        return False
+
+    probe = _new_socket_probe()
+    try:
+        probe.connect(path)
+    except ConnectionRefusedError:
+        try:
+            return _unlink_socket_if_identity_unlocked(path, identity)
+        except FileNotFoundError:
+            return True
+        except OSError as exc:
+            _log_socket_cleanup_failure(path, exc)
+            return False
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        _log_socket_cleanup_failure(path, exc)
+        return False
+    else:
+        return False
+    finally:
+        probe.close()
 
 
 async def _prove_bound_socket_path(
@@ -674,6 +730,10 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
         socket_path_lock = _socket_path_lock(SOCKET_PATH)
         socket_path_lock.__enter__()
         lock_acquired = True
+        startup_path = _startup_socket_path(SOCKET_PATH)
+        if startup_path is None or not _reclaim_stale_startup_socket(startup_path):
+            startup_path = SOCKET_PATH
+            startup_path_unlinked = True
         if os.path.lexists(SOCKET_PATH):
             initial_path_stat = os.lstat(SOCKET_PATH)
             if not stat.S_ISSOCK(initial_path_stat.st_mode):
@@ -708,7 +768,7 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                     # No listener accepted the connection, so this is a stale
                     # socket. Claim it before removal so a replacement cannot
                     # be deleted by a pathname-only unlink.
-                    if not _unlink_socket_if_identity(
+                    if not _unlink_socket_if_identity_unlocked(
                         SOCKET_PATH, current_socket_identity
                     ) and os.path.lexists(SOCKET_PATH):
                         raise RuntimeError(
@@ -742,12 +802,22 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
             global _SOCKET_STARTUP_GATED
             socket_backlog = MAX_ACTIVE_SOCKET_CLIENTS + MAX_QUEUED_SOCKET_CLIENTS
             _SOCKET_STARTUP_GATED = True
-            startup_path = _startup_socket_path(SOCKET_PATH)
-            server = await asyncio.start_unix_server(
-                handle_socket_client,
-                path=startup_path,
-                backlog=socket_backlog,
-            )
+            try:
+                server = await asyncio.start_unix_server(
+                    handle_socket_client,
+                    path=startup_path,
+                    backlog=socket_backlog,
+                )
+            except OSError:
+                if startup_path == SOCKET_PATH:
+                    raise
+                startup_path = SOCKET_PATH
+                startup_path_unlinked = True
+                server = await asyncio.start_unix_server(
+                    handle_socket_client,
+                    path=startup_path,
+                    backlog=socket_backlog,
+                )
             async with server:
                 bound_sockets = server.sockets or ()
                 if not bound_sockets:
@@ -759,17 +829,22 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                     raise RuntimeError(
                         f"Bound socket path is not a socket: {startup_path}"
                     )
-                try:
-                    os.link(startup_path, SOCKET_PATH)
-                except FileExistsError as exc:
-                    raise RuntimeError(
-                        f"Socket path already exists: {SOCKET_PATH}"
-                    ) from exc
-                try:
-                    os.unlink(startup_path)
-                except FileNotFoundError:
-                    pass
-                startup_path_unlinked = True
+                if startup_path != SOCKET_PATH:
+                    try:
+                        os.link(startup_path, SOCKET_PATH)
+                    except FileExistsError as exc:
+                        raise RuntimeError(
+                            f"Socket path already exists: {SOCKET_PATH}"
+                        ) from exc
+                    try:
+                        _unlink_socket_if_identity_unlocked(
+                            startup_path, bound_socket_identity
+                        )
+                    except FileNotFoundError:
+                        pass
+                    except OSError as exc:
+                        _log_socket_cleanup_failure(startup_path, exc)
+                    startup_path_unlinked = True
                 bound_socket_identity = await _prove_bound_socket_path(
                     bound_sockets[0], startup_path, SOCKET_PATH, bound_socket_identity
                 )
@@ -806,21 +881,16 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
         _SOCKET_STARTUP_GATED = False
         if (
             startup_path is not None
+            and startup_path != SOCKET_PATH
             and bound_socket_identity is not None
             and not startup_path_unlinked
         ):
             try:
-                _unlink_socket_if_identity(startup_path, bound_socket_identity)
+                _unlink_socket_if_identity_unlocked(startup_path, bound_socket_identity)
             except FileNotFoundError:
                 pass
             except OSError as exc:
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "socket_cleanup_failed",
-                    socket_path=startup_path,
-                    error_type=type(exc).__name__,
-                )
+                _log_socket_cleanup_failure(startup_path, exc)
         try:
             if bound_socket_identity is not None:
                 try:
@@ -837,7 +907,7 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                         and current_socket_identity == bound_socket_identity
                     ):
                         try:
-                            _unlink_socket_if_identity(
+                            _unlink_socket_if_identity_unlocked(
                                 SOCKET_PATH, bound_socket_identity
                             )
                         except FileNotFoundError:
