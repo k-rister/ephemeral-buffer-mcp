@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import logging
 import math
 import os
 import runpy
@@ -6874,6 +6875,35 @@ class TestSocketServerStartup(unittest.TestCase):
                     )
                 )
 
+    def test_bound_socket_verification_returns_revalidated_identity(self):
+        socket_stat = os.stat_result(
+            (stat.S_IFSOCK | 0o600, 11, 22, 1, 0, 0, 0, 0, 0, 0)
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+            ):
+                identity = asyncio.run(
+                    socket_transport._verify_bound_socket_path(
+                        FAKE_BOUND_SOCKET, socket_path
+                    )
+                )
+
+        self.assertEqual(identity, (socket_stat.st_dev, socket_stat.st_ino))
+
     def test_connect_socket_probe_uses_running_loop_and_streams(self):
         probe = object()
         reader = object()
@@ -6933,11 +6963,13 @@ class TestSocketServerStartup(unittest.TestCase):
 
         class Listener:
             sockets = (FAKE_BOUND_SOCKET,)
+            closed = False
 
             async def __aenter__(self):
                 return self
 
             async def __aexit__(self, *_exc_info):
+                self.closed = True
                 return False
 
             async def serve_forever(self):
@@ -8814,7 +8846,7 @@ class TestSocketServerStartup(unittest.TestCase):
             "Unix socket listener has no bound socket descriptor", stderr.getvalue()
         )
 
-    def test_path_replacement_during_listener_verification_fails_before_tracking(self):
+    def test_path_replacement_during_listener_verification_preserves_replacement(self):
         class Listener:
             sockets = (FAKE_BOUND_SOCKET,)
 
@@ -8849,6 +8881,11 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
+
+            async def start_server(*_args, **_kwargs):
+                Path(socket_path).touch()
+                return listener
+
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -8860,14 +8897,18 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=listener),
+                    new=start_server,
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "fstat", return_value=bound_stat),
                 patch.object(
                     socket_transport.os,
                     "lstat",
-                    side_effect=[bound_stat, replacement_stat],
+                    side_effect=[
+                        bound_stat,
+                        replacement_stat,
+                        replacement_stat,
+                    ],
                 ),
                 patch.object(
                     socket_transport,
@@ -8884,11 +8925,263 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
+            replacement_preserved = os.path.exists(socket_path)
 
         self.assertTrue(listener.closed)
         chmod.assert_not_called()
         cleanup.assert_not_called()
+        self.assertTrue(replacement_preserved)
         self.assertIn("Socket path changed while verifying", stderr.getvalue())
+
+    def test_non_socket_replacement_before_proof_preserves_replacement(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+            closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError("listener must not serve before path verification")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        socket_stat = os.stat_result(
+            (stat.S_IFSOCK | 0o600, 11, 22, 1, 0, 0, 0, 0, 0, 0)
+        )
+        regular_stat = os.stat_result(
+            (stat.S_IFREG | 0o600, 12, 22, 1, 0, 0, 0, 0, 0, 0)
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+
+            async def start_server(*_args, **_kwargs):
+                Path(socket_path).touch()
+                return listener
+
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=start_server,
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=socket_stat),
+                patch.object(socket_transport.os, "lstat", return_value=regular_stat),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            self.assertTrue(os.path.exists(socket_path))
+
+        self.assertTrue(listener.closed)
+        chmod.assert_not_called()
+        cleanup.assert_not_called()
+        self.assertIn("Bound socket path is not a socket", stderr.getvalue())
+
+    def test_startup_verification_failure_removes_bound_socket_path(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError(
+                    "listener must not serve after a verification failure"
+                )
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        source_stat = os.stat(__file__)
+        socket_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+
+            async def start_server(*_args, **_kwargs):
+                Path(socket_path).touch()
+                return listener
+
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=start_server,
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport,
+                    "_prove_bound_socket_path",
+                    new=AsyncMock(
+                        return_value=(socket_stat.st_dev, socket_stat.st_ino)
+                    ),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_verify_socket_path_identity",
+                    side_effect=RuntimeError("verification failed"),
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            self.assertFalse(os.path.exists(socket_path))
+
+        self.assertIn("verification failed", stderr.getvalue())
+
+    def test_startup_cleanup_failure_is_contained_after_failed_revalidation(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            def __init__(self):
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError(
+                    "listener must not serve after a verification failure"
+                )
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        source_stat = os.stat(__file__)
+        socket_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+
+            async def start_server(*_args, **_kwargs):
+                Path(socket_path).touch()
+                return listener
+
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=start_server,
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=PermissionError("cleanup denied"),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_prove_bound_socket_path",
+                    new=AsyncMock(
+                        return_value=(socket_stat.st_dev, socket_stat.st_ino)
+                    ),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_verify_socket_path_identity",
+                    side_effect=RuntimeError("verification failed"),
+                ),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch.object(socket_transport, "log_event") as log_event,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            self.assertTrue(os.path.exists(socket_path))
+
+        self.assertTrue(listener.closed)
+        chmod.assert_not_called()
+        cleanup.assert_not_called()
+        self.assertIn("verification failed", stderr.getvalue())
+        self.assertIn(
+            call(
+                socket_transport.LOGGER,
+                logging.WARNING,
+                "socket_cleanup_failed",
+                socket_path=socket_path,
+                error_type="PermissionError",
+            ),
+            log_event.call_args_list,
+        )
 
     def test_path_that_does_not_acknowledge_bound_listener_fails_startup(self):
         class Listener:
@@ -9081,7 +9374,11 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.os,
                     "lstat",
-                    side_effect=[socket_stat, socket_stat, socket_stat],
+                    side_effect=[
+                        socket_stat,
+                        socket_stat,
+                        socket_stat,
+                    ],
                 ),
                 patch.object(
                     socket_transport,
@@ -9163,7 +9460,11 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.os,
                     "lstat",
-                    side_effect=[socket_stat, socket_stat, FileNotFoundError()],
+                    side_effect=[
+                        socket_stat,
+                        socket_stat,
+                        FileNotFoundError(),
+                    ],
                 ),
                 patch.object(
                     socket_transport,
@@ -9252,7 +9553,11 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.os,
                     "lstat",
-                    side_effect=[bound_stat, bound_stat, replacement_stat],
+                    side_effect=[
+                        bound_stat,
+                        bound_stat,
+                        replacement_stat,
+                    ],
                 ),
                 patch.object(
                     socket_transport,
