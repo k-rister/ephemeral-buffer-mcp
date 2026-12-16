@@ -221,6 +221,28 @@ def successful_socket_probe_connector(response_payload=None):
     )
 
 
+def mock_startup_server(listener, before=None):
+    class BoundSocketWithPath:
+        def __init__(self, path):
+            self.path = path
+
+        def fileno(self):
+            return 41
+
+        def getsockname(self):
+            return self.path
+
+    async def start_server(*_args, **kwargs):
+        if before is not None:
+            await before()
+        Path(kwargs["path"]).touch()
+        if listener.sockets:
+            listener.sockets = (BoundSocketWithPath(kwargs["path"]),)
+        return listener
+
+    return AsyncMock(side_effect=start_server)
+
+
 def response_json(writer):
     framed = writer.writes[0]
     length = decode_header(framed[:FRAME_HEADER_SIZE])
@@ -6818,7 +6840,10 @@ class TestSocketServerStartup(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "descriptor is not a socket"):
                 asyncio.run(
                     socket_transport._verify_bound_socket_path(
-                        FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH
+                        FAKE_BOUND_SOCKET,
+                        socket_transport.SOCKET_PATH,
+                        socket_transport.SOCKET_PATH,
+                        (1, 2),
                     )
                 )
 
@@ -6833,7 +6858,10 @@ class TestSocketServerStartup(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "address does not match path"):
                 asyncio.run(
                     socket_transport._verify_bound_socket_path(
-                        WrongAddressSocket(), socket_transport.SOCKET_PATH
+                        WrongAddressSocket(),
+                        socket_transport.SOCKET_PATH,
+                        socket_transport.SOCKET_PATH,
+                        (1, 2),
                     )
                 )
 
@@ -6844,10 +6872,15 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport.os, "fstat", return_value=socket_stat),
             patch.object(socket_transport.os, "lstat", return_value=regular_stat),
         ):
-            with self.assertRaisesRegex(RuntimeError, "path is not a socket"):
+            with self.assertRaisesRegex(
+                RuntimeError, "Socket path changed while publishing"
+            ):
                 asyncio.run(
                     socket_transport._verify_bound_socket_path(
-                        FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH
+                        FAKE_BOUND_SOCKET,
+                        socket_transport.SOCKET_PATH,
+                        socket_transport.SOCKET_PATH,
+                        (socket_stat.st_dev, socket_stat.st_ino),
                     )
                 )
 
@@ -6871,7 +6904,10 @@ class TestSocketServerStartup(unittest.TestCase):
             ):
                 asyncio.run(
                     socket_transport._verify_bound_socket_path(
-                        FAKE_BOUND_SOCKET, socket_transport.SOCKET_PATH
+                        FAKE_BOUND_SOCKET,
+                        socket_transport.SOCKET_PATH,
+                        socket_transport.SOCKET_PATH,
+                        (socket_stat.st_dev, socket_stat.st_ino),
                     )
                 )
 
@@ -6880,7 +6916,13 @@ class TestSocketServerStartup(unittest.TestCase):
             (stat.S_IFSOCK | 0o600, 11, 22, 1, 0, 0, 0, 0, 0, 0)
         )
         with tempfile.TemporaryDirectory() as directory:
+            private_path = os.path.join(directory, "private.sock")
             socket_path = os.path.join(directory, "ephemeral.sock")
+
+            class PrivateAddressSocket(FakeBoundSocket):
+                def getsockname(self):
+                    return private_path
+
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(socket_transport.os, "fstat", return_value=socket_stat),
@@ -6898,7 +6940,10 @@ class TestSocketServerStartup(unittest.TestCase):
             ):
                 identity = asyncio.run(
                     socket_transport._verify_bound_socket_path(
-                        FAKE_BOUND_SOCKET, socket_path
+                        PrivateAddressSocket(),
+                        private_path,
+                        socket_path,
+                        (socket_stat.st_dev, socket_stat.st_ino),
                     )
                 )
 
@@ -6984,13 +7029,17 @@ class TestSocketServerStartup(unittest.TestCase):
 
         socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
-        async def start_server(*_args, **_kwargs):
+        async def record_bind():
             events.append("bind")
-            return Listener()
 
+        listener = Listener()
+        startup_server = mock_startup_server(listener, before=record_bind)
         with (
+            tempfile.TemporaryDirectory() as directory,
             patch.object(
-                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+                socket_transport,
+                "SOCKET_PATH",
+                os.path.join(directory, "ephemeral.sock"),
             ),
             patch.object(
                 socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()
@@ -7002,7 +7051,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 socket_transport.asyncio,
                 "start_unix_server",
-                new=AsyncMock(side_effect=start_server),
+                new=startup_server,
             ) as start_listener,
             patch.object(
                 socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
@@ -7062,21 +7111,26 @@ class TestSocketServerStartup(unittest.TestCase):
 
         socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
-        async def start_server(*_args, **_kwargs):
-            events.append("bind")
-            client_task = asyncio.create_task(tracked_client())
-            client_tasks.add(client_task)
-            client_task.add_done_callback(client_tasks.discard)
-            return Listener()
+        client_tasks = set()
 
         async def tracked_client():
             events.append("client")
 
-        client_tasks = set()
+        async def record_bind_and_client():
+            events.append("bind")
+            client_task = asyncio.create_task(tracked_client())
+            client_tasks.add(client_task)
+            client_task.add_done_callback(client_tasks.discard)
+
+        listener = Listener()
+        startup_server = mock_startup_server(listener, before=record_bind_and_client)
 
         with (
+            tempfile.TemporaryDirectory() as directory,
             patch.object(
-                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+                socket_transport,
+                "SOCKET_PATH",
+                os.path.join(directory, "ephemeral.sock"),
             ),
             patch.object(
                 socket_transport.asyncio, "new_event_loop", return_value=RunningLoop()
@@ -7088,7 +7142,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 socket_transport.asyncio,
                 "start_unix_server",
-                new=AsyncMock(side_effect=start_server),
+                new=startup_server,
             ),
             patch.object(
                 socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
@@ -7440,12 +7494,13 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
-        async def delayed_start_server(*_args, **_kwargs):
+        async def delay_startup():
             while not startup_delay.is_set():
                 await asyncio.sleep(0.01)
-            return listener
 
+        startup_server = mock_startup_server(listener, before=delay_startup)
         with (
+            tempfile.TemporaryDirectory() as directory,
             patch.object(
                 socket_transport,
                 "SETTINGS",
@@ -7455,7 +7510,9 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_SOCKET_FAILURE", None),
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
             patch.object(
-                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+                socket_transport,
+                "SOCKET_PATH",
+                os.path.join(directory, "ephemeral.sock"),
             ),
             patch.object(socket_transport.os.path, "lexists", return_value=False),
             patch.object(socket_transport.os, "fstat", return_value=socket_stat),
@@ -7463,7 +7520,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 socket_transport.asyncio,
                 "start_unix_server",
-                new=AsyncMock(side_effect=delayed_start_server),
+                new=startup_server,
             ),
             patch.object(
                 socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
@@ -7518,10 +7575,10 @@ class TestSocketServerStartup(unittest.TestCase):
         listener = Listener()
         socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
 
-        async def start_server(*_args, **_kwargs):
-            return listener
+        startup_server = mock_startup_server(listener)
 
         with (
+            tempfile.TemporaryDirectory() as directory,
             patch.object(
                 socket_transport,
                 "SETTINGS",
@@ -7531,7 +7588,9 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_SOCKET_FAILURE", None),
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
             patch.object(
-                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+                socket_transport,
+                "SOCKET_PATH",
+                os.path.join(directory, "ephemeral.sock"),
             ),
             patch.object(socket_transport.os.path, "lexists", return_value=False),
             patch.object(socket_transport.os, "fstat", return_value=socket_stat),
@@ -7539,7 +7598,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 socket_transport.asyncio,
                 "start_unix_server",
-                new=AsyncMock(side_effect=start_server),
+                new=startup_server,
             ),
             patch.object(
                 socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
@@ -7598,17 +7657,19 @@ class TestSocketServerStartup(unittest.TestCase):
             active_started.set()
             await asyncio.Event().wait()
 
-        async def start_server_with_active_client(*_args, **_kwargs):
+        async def start_active_client():
             task = asyncio.create_task(active_client())
             socket_transport._SOCKET_CLIENT_TASKS.add(task)
             task.add_done_callback(socket_transport._SOCKET_CLIENT_TASKS.discard)
-            return listener
+
+        startup_server = mock_startup_server(listener, before=start_active_client)
 
         def record_unlink(*_args):
             unlink_calls.append(True)
             return True
 
         with (
+            tempfile.TemporaryDirectory() as directory,
             patch.object(
                 socket_transport,
                 "SETTINGS",
@@ -7619,7 +7680,9 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", startup_event),
             patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None),
             patch.object(
-                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+                socket_transport,
+                "SOCKET_PATH",
+                os.path.join(directory, "ephemeral.sock"),
             ),
             patch.object(socket_transport.os.path, "lexists", return_value=False),
             patch.object(socket_transport.os, "fstat", return_value=socket_stat),
@@ -7627,7 +7690,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 socket_transport.asyncio,
                 "start_unix_server",
-                new=AsyncMock(side_effect=start_server_with_active_client),
+                new=startup_server,
             ),
             patch.object(
                 socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
@@ -7708,12 +7771,14 @@ class TestSocketServerStartup(unittest.TestCase):
                 if not allow_old_finally.wait(timeout=5):
                     self.fail("old socket generation remained blocked")
 
-        async def delayed_start_server(*_args, **_kwargs):
+        async def wait_for_replacement_startup():
             replacement_started.set()
             if not allow_replacement_startup.wait(timeout=5):
                 self.fail("replacement socket startup remained blocked")
-            return listener
 
+        startup_server = mock_startup_server(
+            listener, before=wait_for_replacement_startup
+        )
         with ExitStack() as failure_stack:
             failure_stack.enter_context(
                 patch.object(
@@ -7748,6 +7813,7 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertTrue(old_reached_failed.wait(timeout=5))
 
         with (
+            tempfile.TemporaryDirectory() as directory,
             patch.object(
                 socket_transport,
                 "SETTINGS",
@@ -7755,7 +7821,9 @@ class TestSocketServerStartup(unittest.TestCase):
             ),
             patch.object(socket_transport, "_SOCKET_SERVER_STOP_STATE", None),
             patch.object(
-                socket_transport, "SOCKET_PATH", "/tmp/ephemeral-buffer-test.sock"
+                socket_transport,
+                "SOCKET_PATH",
+                os.path.join(directory, "ephemeral.sock"),
             ),
             patch.object(socket_transport.os.path, "lexists", return_value=False),
             patch.object(socket_transport.os, "fstat", return_value=socket_stat),
@@ -7763,7 +7831,7 @@ class TestSocketServerStartup(unittest.TestCase):
             patch.object(
                 socket_transport.asyncio,
                 "start_unix_server",
-                new=AsyncMock(side_effect=delayed_start_server),
+                new=startup_server,
             ),
             patch.object(
                 socket_transport, "_new_socket_probe", return_value=FakeProbeSocket()
@@ -7848,12 +7916,12 @@ class TestSocketServerStartup(unittest.TestCase):
                 await asyncio.sleep(0.01)
             events.append("active-finish")
 
-        async def start_server_with_active_client(*_args, **_kwargs):
+        async def start_active_client():
             task = asyncio.create_task(active_client())
             socket_transport._SOCKET_CLIENT_TASKS.add(task)
             task.add_done_callback(socket_transport._SOCKET_CLIENT_TASKS.discard)
-            return listener
 
+        startup_server = mock_startup_server(listener, before=start_active_client)
         mcp_app = Mock()
         mcp_app.run.side_effect = lambda: events.append("run")
         mcp_module = SimpleNamespace(
@@ -7879,6 +7947,7 @@ class TestSocketServerStartup(unittest.TestCase):
 
         with ExitStack() as stack:
             enter_context = stack.enter_context
+            temporary_directory = enter_context(tempfile.TemporaryDirectory())
             enter_context(
                 patch.object(
                     server,
@@ -7913,7 +7982,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport,
                     "SOCKET_PATH",
-                    "/tmp/ephemeral-buffer-test.sock",
+                    os.path.join(temporary_directory, "ephemeral.sock"),
                 )
             )
             enter_context(
@@ -7929,7 +7998,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(side_effect=start_server_with_active_client),
+                    new=startup_server,
                 )
             )
             enter_context(
@@ -8760,7 +8829,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=Listener()),
+                    new=mock_startup_server(Listener()),
                 ) as start,
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(
@@ -8782,11 +8851,18 @@ class TestSocketServerStartup(unittest.TestCase):
             ):
                 socket_transport.run_socket_server()
 
-        start.assert_awaited_once_with(
-            socket_transport.handle_socket_client,
-            path=socket_path,
-            backlog=socket_transport.MAX_ACTIVE_SOCKET_CLIENTS
+        start.assert_awaited_once()
+        start_args, start_kwargs = start.await_args
+        self.assertEqual(start_args, (socket_transport.handle_socket_client,))
+        self.assertEqual(
+            start_kwargs["backlog"],
+            socket_transport.MAX_ACTIVE_SOCKET_CLIENTS
             + socket_transport.MAX_QUEUED_SOCKET_CLIENTS,
+        )
+        self.assertEqual(os.path.dirname(start_kwargs["path"]), directory)
+        self.assertRegex(
+            os.path.basename(start_kwargs["path"]),
+            r"^\.\d+-\d+-[0-9a-f]{32}\.sock$",
         )
         fstat.assert_any_call(41)
         chmod.assert_called_once_with(socket_path, 0o600)
@@ -8830,7 +8906,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=listener),
+                    new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "chmod") as chmod,
@@ -8882,10 +8958,6 @@ class TestSocketServerStartup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
 
-            async def start_server(*_args, **_kwargs):
-                Path(socket_path).touch()
-                return listener
-
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -8897,7 +8969,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=start_server,
+                    new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "fstat", return_value=bound_stat),
@@ -8906,6 +8978,8 @@ class TestSocketServerStartup(unittest.TestCase):
                     "lstat",
                     side_effect=[
                         bound_stat,
+                        bound_stat,
+                        replacement_stat,
                         replacement_stat,
                         replacement_stat,
                     ],
@@ -8965,10 +9039,6 @@ class TestSocketServerStartup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
 
-            async def start_server(*_args, **_kwargs):
-                Path(socket_path).touch()
-                return listener
-
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -8980,11 +9050,15 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=start_server,
+                    new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "fstat", return_value=socket_stat),
-                patch.object(socket_transport.os, "lstat", return_value=regular_stat),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[socket_stat, regular_stat, regular_stat],
+                ),
                 patch.object(socket_transport.os, "chmod") as chmod,
                 patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
@@ -8996,9 +9070,69 @@ class TestSocketServerStartup(unittest.TestCase):
         self.assertTrue(listener.closed)
         chmod.assert_not_called()
         cleanup.assert_not_called()
+        self.assertIn(
+            "Socket path changed while publishing the bound listener",
+            stderr.getvalue(),
+        )
+
+    def test_non_socket_private_bind_path_fails_before_publication(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+            closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError("listener must not serve without a socket path")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        regular_stat = os.stat_result(
+            (stat.S_IFREG | 0o600, 12, 22, 1, 0, 0, 0, 0, 0, 0)
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=mock_startup_server(listener),
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "lstat", return_value=regular_stat),
+                patch.object(socket_transport.os, "link") as link,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            public_path_published = os.path.exists(socket_path)
+
+        self.assertTrue(listener.closed)
+        self.assertFalse(public_path_published)
+        link.assert_not_called()
+        cleanup.assert_not_called()
         self.assertIn("Bound socket path is not a socket", stderr.getvalue())
 
-    def test_startup_verification_failure_removes_bound_socket_path(self):
+    def test_startup_proof_failure_removes_bound_socket_path(self):
         class Listener:
             sockets = (FAKE_BOUND_SOCKET,)
 
@@ -9039,10 +9173,6 @@ class TestSocketServerStartup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
 
-            async def start_server(*_args, **_kwargs):
-                Path(socket_path).touch()
-                return listener
-
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -9054,21 +9184,14 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=start_server,
+                    new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "lstat", return_value=socket_stat),
                 patch.object(
                     socket_transport,
                     "_prove_bound_socket_path",
-                    new=AsyncMock(
-                        return_value=(socket_stat.st_dev, socket_stat.st_ino)
-                    ),
-                ),
-                patch.object(
-                    socket_transport,
-                    "_verify_socket_path_identity",
-                    side_effect=RuntimeError("verification failed"),
+                    side_effect=RuntimeError("proof failed"),
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
@@ -9077,7 +9200,350 @@ class TestSocketServerStartup(unittest.TestCase):
 
             self.assertFalse(os.path.exists(socket_path))
 
-        self.assertIn("verification failed", stderr.getvalue())
+        self.assertIn("proof failed", stderr.getvalue())
+
+    def test_existing_public_path_preserved_when_publication_fails(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            def __init__(self):
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError("listener must not serve without publication")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        source_stat = os.stat(__file__)
+        socket_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        existing_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino + 1,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            Path(socket_path).touch()
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=mock_startup_server(listener),
+                ) as start,
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[socket_stat, existing_stat],
+                ),
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            public_path_preserved = os.path.exists(socket_path)
+            startup_path = start.await_args.kwargs["path"]
+
+        self.assertTrue(listener.closed)
+        self.assertTrue(public_path_preserved)
+        chmod.assert_not_called()
+        cleanup.assert_called_once_with(
+            startup_path, (socket_stat.st_dev, socket_stat.st_ino)
+        )
+        self.assertIn("Socket path already exists", stderr.getvalue())
+
+    def test_private_path_removed_during_publication_is_tolerated(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            def __init__(self):
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise RuntimeError("listener stopped")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        source_stat = os.stat(__file__)
+        socket_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        real_link = socket_transport.os.link
+        real_unlink = socket_transport.os.unlink
+
+        def publish_then_remove_private_path(source, target):
+            real_link(source, target)
+            real_unlink(source)
+
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=mock_startup_server(listener),
+                ) as start,
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport.os,
+                    "link",
+                    side_effect=publish_then_remove_private_path,
+                ) as link,
+                patch.object(
+                    socket_transport.os,
+                    "unlink",
+                    side_effect=FileNotFoundError(),
+                ) as unlink,
+                patch.object(
+                    socket_transport,
+                    "_prove_bound_socket_path",
+                    new=AsyncMock(
+                        return_value=(socket_stat.st_dev, socket_stat.st_ino)
+                    ),
+                ),
+                patch.object(socket_transport.os, "chmod"),
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity", return_value=True
+                ) as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            startup_path = start.await_args.kwargs["path"]
+            private_path_removed = not os.path.exists(startup_path)
+
+        self.assertTrue(listener.closed)
+        self.assertTrue(private_path_removed)
+        link.assert_called_once_with(startup_path, socket_path)
+        unlink.assert_called_once_with(startup_path)
+        cleanup.assert_called_once_with(
+            socket_path, (socket_stat.st_dev, socket_stat.st_ino)
+        )
+        self.assertIn("listener stopped", stderr.getvalue())
+
+    def _run_failed_publication_with_cleanup_error(self, cleanup_error):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            def __init__(self):
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError("listener must not serve without publication")
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        source_stat = os.stat(__file__)
+        socket_stat = os.stat_result(
+            (
+                stat.S_IFSOCK | 0o600,
+                source_stat.st_ino,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        regular_stat = os.stat_result(
+            (
+                stat.S_IFREG | 0o600,
+                source_stat.st_ino + 1,
+                source_stat.st_dev,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            Path(socket_path).touch()
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=mock_startup_server(listener),
+                ) as start,
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[socket_stat, regular_stat],
+                ),
+                patch.object(
+                    socket_transport,
+                    "_unlink_socket_if_identity",
+                    side_effect=cleanup_error,
+                ) as cleanup,
+                patch.object(socket_transport, "log_event") as log_event,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            public_path_preserved = os.path.exists(socket_path)
+            startup_path = start.await_args.kwargs["path"]
+
+        return (
+            listener.closed,
+            public_path_preserved,
+            startup_path,
+            (socket_stat.st_dev, socket_stat.st_ino),
+            cleanup,
+            log_event,
+            stderr,
+        )
+
+    def test_private_cleanup_failure_is_contained_after_failed_publication(self):
+        (
+            listener_closed,
+            public_path_preserved,
+            startup_path,
+            identity,
+            cleanup,
+            log_event,
+            stderr,
+        ) = self._run_failed_publication_with_cleanup_error(
+            PermissionError("cleanup denied")
+        )
+
+        self.assertTrue(listener_closed)
+        self.assertTrue(public_path_preserved)
+        cleanup.assert_called_once_with(startup_path, identity)
+        self.assertIn("Socket path already exists", stderr.getvalue())
+        self.assertIn(
+            call(
+                socket_transport.LOGGER,
+                logging.WARNING,
+                "socket_cleanup_failed",
+                socket_path=startup_path,
+                error_type="PermissionError",
+            ),
+            log_event.call_args_list,
+        )
+
+    def test_private_cleanup_missing_path_is_ignored_after_failed_publication(self):
+        (
+            listener_closed,
+            public_path_preserved,
+            startup_path,
+            identity,
+            cleanup,
+            log_event,
+            stderr,
+        ) = self._run_failed_publication_with_cleanup_error(FileNotFoundError())
+
+        self.assertTrue(listener_closed)
+        self.assertTrue(public_path_preserved)
+        cleanup.assert_called_once_with(startup_path, identity)
+        self.assertIn("Socket path already exists", stderr.getvalue())
+        self.assertFalse(
+            any(
+                call_args.args[2] == "socket_cleanup_failed"
+                for call_args in log_event.call_args_list
+            )
+        )
 
     def test_startup_cleanup_failure_is_contained_after_failed_revalidation(self):
         class Listener:
@@ -9124,10 +9590,6 @@ class TestSocketServerStartup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "ephemeral.sock")
 
-            async def start_server(*_args, **_kwargs):
-                Path(socket_path).touch()
-                return listener
-
             with (
                 patch.object(socket_transport, "SOCKET_PATH", socket_path),
                 patch.object(
@@ -9139,13 +9601,13 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=start_server,
+                    new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(
                     socket_transport.os,
                     "lstat",
-                    side_effect=PermissionError("cleanup denied"),
+                    side_effect=[socket_stat, PermissionError("cleanup denied")],
                 ),
                 patch.object(
                     socket_transport,
@@ -9170,7 +9632,9 @@ class TestSocketServerStartup(unittest.TestCase):
 
         self.assertTrue(listener.closed)
         chmod.assert_not_called()
-        cleanup.assert_not_called()
+        self.assertFalse(
+            any(call.args == (socket_path,) for call in cleanup.call_args_list)
+        )
         self.assertIn("verification failed", stderr.getvalue())
         self.assertIn(
             call(
@@ -9222,7 +9686,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=listener),
+                    new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
                 patch.object(socket_transport.os, "fstat", return_value=socket_stat),
@@ -9244,7 +9708,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 socket_transport.run_socket_server()
 
         chmod.assert_not_called()
-        cleanup.assert_not_called()
+        cleanup.assert_called_once_with(
+            socket_path, (socket_stat.st_dev, socket_stat.st_ino)
+        )
         self.assertIn(
             "Socket path did not acknowledge the bound listener", stderr.getvalue()
         )
@@ -9310,7 +9776,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=Listener()),
+                    new=mock_startup_server(Listener()),
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(
@@ -9378,6 +9844,7 @@ class TestSocketServerStartup(unittest.TestCase):
                         socket_stat,
                         socket_stat,
                         socket_stat,
+                        socket_stat,
                     ],
                 ),
                 patch.object(
@@ -9393,7 +9860,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=Listener()),
+                    new=mock_startup_server(Listener()),
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(
@@ -9464,6 +9931,7 @@ class TestSocketServerStartup(unittest.TestCase):
                         socket_stat,
                         socket_stat,
                         FileNotFoundError(),
+                        FileNotFoundError(),
                     ],
                 ),
                 patch.object(
@@ -9479,7 +9947,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=Listener()),
+                    new=mock_startup_server(Listener()),
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(socket_transport, "_unlink_socket_if_identity") as cleanup,
@@ -9556,6 +10024,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     side_effect=[
                         bound_stat,
                         bound_stat,
+                        bound_stat,
                         replacement_stat,
                     ],
                 ),
@@ -9572,7 +10041,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.asyncio,
                     "start_unix_server",
-                    new=AsyncMock(return_value=Listener()),
+                    new=mock_startup_server(Listener()),
                 ),
                 patch.object(socket_transport.os, "chmod"),
                 patch.object(socket_transport.os, "unlink") as unlink,
