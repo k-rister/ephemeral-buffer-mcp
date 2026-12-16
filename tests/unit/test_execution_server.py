@@ -1394,6 +1394,17 @@ class TestExecutionTools(unittest.TestCase):
             self.assertFalse(socket_transport._unlink_socket_if_identity(path, (1, 2)))
         rename.assert_not_called()
 
+    def test_socket_cleanup_tolerates_missing_path_before_claim(self):
+        path = "/tmp/buffer.sock"
+        with (
+            patch.object(socket_transport.os, "rename") as rename,
+            patch.object(
+                socket_transport, "_socket_identity", side_effect=FileNotFoundError()
+            ),
+        ):
+            self.assertFalse(socket_transport._unlink_socket_if_identity(path, (1, 2)))
+        rename.assert_not_called()
+
     def test_socket_cleanup_leaves_unexpected_inode_quarantined(self):
         path = "/tmp/buffer.sock"
         with (
