@@ -194,19 +194,34 @@ async def _connect_socket_probe(probe, path):
     return await asyncio.open_connection(sock=probe)
 
 
-async def _prove_bound_socket_path(bound_socket, path):
-    """Prove that a path reaches this listener and return its identity."""
+def _startup_socket_path(path):
+    """Return a unique private bind path in the public path's directory."""
+    parent = os.path.dirname(path) or "."
+    return os.path.join(
+        parent,
+        f".{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex}.sock",
+    )
+
+
+async def _prove_bound_socket_path(
+    bound_socket, bound_path, published_path, expected_identity
+):
+    """Prove that a published path reaches this listener."""
     global _SOCKET_STARTUP_PROBE_ADDRESS, _SOCKET_STARTUP_PROBE_TOKEN
 
     bound_fd_stat = os.fstat(bound_socket.fileno())
     if not stat.S_ISSOCK(bound_fd_stat.st_mode):
         raise RuntimeError("Bound Unix listener descriptor is not a socket")
-    if bound_socket.getsockname() != path:
-        raise RuntimeError(f"Bound Unix listener address does not match path: {path}")
+    if bound_socket.getsockname() != bound_path:
+        raise RuntimeError(
+            f"Bound Unix listener address does not match path: {bound_path}"
+        )
 
-    path_identity = _socket_identity(path)
-    if path_identity is None:
-        raise RuntimeError(f"Bound socket path is not a socket: {path}")
+    published_identity = _socket_identity(published_path)
+    if published_identity is None or published_identity != expected_identity:
+        raise RuntimeError(
+            f"Socket path changed while publishing the bound listener: {published_path}"
+        )
 
     # On Linux, fstat(socket_fd) identifies the sockfs socket object while
     # lstat(path) identifies its filesystem node; those inode values differ.
@@ -222,13 +237,13 @@ async def _prove_bound_socket_path(bound_socket, path):
     try:
         probe = _new_socket_probe()
         probe.setblocking(False)
-        probe_address = _bind_socket_probe(probe, path)
+        probe_address = _bind_socket_probe(probe, published_path)
         probe_bound = True
         _SOCKET_STARTUP_PROBE_ADDRESS = probe.getsockname()
         _SOCKET_STARTUP_PROBE_TOKEN = probe_token
         try:
             reader, writer = await asyncio.wait_for(
-                _connect_socket_probe(probe, path), timeout=1.0
+                _connect_socket_probe(probe, published_path), timeout=1.0
             )
             # The asyncio transport now owns the connected probe socket.
             probe = None
@@ -241,14 +256,17 @@ async def _prove_bound_socket_path(bound_socket, path):
             )
             if response != probe_token:
                 raise RuntimeError(
-                    f"Socket path did not acknowledge the bound listener: {path}"
+                    "Socket path did not acknowledge the bound listener: "
+                    f"{published_path}"
                 )
         finally:
             if writer is not None:
                 writer.close()
                 await writer.wait_closed()
     except OSError as exc:
-        raise RuntimeError(f"Unable to verify bound socket path {path}: {exc}") from exc
+        raise RuntimeError(
+            f"Unable to verify bound socket path {published_path}: {exc}"
+        ) from exc
     finally:
         _SOCKET_STARTUP_PROBE_ADDRESS = old_probe_address
         _SOCKET_STARTUP_PROBE_TOKEN = old_probe_token
@@ -260,7 +278,7 @@ async def _prove_bound_socket_path(bound_socket, path):
             except FileNotFoundError:
                 pass
 
-    return path_identity
+    return published_identity
 
 
 def _verify_socket_path_identity(path, expected_identity):
@@ -273,10 +291,14 @@ def _verify_socket_path_identity(path, expected_identity):
     return current_identity
 
 
-async def _verify_bound_socket_path(bound_socket, path):
-    """Prove and revalidate a bound listener path, returning its identity."""
-    path_identity = await _prove_bound_socket_path(bound_socket, path)
-    return _verify_socket_path_identity(path, path_identity)
+async def _verify_bound_socket_path(
+    bound_socket, bound_path, published_path, expected_identity
+):
+    """Prove and revalidate a published listener path, returning its identity."""
+    proven_identity = await _prove_bound_socket_path(
+        bound_socket, bound_path, published_path, expected_identity
+    )
+    return _verify_socket_path_identity(published_path, proven_identity)
 
 
 @contextmanager
@@ -639,6 +661,8 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
     asyncio.set_event_loop(loop)
     _set_socket_state("starting")
     bound_socket_identity = None
+    startup_path = None
+    startup_path_unlinked = False
     socket_path_lock = None
     lock_acquired = False
 
@@ -713,12 +737,15 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
 
         async def _main():
             nonlocal bound_socket_identity
+            nonlocal startup_path
+            nonlocal startup_path_unlinked
             global _SOCKET_STARTUP_GATED
             socket_backlog = MAX_ACTIVE_SOCKET_CLIENTS + MAX_QUEUED_SOCKET_CLIENTS
             _SOCKET_STARTUP_GATED = True
+            startup_path = _startup_socket_path(SOCKET_PATH)
             server = await asyncio.start_unix_server(
                 handle_socket_client,
-                path=SOCKET_PATH,
+                path=startup_path,
                 backlog=socket_backlog,
             )
             async with server:
@@ -727,8 +754,24 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                     raise RuntimeError(
                         "Unix socket listener has no bound socket descriptor"
                     )
+                bound_socket_identity = _socket_identity(startup_path)
+                if bound_socket_identity is None:
+                    raise RuntimeError(
+                        f"Bound socket path is not a socket: {startup_path}"
+                    )
+                try:
+                    os.link(startup_path, SOCKET_PATH)
+                except FileExistsError as exc:
+                    raise RuntimeError(
+                        f"Socket path already exists: {SOCKET_PATH}"
+                    ) from exc
+                try:
+                    os.unlink(startup_path)
+                except FileNotFoundError:
+                    pass
+                startup_path_unlinked = True
                 bound_socket_identity = await _prove_bound_socket_path(
-                    bound_sockets[0], SOCKET_PATH
+                    bound_sockets[0], startup_path, SOCKET_PATH, bound_socket_identity
                 )
                 _verify_socket_path_identity(SOCKET_PATH, bound_socket_identity)
                 os.chmod(SOCKET_PATH, 0o600)
@@ -761,6 +804,23 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
         print(f"Socket server error: {e}", file=sys.stderr)
     finally:
         _SOCKET_STARTUP_GATED = False
+        if (
+            startup_path is not None
+            and bound_socket_identity is not None
+            and not startup_path_unlinked
+        ):
+            try:
+                _unlink_socket_if_identity(startup_path, bound_socket_identity)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "socket_cleanup_failed",
+                    socket_path=startup_path,
+                    error_type=type(exc).__name__,
+                )
         try:
             if bound_socket_identity is not None:
                 try:
