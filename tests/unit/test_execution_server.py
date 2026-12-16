@@ -1336,6 +1336,9 @@ class TestExecutionTools(unittest.TestCase):
                     ),
                     patch.object(socket_transport.asyncio, "set_event_loop"),
                     patch.object(
+                        socket_transport, "_startup_socket_path", return_value=None
+                    ),
+                    patch.object(
                         socket_transport.os.path, "lexists", return_value=True
                     ),
                     patch.object(
@@ -1344,7 +1347,7 @@ class TestExecutionTools(unittest.TestCase):
                     patch.object(socket_transport.socket, "socket", return_value=probe),
                     patch.object(
                         socket_transport,
-                        "_unlink_socket_if_identity",
+                        "_unlink_socket_if_identity_unlocked",
                         return_value=cleanup_result,
                     ) as cleanup,
                     patch("sys.stderr", new_callable=io.StringIO) as stderr,
