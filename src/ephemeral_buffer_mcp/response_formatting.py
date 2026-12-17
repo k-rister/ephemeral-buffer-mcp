@@ -27,6 +27,8 @@ def bounded_summary_text(value: str, max_bytes: int, marker: str) -> tuple[str, 
 
 def bounded_json_text(value: str, max_bytes: int, marker: str) -> tuple[str, bool]:
     """Bound the escaped JSON representation of metadata strings."""
+    value = _SURROGATE_PATTERN.sub("\ufffd", value)
+    marker = _SURROGATE_PATTERN.sub("\ufffd", marker)
 
     def escaped_bytes(text: str) -> int:
         return len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2

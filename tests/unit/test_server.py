@@ -1393,6 +1393,22 @@ class TestServerTools(unittest.TestCase):
             ("failure \ufffd", False),
         )
 
+    def test_bounded_json_text_sanitizes_unpaired_surrogates(self):
+        self.assertEqual(
+            formatting_tools.bounded_json_text("failure " + chr(0xD800), 1024, "[cut]"),
+            ("failure \ufffd", False),
+        )
+
+        text, truncated = formatting_tools.bounded_json_text(
+            "x" * 2048, 1024, "[cut] " + chr(0xDFFF)
+        )
+        self.assertTrue(truncated)
+        self.assertTrue(text.endswith("[cut] \ufffd"))
+        self.assertLessEqual(
+            len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2,
+            1024,
+        )
+
     def test_preflight_reports_repo_executable_and_does_not_run_command(self):
         result = json.loads(
             server.preflight_command("printf 'secret output'", cwd=os.getcwd())
