@@ -7150,7 +7150,7 @@ class TestSocketServerStartup(unittest.TestCase):
                             "_verify_socket_path_identity",
                             return_value=identity,
                         ),
-                        patch.object(socket_transport.os, "chmod"),
+                        patch.object(socket_transport.os, "fchmod"),
                         patch.object(
                             socket_transport,
                             "_socket_path_lock",
@@ -7237,7 +7237,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_verify_socket_path_identity",
                     return_value=identity,
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(
                     socket_transport, "_socket_path_lock", return_value=nullcontext()
                 ),
@@ -7352,7 +7352,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_verify_socket_path_identity",
                     return_value=identity,
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(
                     socket_transport, "_socket_path_lock", return_value=nullcontext()
                 ),
@@ -7604,7 +7604,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_connect_socket_probe",
                 new=successful_socket_probe_connector(),
             ),
-            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport.os, "fchmod"),
             patch.object(socket_transport, "_socket_path_lock", return_value=Lock()),
             patch.object(
                 socket_transport,
@@ -7697,7 +7697,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_connect_socket_probe",
                 new=successful_socket_probe_connector(),
             ),
-            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport.os, "fchmod"),
             patch.object(socket_transport, "_socket_path_lock", return_value=Lock()),
             patch.object(
                 socket_transport,
@@ -8080,7 +8080,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_connect_socket_probe",
                 new=successful_socket_probe_connector(),
             ),
-            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport.os, "fchmod"),
             patch.object(
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
@@ -8122,7 +8122,8 @@ class TestSocketServerStartup(unittest.TestCase):
                 return False
 
             async def serve_forever(self):
-                await self.stopped.wait()
+                while not self.stopped.is_set():
+                    await asyncio.sleep(0.01)
 
         listener = Listener()
         socket_stat = os.stat_result((stat.S_IFSOCK | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0))
@@ -8160,7 +8161,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_connect_socket_probe",
                 new=successful_socket_probe_connector(),
             ),
-            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport.os, "fchmod"),
             patch.object(
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
@@ -8254,7 +8255,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_connect_socket_probe",
                 new=successful_socket_probe_connector(),
             ),
-            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport.os, "fchmod"),
             patch.object(
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
@@ -8397,7 +8398,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_connect_socket_probe",
                 new=successful_socket_probe_connector(),
             ),
-            patch.object(socket_transport.os, "chmod"),
+            patch.object(socket_transport.os, "fchmod"),
             patch.object(
                 socket_transport, "_socket_path_lock", return_value=nullcontext()
             ),
@@ -8573,7 +8574,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     new=successful_socket_probe_connector(),
                 )
             )
-            enter_context(patch.object(socket_transport.os, "chmod"))
+            enter_context(patch.object(socket_transport.os, "fchmod"))
             enter_context(
                 patch.object(
                     socket_transport, "_socket_path_lock", return_value=nullcontext()
@@ -9407,7 +9408,9 @@ class TestSocketServerStartup(unittest.TestCase):
                 patch.object(
                     socket_transport.os, "fstat", return_value=socket_stat
                 ) as fstat,
-                patch.object(socket_transport.os, "lstat", return_value=socket_stat),
+                patch.object(
+                    socket_transport.os, "lstat", return_value=socket_stat
+                ) as lstat,
                 patch.object(
                     socket_transport,
                     "_new_socket_probe",
@@ -9418,7 +9421,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_connect_socket_probe",
                     new=successful_socket_probe_connector(),
                 ),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -9443,7 +9446,8 @@ class TestSocketServerStartup(unittest.TestCase):
             len(os.fsencode(start_kwargs["path"])), len(os.fsencode(socket_path))
         )
         fstat.assert_any_call(41)
-        chmod.assert_called_once_with(socket_path, 0o600)
+        fchmod.assert_called_once_with(41, 0o600)
+        self.assertGreaterEqual(lstat.call_count, 6)
         self.assertIn("listener stopped", stderr.getvalue())
 
     def test_startup_fails_if_listener_has_no_bound_socket_descriptor(self):
@@ -9487,7 +9491,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     new=mock_startup_server(listener),
                 ),
                 patch.object(socket_transport.os.path, "lexists", return_value=False),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -9496,7 +9500,7 @@ class TestSocketServerStartup(unittest.TestCase):
                 socket_transport.run_socket_server()
 
         self.assertTrue(listener.closed)
-        chmod.assert_not_called()
+        fchmod.assert_not_called()
         cleanup.assert_not_called()
         self.assertIn(
             "Unix socket listener has no bound socket descriptor", stderr.getvalue()
@@ -9575,7 +9579,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_connect_socket_probe",
                     new=successful_socket_probe_connector(),
                 ),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -9585,11 +9589,120 @@ class TestSocketServerStartup(unittest.TestCase):
             replacement_preserved = os.path.exists(socket_path)
 
         self.assertTrue(listener.closed)
-        chmod.assert_not_called()
+        fchmod.assert_not_called()
         cleanup.assert_called_once_with(
             private_path, (bound_stat.st_dev, bound_stat.st_ino)
         )
         self.assertTrue(replacement_preserved)
+        self.assertIn("Socket path changed while verifying", stderr.getvalue())
+
+    def test_path_replacement_after_fchmod_prevents_ready_publication(self):
+        class Listener:
+            sockets = (FAKE_BOUND_SOCKET,)
+
+            def __init__(self):
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc_info):
+                self.closed = True
+                return False
+
+            async def serve_forever(self):
+                raise AssertionError(
+                    "listener must not serve after a post-fchmod identity mismatch"
+                )
+
+        class RunningLoop:
+            def close(self):
+                pass
+
+            def run_until_complete(self, coroutine):
+                return asyncio.run(coroutine)
+
+        bound_stat = os.stat_result(
+            (stat.S_IFSOCK | 0o600, 11, 22, 1, 0, 0, 0, 0, 0, 0)
+        )
+        replacement_stat = os.stat_result(
+            (stat.S_IFSOCK | 0o600, 12, 22, 1, 0, 0, 0, 0, 0, 0)
+        )
+        listener = Listener()
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "ephemeral.sock")
+            replacement_path = os.path.join(directory, "replacement")
+
+            def replace_path_during_fchmod(_file_descriptor, _mode):
+                Path(replacement_path).write_text("replacement", encoding="utf-8")
+                os.replace(replacement_path, socket_path)
+
+            with (
+                patch.object(socket_transport, "SOCKET_PATH", socket_path),
+                patch.object(
+                    socket_transport.asyncio,
+                    "new_event_loop",
+                    return_value=RunningLoop(),
+                ),
+                patch.object(socket_transport.asyncio, "set_event_loop"),
+                patch.object(
+                    socket_transport.asyncio,
+                    "start_unix_server",
+                    new=mock_startup_server(listener),
+                ),
+                patch.object(socket_transport.os.path, "lexists", return_value=False),
+                patch.object(socket_transport.os, "fstat", return_value=bound_stat),
+                patch.object(
+                    socket_transport.os,
+                    "lstat",
+                    side_effect=[
+                        bound_stat,
+                        bound_stat,
+                        bound_stat,
+                        replacement_stat,
+                        replacement_stat,
+                    ],
+                ),
+                patch.object(
+                    socket_transport,
+                    "_new_socket_probe",
+                    return_value=FakeProbeSocket(),
+                ),
+                patch.object(
+                    socket_transport,
+                    "_connect_socket_probe",
+                    new=successful_socket_probe_connector(),
+                ),
+                patch.object(
+                    socket_transport.os,
+                    "fchmod",
+                    side_effect=replace_path_during_fchmod,
+                ) as fchmod,
+                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(
+                    socket_transport, "_unlink_socket_if_identity_unlocked"
+                ) as cleanup,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                socket_transport.run_socket_server()
+
+            replacement_preserved = os.path.exists(socket_path)
+            replacement_contents = (
+                Path(socket_path).read_text(encoding="utf-8")
+                if replacement_preserved
+                else ""
+            )
+
+        self.assertTrue(listener.closed)
+        fchmod.assert_called_once_with(41, 0o600)
+        chmod.assert_not_called()
+        cleanup.assert_called_once_with(
+            socket_transport._startup_socket_path(socket_path),
+            (bound_stat.st_dev, bound_stat.st_ino),
+        )
+        self.assertTrue(replacement_preserved)
+        self.assertEqual(replacement_contents, "replacement")
+        self.assertEqual(socket_transport._socket_lifecycle()[0], "failed")
         self.assertIn("Socket path changed while verifying", stderr.getvalue())
 
     def test_non_socket_replacement_before_proof_preserves_replacement(self):
@@ -9645,7 +9758,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "lstat",
                     side_effect=[socket_stat, regular_stat, regular_stat],
                 ),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -9656,7 +9769,7 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertTrue(os.path.exists(socket_path))
 
         self.assertTrue(listener.closed)
-        chmod.assert_not_called()
+        fchmod.assert_not_called()
         cleanup.assert_called_once_with(
             private_path, (socket_stat.st_dev, socket_stat.st_ino)
         )
@@ -9785,7 +9898,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_prove_bound_socket_path",
                     side_effect=RuntimeError("proof failed"),
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 socket_transport.run_socket_server()
@@ -9870,7 +9983,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "lstat",
                     side_effect=[socket_stat, existing_stat],
                 ),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -9883,7 +9996,7 @@ class TestSocketServerStartup(unittest.TestCase):
 
         self.assertTrue(listener.closed)
         self.assertTrue(public_path_preserved)
-        chmod.assert_not_called()
+        fchmod.assert_not_called()
         cleanup.assert_called_once_with(
             startup_path, (socket_stat.st_dev, socket_stat.st_ino)
         )
@@ -9970,7 +10083,7 @@ class TestSocketServerStartup(unittest.TestCase):
                         return_value=(socket_stat.st_dev, socket_stat.st_ino)
                     ),
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(
                     socket_transport,
                     "_unlink_socket_if_identity_unlocked",
@@ -10219,7 +10332,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_verify_socket_path_identity",
                     side_effect=RuntimeError("verification failed"),
                 ),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -10231,7 +10344,7 @@ class TestSocketServerStartup(unittest.TestCase):
             self.assertTrue(os.path.exists(socket_path))
 
         self.assertTrue(listener.closed)
-        chmod.assert_not_called()
+        fchmod.assert_not_called()
         self.assertFalse(
             any(call.args == (socket_path,) for call in cleanup.call_args_list)
         )
@@ -10302,7 +10415,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "_connect_socket_probe",
                     new=successful_socket_probe_connector(b"wrong-token"),
                 ),
-                patch.object(socket_transport.os, "chmod") as chmod,
+                patch.object(socket_transport.os, "fchmod") as fchmod,
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -10310,7 +10423,7 @@ class TestSocketServerStartup(unittest.TestCase):
             ):
                 socket_transport.run_socket_server()
 
-        chmod.assert_not_called()
+        fchmod.assert_not_called()
         cleanup.assert_has_calls(
             [
                 call(private_path, (socket_stat.st_dev, socket_stat.st_ino)),
@@ -10385,7 +10498,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "start_unix_server",
                     new=mock_startup_server(Listener()),
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(
                     socket_transport,
                     "_unlink_socket_if_identity_unlocked",
@@ -10457,6 +10570,7 @@ class TestSocketServerStartup(unittest.TestCase):
                         socket_stat,
                         socket_stat,
                         socket_stat,
+                        socket_stat,
                     ],
                 ),
                 patch.object(
@@ -10474,7 +10588,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "start_unix_server",
                     new=mock_startup_server(Listener()),
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(
                     socket_transport,
                     "_unlink_socket_if_identity_unlocked",
@@ -10562,7 +10676,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "start_unix_server",
                     new=mock_startup_server(Listener()),
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(
                     socket_transport, "_unlink_socket_if_identity_unlocked"
                 ) as cleanup,
@@ -10661,7 +10775,7 @@ class TestSocketServerStartup(unittest.TestCase):
                     "start_unix_server",
                     new=mock_startup_server(Listener()),
                 ),
-                patch.object(socket_transport.os, "chmod"),
+                patch.object(socket_transport.os, "fchmod"),
                 patch.object(socket_transport.os, "unlink") as unlink,
                 patch("sys.stderr", new_callable=io.StringIO),
             ):

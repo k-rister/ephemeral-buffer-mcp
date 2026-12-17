@@ -849,7 +849,8 @@ def run_socket_server(stop_state: _SocketServerStopState | None = None):
                     bound_sockets[0], startup_path, SOCKET_PATH, bound_socket_identity
                 )
                 _verify_socket_path_identity(SOCKET_PATH, bound_socket_identity)
-                os.chmod(SOCKET_PATH, 0o600)
+                os.fchmod(bound_sockets[0].fileno(), 0o600)
+                _verify_socket_path_identity(SOCKET_PATH, bound_socket_identity)
                 event_loop = asyncio.get_running_loop()
 
                 def request_stop():
