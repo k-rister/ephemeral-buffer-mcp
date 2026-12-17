@@ -492,7 +492,7 @@ class TestConfigSettings(unittest.TestCase):
             diagnostics["settings"]["runtime_index_budget_adjustment_enabled"][
                 "sampling_policy"
             ],
-            "each semantic-index budget adjustment request; environment value is re-read; "
+            "each lexical-index budget adjustment request; environment value is re-read; "
             "diagnostics report the startup snapshot",
         )
 

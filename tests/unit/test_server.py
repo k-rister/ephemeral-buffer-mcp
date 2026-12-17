@@ -2307,7 +2307,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Captures: 1/", result)
         self.assertIn("Embedding model:", result)
         self.assertIn("Embedding warm-up:", result)
-        self.assertIn("Semantic index budget adjustment:", result)
+        self.assertIn("Lexical index budget adjustment:", result)
         self.assertNotIn("secret command output", result)
         self.assertNotIn("private-label", result)
 
@@ -2615,7 +2615,7 @@ class TestServerTools(unittest.TestCase):
         ):
             self.assertEqual(
                 server.set_semantic_index_budget(4),
-                "Error: runtime semantic-index budget adjustment is disabled; set "
+                "Error: runtime lexical-index budget adjustment is disabled; set "
                 "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it.",
             )
         with patch.dict(
@@ -2628,7 +2628,7 @@ class TestServerTools(unittest.TestCase):
             os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False
         ):
             self.assertIn(
-                "Error adjusting semantic-index budget",
+                "Error adjusting lexical-index budget",
                 server.set_semantic_index_budget("4"),
             )
 
@@ -2648,7 +2648,7 @@ class TestServerTools(unittest.TestCase):
 
         self.assertEqual(
             direct,
-            "Error: runtime semantic-index budget adjustment is disabled; set "
+            "Error: runtime lexical-index budget adjustment is disabled; set "
             "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it.",
         )
         self.assertTrue(mcp_response.is_error)
@@ -2657,7 +2657,7 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(mcp_error["error"]["code"], "index_budget_disabled")
         self.assertEqual(
             mcp_error["error"]["message"],
-            "runtime semantic-index budget adjustment is disabled; set "
+            "runtime lexical-index budget adjustment is disabled; set "
             "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it.",
         )
         self.assertIsInstance(mcp_error["error"]["details"]["call_id"], str)
@@ -2684,7 +2684,7 @@ class TestServerTools(unittest.TestCase):
 
         self.assertEqual(
             direct,
-            "Error adjusting semantic-index budget: budget must be non-negative",
+            "Error adjusting lexical-index budget: budget must be non-negative",
         )
         self.assertTrue(mcp_response.is_error)
         mcp_error = json.loads(mcp_response.content[0].text)

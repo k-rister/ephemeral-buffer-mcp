@@ -585,7 +585,7 @@ def runtime_index_budget_adjustment_enabled() -> bool:
         False,
         os.environ,
         sampling_policy=(
-            "each semantic-index budget adjustment request; environment value is re-read; "
+            "each lexical-index budget adjustment request; environment value is re-read; "
             "diagnostics report the startup snapshot"
         ),
     ).value
@@ -896,7 +896,7 @@ def load_settings(
             False,
             values,
             sampling_policy=(
-                "each semantic-index budget adjustment request; environment value is re-read; "
+                "each lexical-index budget adjustment request; environment value is re-read; "
                 "diagnostics report the startup snapshot"
             ),
         ),

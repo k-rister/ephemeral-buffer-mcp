@@ -18,10 +18,10 @@ def set_semantic_index_budget(
     max_indexed_chunks: int,
     __invocation_mode: str = "direct",
 ) -> str:
-    """Adjust this session's semantic-index chunk budget when explicitly enabled."""
+    """Adjust the session's lexical BM25 chunk budget when explicitly enabled."""
     if not runtime_index_budget_adjustment_enabled():
         message = (
-            "runtime semantic-index budget adjustment is disabled; set "
+            "runtime lexical-index budget adjustment is disabled; set "
             "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it."
         )
         if __invocation_mode == "mcp":
@@ -34,7 +34,7 @@ def set_semantic_index_budget(
     except (TypeError, ValueError) as exc:
         if __invocation_mode == "mcp":
             return _execution_error_json("invalid_index_budget", str(exc))
-        return f"Error adjusting semantic-index budget: {exc}"
+        return f"Error adjusting lexical-index budget: {exc}"
 
 
 _set_semantic_index_budget_signature = inspect.signature(set_semantic_index_budget)
