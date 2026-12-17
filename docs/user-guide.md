@@ -715,15 +715,18 @@ be forcibly stopped by cancelling its await; it is reported as unfinished and
 may outlive the grace period. Python may keep the process alive until that
 worker returns.
 
-Indexed chunks are bounded separately by `EPHEMERAL_MAX_INDEXED_CHUNKS`, which
-defaults to 32,768 total chunks across retained captures. LRU eviction makes
-room for a new capture when possible. A capture that exceeds the entire index
-budget is rejected rather than partially indexed, so accepted captures remain
-fully searchable and cannot produce silent semantic false negatives. The
-optional `set_semantic_index_budget` tool changes this limit for the current
+Lexical BM25 chunks are bounded separately by
+`EPHEMERAL_MAX_INDEXED_CHUNKS`, which defaults to 32,768 total retained lexical
+chunks. LRU eviction makes room for a new capture when possible. A capture that
+exceeds the entire lexical budget is rejected rather than partially indexed, so
+accepted captures remain fully searchable by BM25 and cannot silently omit
+lexical results. This budget does not control semantic windows; dense inference
+uses the separate per-capture input budget described above. The optional
+`set_semantic_index_budget` tool changes the lexical budget for the current
 session only and is enabled when `EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1` is
-present for the adjustment request. Decreases use the same deterministic LRU order and may evict
-multiple captures; deployment defaults are not changed or persisted.
+present for the adjustment request. Its name is retained for compatibility.
+Decreases use the same deterministic LRU order and may evict multiple captures;
+deployment defaults are not changed or persisted.
 `execute_and_capture` retains the beginning and end of oversized command
 output. Its truncation marker reports the retained head and tail sizes as
 rendered UTF-8 bytes and the original input size as raw bytes. Each returned

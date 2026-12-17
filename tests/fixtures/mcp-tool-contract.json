@@ -658,7 +658,7 @@
   },
   {
     "name": "set_semantic_index_budget",
-    "description": "Adjust this session's semantic-index chunk budget when explicitly enabled.",
+    "description": "Adjust the session's lexical BM25 chunk budget when explicitly enabled.",
     "inputSchema": {
       "properties": {
         "max_indexed_chunks": {

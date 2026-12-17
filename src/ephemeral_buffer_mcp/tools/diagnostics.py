@@ -368,7 +368,7 @@ def get_runtime_diagnostics() -> str:
         ),
         f"Lexical search backend: {stats['lexical_backend']}",
         f"Embedding cache: {stats['embedding_cache_dir'] or 'default'}",
-        f"Semantic index budget adjustment: {json.dumps(stats.get('last_index_budget_adjustment', {}), sort_keys=True)}",
+        f"Lexical index budget adjustment: {json.dumps(stats.get('last_index_budget_adjustment', {}), sort_keys=True)}",
         f"Semantic prefetch: {'enabled' if stats.get('semantic_prefetch_enabled', False) else 'disabled'} "
         f"({stats.get('semantic_prefetch_pending', 0)} pending, {stats.get('semantic_prefetch_failed', 0)} failed, "
         f"{stats.get('semantic_index_budget_exceeded', 0)} over budget)",
