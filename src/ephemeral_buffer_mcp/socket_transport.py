@@ -633,8 +633,6 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                     except OSError:
                         pass
                     return None
-                if not data:
-                    return None
                 request = decode_socket_request(data, allow_legacy_missing_text=True)
                 try:
                     args, kwargs = request_adapter(request)
