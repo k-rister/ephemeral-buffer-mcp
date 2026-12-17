@@ -214,6 +214,9 @@ Configuration failures use `index_budget_disabled` when the setting is off and
 bytes return `preflight_input_too_large`; unexpected preflight failures use
 `preflight_failed`. Direct Python calls keep their existing error strings or
 preflight error JSON, and MCP argument validation remains the SDK's response.
+For `set_semantic_index_budget`, direct calls retain the legacy
+semantic-index wording for compatibility while MCP messages use the current
+lexical-index terminology; handle MCP failures by `error.code`.
 
 Execution tools preserve their successful JSON text responses and Python
 `str` return values. A failure returns JSON text with `status: "error"` and
