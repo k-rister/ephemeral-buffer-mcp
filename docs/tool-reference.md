@@ -66,9 +66,10 @@ The server ignores unknown fields, rejects invalid values for known fields,
 and applies the defaults above. It accepts a missing `text` from earlier v1
 peers as an empty string for compatibility; current CLI requests include the
 field. The CLI does not send `structured_metrics`, but the server accepts it
-for callers that need to attach named metrics. Frames whose payload is not
-valid UTF-8 JSON are kept as plain-text captures using the `CLI pipe` label;
-valid JSON that is not an object returns an error.
+for callers that need to attach named metrics. A zero-length frame payload is
+accepted as an empty plain-text capture using the `CLI pipe` label; other
+payloads that are not valid UTF-8 JSON are kept as plain-text captures with
+the same label. Valid JSON that is not an object returns an error.
 
 Successful responses contain `status: "ok"`, `capture_id`, `label`,
 `line_count`, and `byte_size`; `summary` is included when available and carries

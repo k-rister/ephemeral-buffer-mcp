@@ -6619,10 +6619,22 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertIn("exceeds", response["message"])
         self.assertTrue(writer.closed)
 
-    async def test_empty_payload_closes_without_response(self):
-        writer = await self.run_handler(encode_frame(b""))
+    async def test_empty_payload_returns_success_response(self):
+        with patch.object(
+            server,
+            "to_thread",
+            new=AsyncMock(
+                return_value=self.capture_tool_result("cap_empty", "CLI pipe", 0, 0)
+            ),
+        ):
+            writer = await self.run_handler(encode_frame(b""))
 
-        self.assertEqual(writer.writes, [])
+        response = response_json(writer)
+        self.assertEqual(response["status"], "ok")
+        self.assertEqual(response["label"], "CLI pipe")
+        self.assertEqual(response["line_count"], 0)
+        self.assertEqual(response["byte_size"], 0)
+        self.assertTrue(writer.writes)
         self.assertTrue(writer.closed)
 
     async def test_malformed_payload_falls_back_to_plain_text(self):

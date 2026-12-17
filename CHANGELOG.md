@@ -4,6 +4,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Accept zero-length framed socket requests as empty plain-text captures
+  instead of closing the connection without a response.
 - Contain Unix socket cleanup failures after failed startup verification,
   preserve proof-backed replacement-safe cleanup, capture listener identity
   before proving a hard-link-published path, and log inaccessible cleanup

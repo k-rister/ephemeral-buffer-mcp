@@ -104,7 +104,11 @@ class TestSocketProtocol(unittest.TestCase):
             encode_socket_request({})
 
     def test_malformed_request_payloads_keep_plain_text_fallback(self):
-        for payload, expected_text in ((b"not-json", "not-json"), (b"\xff", "\ufffd")):
+        for payload, expected_text in (
+            (b"", ""),
+            (b"not-json", "not-json"),
+            (b"\xff", "\ufffd"),
+        ):
             with self.subTest(payload=payload):
                 request = decode_socket_request(payload)
                 self.assertEqual(request["text"], expected_text)
