@@ -187,7 +187,10 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   consolidation and the socket capture adapters.
 - `tools/configuration.py` — implements runtime configuration tools, including
   lexical BM25 chunk-budget adjustment through the retained
-  `set_semantic_index_budget` compatibility tool name.
+  `set_semantic_index_budget` compatibility tool name. Semantic windows use
+  the separate per-capture input budget governed by
+  `EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES` and are not limited by
+  `max_indexed_chunks`.
 - `tools/diagnostics.py` — implements buffer, runtime, and usage diagnostics.
 - `tools/execution.py` — implements command preflight and durable execution
   tools, including start, resume, cancellation, retrieval, and retirement.
