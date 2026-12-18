@@ -8796,8 +8796,16 @@ class TestSocketServerStartup(unittest.TestCase):
             ),
             patch.object(socket_transport, "_SOCKET_STARTUP_EVENT", event),
             patch.object(socket_transport, "SOCKET_STARTUP_TIMEOUT_SECONDS", 3),
+            patch.object(socket_transport, "log_event") as log_event,
         ):
             socket_transport._require_socket_ready()
+
+        log_event.assert_called_once_with(
+            socket_transport.LOGGER,
+            logging.WARNING,
+            "socket_unavailable_stdio_continues",
+            reason="startup timeout",
+        )
 
     def test_socket_startup_failure_is_reported_to_entrypoint(self):
         event = SimpleNamespace(wait=lambda timeout: True)
@@ -8829,8 +8837,16 @@ class TestSocketServerStartup(unittest.TestCase):
                 "_socket_lifecycle",
                 return_value=("failed", "PermissionError: denied"),
             ),
+            patch.object(socket_transport, "log_event") as log_event,
         ):
             socket_transport._require_socket_ready()
+
+        log_event.assert_called_once_with(
+            socket_transport.LOGGER,
+            logging.WARNING,
+            "socket_unavailable_stdio_continues",
+            reason="PermissionError: denied",
+        )
 
     def test_strict_isolation_rejects_unconfigured_startup(self):
         class FailingLoop:
