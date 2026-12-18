@@ -70,6 +70,51 @@ class TestConfigSettings(unittest.TestCase):
             32,
         )
 
+    def test_transport_frame_limits_default_derive_and_environment_overrides(self):
+        default_limit = 50 * 1024 * 1024 * 6 + 65_536
+        defaults = load_settings({}, warn_on_legacy_state_transition=False)
+        for setting in (
+            defaults.max_mcp_request_bytes,
+            defaults.max_socket_response_bytes,
+        ):
+            self.assertEqual(setting.value, default_limit)
+            self.assertEqual(setting.source, "derived")
+            self.assertEqual(setting.status, "unset")
+
+        derived = load_settings(
+            {"EPHEMERAL_MAX_BUFFER_BYTES": "1024"},
+            warn_on_legacy_state_transition=False,
+        )
+        self.assertEqual(derived.max_mcp_request_bytes.value, 71_680)
+        self.assertEqual(derived.max_socket_response_bytes.value, 71_680)
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            overridden = load_settings(
+                {
+                    "EPHEMERAL_MAX_MCP_REQUEST_BYTES": "123",
+                    "EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES": "invalid",
+                },
+                warn_on_legacy_state_transition=False,
+            )
+
+        self.assertEqual(overridden.max_mcp_request_bytes.value, 123)
+        self.assertEqual(overridden.max_mcp_request_bytes.source, "environment")
+        self.assertEqual(overridden.max_socket_response_bytes.value, default_limit)
+        self.assertEqual(overridden.max_socket_response_bytes.source, "derived")
+        self.assertEqual(
+            overridden.max_socket_response_bytes.status, "invalid-fallback"
+        )
+        self.assertIn(
+            "Ignoring invalid EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES='invalid'",
+            stderr.getvalue(),
+        )
+        diagnostics = overridden.diagnostics()["settings"]
+        self.assertEqual(
+            diagnostics["max_socket_response_bytes"]["invalid_value_behavior"],
+            "warn and use the derived default",
+        )
+
     def test_admission_limits_default_override_and_invalid_fallback(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(max_active_tool_work(), DEFAULT_MAX_ACTIVE_TOOL_WORK)
@@ -592,6 +637,8 @@ class TestConfigSettings(unittest.TestCase):
                 "EPHEMERAL_LOG_DIAGNOSTICS": "1",
                 "EPHEMERAL_SEMANTIC_PREFETCH": "0",
                 "EPHEMERAL_COMPACT_TOOL_RESULTS": "0",
+                "EPHEMERAL_MAX_MCP_REQUEST_BYTES": "123",
+                "EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES": "456",
             }
         )
         self.assertIn('EPHEMERAL_SESSION_ID="session-1"', rendered)
@@ -601,6 +648,8 @@ class TestConfigSettings(unittest.TestCase):
         self.assertIn('EPHEMERAL_LOG_DIAGNOSTICS="1"', rendered)
         self.assertIn('EPHEMERAL_SEMANTIC_PREFETCH="0"', rendered)
         self.assertIn('EPHEMERAL_COMPACT_TOOL_RESULTS="0"', rendered)
+        self.assertIn('EPHEMERAL_MAX_MCP_REQUEST_BYTES="123"', rendered)
+        self.assertIn('EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES="456"', rendered)
         relative_rendered = codex_mcp_env_config(
             {
                 "EPHEMERAL_SOCKET_PATH": "relative.sock",

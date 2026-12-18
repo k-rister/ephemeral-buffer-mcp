@@ -17,6 +17,10 @@ class SocketPayloadError(ValueError):
     """A framed JSON payload does not match the socket protocol contract."""
 
 
+class SocketFrameLimitError(ValueError):
+    """A declared frame payload exceeds the configured transport limit."""
+
+
 class SocketRequestError(SocketPayloadError):
     """A JSON request does not match the socket request contract."""
 
@@ -134,7 +138,7 @@ def encode_frame(payload: bytes) -> bytes:
     )
 
 
-def decode_header(header: bytes) -> int:
+def decode_header(header: bytes, *, max_payload_bytes: int | None = None) -> int:
     """Validate a frame header and return its declared payload length."""
     if len(header) != FRAME_HEADER_SIZE:
         raise ValueError("truncated frame header")
@@ -143,7 +147,15 @@ def decode_header(header: bytes) -> int:
     version = header[len(FRAME_MAGIC)]
     if version != FRAME_VERSION:
         raise ValueError(f"unsupported frame version: {version}")
-    return int(struct.unpack("!I", header[-4:])[0])
+    payload_length = int(struct.unpack("!I", header[-4:])[0])
+    if max_payload_bytes is not None:
+        if max_payload_bytes < 1:
+            raise ValueError("frame payload limit must be positive")
+        if payload_length > max_payload_bytes:
+            raise SocketFrameLimitError(
+                f"declared frame payload exceeds {max_payload_bytes} bytes"
+            )
+    return payload_length
 
 
 def encode_socket_request(payload: SocketRequestPayload) -> bytes:

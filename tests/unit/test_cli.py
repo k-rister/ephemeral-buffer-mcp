@@ -705,6 +705,107 @@ class TestCliConfiguration(unittest.TestCase):
         self.assertEqual(fake_socket.sent, b"z" * 2048)
         self.assertEqual(fake_selector.modified, [cli.selectors.EVENT_READ])
 
+    def test_recv_response_enforces_declared_payload_limit(self):
+        response = {"status": "error", "code": "server_busy", "message": "retry"}
+        payload = json.dumps(response, separators=(",", ":")).encode("utf-8")
+        frame = encode_frame(payload)
+
+        class FakeSocket:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+                self.read_sizes = []
+
+            def recv(self, size):
+                self.read_sizes.append(size)
+                return self.chunks.pop(0)
+
+        exact = FakeSocket([frame[:FRAME_HEADER_SIZE], frame[FRAME_HEADER_SIZE:]])
+        self.assertEqual(
+            cli._recv_response(exact, max_payload_bytes=len(payload)), response
+        )
+        self.assertEqual(exact.read_sizes, [FRAME_HEADER_SIZE, len(payload)])
+
+        oversized_payload = payload + b"!"
+        oversized = encode_frame(oversized_payload)
+        over = FakeSocket([oversized[:FRAME_HEADER_SIZE]])
+        with self.assertRaisesRegex(
+            socket_protocol.SocketFrameLimitError,
+            f"declared frame payload exceeds {len(payload)} bytes",
+        ):
+            cli._recv_response(over, max_payload_bytes=len(payload))
+        self.assertEqual(over.read_sizes, [FRAME_HEADER_SIZE])
+
+        max_advertised = (
+            socket_protocol.FRAME_MAGIC
+            + bytes((socket_protocol.FRAME_VERSION,))
+            + b"\xff\xff\xff\xff"
+        )
+        max_wire = FakeSocket([max_advertised])
+        with self.assertRaisesRegex(socket_protocol.SocketFrameLimitError, "exceeds"):
+            cli._recv_response(max_wire, max_payload_bytes=len(payload))
+        self.assertEqual(max_wire.read_sizes, [FRAME_HEADER_SIZE])
+
+    def test_large_frame_early_response_enforces_payload_limit(self):
+        class FakeSelector:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc_info):
+                return False
+
+            def register(self, *_args):
+                return None
+
+            def modify(self, *_args):
+                return None
+
+            def select(self, _timeout):
+                return [(None, cli.selectors.EVENT_READ)]
+
+        response = {"status": "error", "code": "server_busy", "message": "retry"}
+        payload = json.dumps(response, separators=(",", ":")).encode("utf-8")
+        frame = encode_frame(payload)
+
+        class FakeSocket:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+                self.recv_calls = 0
+
+            def setblocking(self, _value):
+                return None
+
+            def recv(self, _size):
+                self.recv_calls += 1
+                return self.chunks.pop(0)
+
+            def send(self, _payload):
+                return len(_payload)
+
+        exact = FakeSocket([frame])
+        with patch.object(
+            cli.selectors, "DefaultSelector", return_value=FakeSelector()
+        ):
+            self.assertEqual(
+                cli._send_large_frame_with_early_response(
+                    exact, b"z" * 2048, max_payload_bytes=len(payload)
+                ),
+                response,
+            )
+
+        oversized = encode_frame(payload + b"!")
+        rejected = FakeSocket([oversized])
+        with (
+            patch.object(cli.selectors, "DefaultSelector", return_value=FakeSelector()),
+            self.assertRaisesRegex(
+                socket_protocol.SocketFrameLimitError,
+                f"declared frame payload exceeds {len(payload)} bytes",
+            ),
+        ):
+            cli._send_large_frame_with_early_response(
+                rejected, b"z" * 2048, max_payload_bytes=len(payload)
+            )
+        self.assertEqual(rejected.recv_calls, 1)
+
     def test_large_frame_selector_handles_early_response_eof_and_timeout(self):
         class FakeSelector:
             def __init__(self, events):
@@ -850,6 +951,43 @@ class TestCliConfiguration(unittest.TestCase):
                 FakeSocket(BlockingIOError()), bytearray()
             )
         )
+
+    def test_read_buffered_early_response_enforces_payload_limit(self):
+        response = {"status": "error", "code": "server_busy", "message": "retry"}
+        payload = json.dumps(response, separators=(",", ":")).encode("utf-8")
+        frame = encode_frame(payload)
+
+        class FakeSocket:
+            def __init__(self, outcome):
+                self.chunks = [outcome, b""]
+                self.recv_calls = 0
+
+            def recv(self, _size):
+                self.recv_calls += 1
+                return self.chunks.pop(0)
+
+        exact = FakeSocket(frame[FRAME_HEADER_SIZE:])
+        self.assertEqual(
+            cli._read_buffered_early_response(
+                exact,
+                bytearray(frame[:FRAME_HEADER_SIZE]),
+                max_payload_bytes=len(payload),
+            ),
+            response,
+        )
+
+        oversized = encode_frame(payload + b"!")
+        rejected = FakeSocket(b"")
+        with self.assertRaisesRegex(
+            socket_protocol.SocketFrameLimitError,
+            f"declared frame payload exceeds {len(payload)} bytes",
+        ):
+            cli._read_buffered_early_response(
+                rejected,
+                bytearray(oversized[:FRAME_HEADER_SIZE]),
+                max_payload_bytes=len(payload),
+            )
+        self.assertEqual(rejected.recv_calls, 0)
 
     def test_large_frame_send_error_is_preserved_without_complete_response(self):
         class FakeSelector:

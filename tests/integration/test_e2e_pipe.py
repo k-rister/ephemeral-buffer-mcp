@@ -3,6 +3,7 @@ Test the end-to-end socket IPC and CLI piping against the running server.
 """
 
 import os
+import json
 import select
 import socket
 import subprocess
@@ -114,6 +115,78 @@ class TestEndToEndPipe(unittest.TestCase):
             captured.extend(chunk)
             if expected_error_bytes in captured:
                 return
+
+    def test_stdio_short_request_gets_response_while_pipe_stays_open(self):
+        with tempfile.TemporaryDirectory(
+            prefix="ephemeral-buffer-stdio-pipe-"
+        ) as temp_dir:
+            test_env = os.environ.copy()
+            test_env.update(
+                {
+                    "PYTHONPATH": os.pathsep.join(
+                        filter(
+                            None,
+                            [
+                                str(PROJECT_ROOT / "src"),
+                                test_env.get("PYTHONPATH", ""),
+                            ],
+                        )
+                    ),
+                    "EPHEMERAL_SESSION_ID": "persistent-stdio-pipe-test",
+                    "EPHEMERAL_EXECUTION_STATE_DIR": str(Path(temp_dir) / "executions"),
+                    "EPHEMERAL_DISABLE_SOCKET_SERVER": "1",
+                    "EPHEMERAL_ALLOW_STDIO_WITHOUT_SOCKET": "1",
+                    "EPHEMERAL_MAX_BUFFER_BYTES": "1024",
+                    "EPHEMERAL_MAX_MCP_REQUEST_BYTES": "4096",
+                }
+            )
+            request = {
+                "jsonrpc": "2.0",
+                "id": "persistent-pipe",
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {
+                        "name": "persistent-pipe-test",
+                        "version": "1.0",
+                    },
+                },
+            }
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "ephemeral_buffer_mcp.server"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                env=test_env,
+            )
+            try:
+                proc.stdin.write(
+                    json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n"
+                )
+                proc.stdin.flush()
+
+                readable, _writable, _exceptional = select.select(
+                    [proc.stdout], [], [], 10
+                )
+                self.assertTrue(
+                    readable,
+                    "server did not respond while stdin remained open",
+                )
+                response_line = proc.stdout.readline()
+                response = json.loads(response_line)
+                self.assertEqual(response["id"], "persistent-pipe")
+                self.assertIn("result", response)
+                self.assertNotIn("error", response)
+                self.assertIsNone(proc.poll())
+            finally:
+                proc.terminate()
+                try:
+                    proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
 
     def _exercise_pipe_to_socket(self):
         with self._isolated_server() as (isolated_socket_path, test_env):

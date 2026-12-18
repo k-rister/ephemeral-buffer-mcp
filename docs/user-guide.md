@@ -305,6 +305,18 @@ short session fingerprint instead of the raw session ID. The semantic-index
 budget permission is re-read from the environment for every adjustment
 request, while diagnostics show the context startup snapshot.
 
+Two transport limits can also be configured explicitly:
+`EPHEMERAL_MAX_MCP_REQUEST_BYTES` bounds each raw MCP stdio request line,
+including its terminating newline, and
+`EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES` bounds each framed `ephbuf` socket
+response payload, excluding the nine-byte frame header. When either is unset,
+its default is `6 × EPHEMERAL_MAX_BUFFER_BYTES + 65,536` bytes (314,638,336
+bytes with the default 50 MiB buffer). Invalid values are reported to stderr
+and fall back to that derived default; both settings require a value of at
+least 1. Oversized MCP stdio lines receive a compact JSON-RPC
+`invalid_request` response with ID `null`, after which the server stops
+reading that input stream.
+
 ### Configure other coding agents
 
 The server is not Codex-specific. Any MCP client that launches a local stdio

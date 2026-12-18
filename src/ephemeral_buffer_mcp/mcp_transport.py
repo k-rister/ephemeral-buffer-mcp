@@ -32,6 +32,7 @@ from mcp.types import CallToolResult, ErrorData, JSONRPCError, TextContent
 from mcp.types import JSONRPCRequest, jsonrpc_message_adapter
 
 from .admission import admission_gate
+from .config import startup_settings
 from .logging_utils import get_logger, log_event
 from .mcp_response import (
     ToolErrorEnvelope,
@@ -207,8 +208,57 @@ def _invalid_utf8_request_error() -> JSONRPCError:
     )
 
 
+def _oversized_mcp_request_error(max_bytes: int) -> JSONRPCError:
+    return JSONRPCError(
+        jsonrpc="2.0",
+        id=None,
+        error=ErrorData(
+            code=INVALID_REQUEST,
+            message=f"request line exceeds {max_bytes} bytes",
+        ),
+    )
+
+
+async def _iter_bounded_stdin_lines(stdin, max_line_bytes: int):
+    """Yield newline-delimited stdio lines without buffering past the bound."""
+    if max_line_bytes < 1:
+        raise ValueError("MCP request line limit must be positive")
+    buffer = bytearray()
+    scan_offset = 0
+    while True:
+        chunk = await stdin.read1(64 * 1024)
+        if not chunk:
+            if buffer:
+                yield bytes(buffer)
+            return
+        buffer.extend(chunk)
+        while True:
+            newline = buffer.find(b"\n", scan_offset)
+            if newline < 0:
+                scan_offset = len(buffer)
+                if len(buffer) >= max_line_bytes:
+                    raise _OversizedMcpRequest(
+                        _oversized_mcp_request_error(max_line_bytes)
+                    )
+                break
+            line = bytes(buffer[: newline + 1])
+            del buffer[: newline + 1]
+            scan_offset = 0
+            if len(line) > max_line_bytes:
+                raise _OversizedMcpRequest(_oversized_mcp_request_error(max_line_bytes))
+            yield line
+
+
 class _InvalidRequestLine(Exception):
     """Signal that a raw stdio line could not be decoded as UTF-8."""
+
+
+class _OversizedMcpRequest(Exception):
+    """Signal that an MCP stdio line exceeded the configured bound."""
+
+    def __init__(self, error: JSONRPCError) -> None:
+        super().__init__("oversized MCP request")
+        self.error = error
 
 
 class _InvalidRequestId(Exception):
@@ -236,6 +286,9 @@ class _BoundedReadStream:
             if isinstance(item, _InvalidRequestLine):
                 error = _invalid_utf8_request_error()
                 await self._write_stream.send(SessionMessage(message=error))
+                continue
+            if isinstance(item, _OversizedMcpRequest):
+                await self._write_stream.send(SessionMessage(message=item.error))
                 continue
             if isinstance(item, _InvalidRequestId):
                 await self._write_stream.send(SessionMessage(message=item.error))
@@ -301,34 +354,44 @@ class _BoundedMCPServer(MCPServer):
             async def stdin_reader() -> None:
                 try:
                     async with read_stream_writer:
-                        async for line in stdin:
-                            try:
-                                line.decode("utf-8")
-                            except UnicodeDecodeError:
-                                await read_stream_writer.send(_InvalidRequestLine())
-                                continue
-                            try:
-                                message = jsonrpc_message_adapter.validate_json(
-                                    line,
-                                    by_name=False,
-                                )
-                            except Exception as exc:
+                        max_mcp_request_bytes = (
+                            startup_settings().max_mcp_request_bytes.value
+                        )
+                        try:
+                            async for line in _iter_bounded_stdin_lines(
+                                stdin, max_mcp_request_bytes
+                            ):
                                 try:
-                                    payload = json.loads(line)
-                                except Exception:
-                                    payload = None
-                                if isinstance(payload, dict):
-                                    error = _request_id_limit_error(payload.get("id"))
-                                    if error is not None:
-                                        await read_stream_writer.send(
-                                            _InvalidRequestId(error)
+                                    line.decode("utf-8")
+                                except UnicodeDecodeError:
+                                    await read_stream_writer.send(_InvalidRequestLine())
+                                    continue
+                                try:
+                                    message = jsonrpc_message_adapter.validate_json(
+                                        line,
+                                        by_name=False,
+                                    )
+                                except Exception as exc:
+                                    try:
+                                        payload = json.loads(line)
+                                    except Exception:
+                                        payload = None
+                                    if isinstance(payload, dict):
+                                        error = _request_id_limit_error(
+                                            payload.get("id")
                                         )
-                                        continue
-                                await read_stream_writer.send(exc)
-                                continue
-                            await read_stream_writer.send(
-                                SessionMessage(message=message)
-                            )
+                                        if error is not None:
+                                            await read_stream_writer.send(
+                                                _InvalidRequestId(error)
+                                            )
+                                            continue
+                                    await read_stream_writer.send(exc)
+                                    continue
+                                await read_stream_writer.send(
+                                    SessionMessage(message=message)
+                                )
+                        except _OversizedMcpRequest as error:
+                            await read_stream_writer.send(error)
                 except anyio.ClosedResourceError:  # pragma: no cover
                     await anyio.lowlevel.checkpoint()
 

@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import unittest
+from contextlib import ExitStack
 from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
@@ -219,29 +220,177 @@ class TestTransportDecomposition(unittest.TestCase):
 
         anyio.run(run)
 
-    def _run_stdio_transport(self, lines):
+    def _run_stdio_transport(self, lines, *, max_line_bytes=None, append_newline=True):
         app = mcp_transport.create_mcp_server()
         encoded_lines = [
             line if isinstance(line, bytes) else line.encode("utf-8") for line in lines
         ]
-        input_buffer = io.BytesIO(b"\n".join(encoded_lines) + b"\n")
+        input_buffer = io.BytesIO(
+            b"\n".join(encoded_lines) + (b"\n" if append_newline else b"")
+        )
         output_buffer = io.BytesIO()
 
-        with (
-            patch.object(
-                mcp_transport.sys,
-                "stdin",
-                SimpleNamespace(buffer=input_buffer),
-            ),
-            patch.object(
-                mcp_transport.sys,
-                "stdout",
-                SimpleNamespace(buffer=output_buffer),
-            ),
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch.object(
+                    mcp_transport.sys,
+                    "stdin",
+                    SimpleNamespace(buffer=input_buffer),
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    mcp_transport.sys,
+                    "stdout",
+                    SimpleNamespace(buffer=output_buffer),
+                )
+            )
+            if max_line_bytes is not None:
+                stack.enter_context(
+                    patch.object(
+                        mcp_transport,
+                        "startup_settings",
+                        return_value=SimpleNamespace(
+                            max_mcp_request_bytes=SimpleNamespace(value=max_line_bytes)
+                        ),
+                    )
+                )
             anyio.run(app.run_stdio_async)
 
         return output_buffer.getvalue().decode("utf-8").splitlines()
+
+    def test_bounded_stdin_reader_accepts_boundary_and_partial_lines(self):
+        class FakeAsyncStream:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+                self.read1_calls = 0
+                self.read_sizes = []
+
+            async def read1(self, size):
+                self.read1_calls += 1
+                self.read_sizes.append(size)
+                if not self.chunks:
+                    return b""
+                return self.chunks.pop(0)
+
+        async def collect(stream):
+            return [
+                line
+                async for line in mcp_transport._iter_bounded_stdin_lines(stream, 16)
+            ]
+
+        stream = FakeAsyncStream([b"part", b"ial\nsec", b"ond\nfinal"])
+        self.assertEqual(
+            anyio.run(collect, stream), [b"partial\n", b"second\n", b"final"]
+        )
+        self.assertEqual(stream.read1_calls, 4)
+        self.assertEqual(stream.read_sizes, [64 * 1024] * 4)
+
+        async def reject_invalid_limit(stream):
+            async for _line in mcp_transport._iter_bounded_stdin_lines(stream, 0):
+                pass
+
+        with self.assertRaisesRegex(ValueError, "MCP request line limit"):
+            anyio.run(reject_invalid_limit, FakeAsyncStream([]))
+
+    def test_stdio_transport_bounds_request_lines(self):
+        request = {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "tools/list",
+            "params": {},
+        }
+        encoded_request = json.dumps(request, separators=(",", ":")).encode("utf-8")
+        exact_line = encoded_request + b" " * (127 - len(encoded_request)) + b"\n"
+        self.assertEqual(len(exact_line), 128)
+        accepted = self._run_stdio_transport([exact_line], max_line_bytes=128)
+        self.assertEqual(len(accepted), 1)
+        self.assertNotIn("request line exceeds", accepted[0])
+
+        oversized = b"x" * 128 + b"\n"
+        initialize = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "test-client", "version": "1.0"},
+            },
+        }
+        rejected = self._run_stdio_transport(
+            [oversized, json.dumps(initialize)], max_line_bytes=128
+        )
+        self.assertEqual(len(rejected), 1)
+        response = json.loads(rejected[0])
+        self.assertIsNone(response["id"])
+        self.assertEqual(response["error"]["code"], -32600)
+        self.assertEqual(response["error"]["message"], "request line exceeds 128 bytes")
+
+        missing_newline = self._run_stdio_transport(
+            [b"x" * 128],
+            max_line_bytes=128,
+            append_newline=False,
+        )
+        self.assertEqual(len(missing_newline), 1)
+        self.assertIn("request line exceeds 128 bytes", missing_newline[0])
+
+    def test_bounded_stdin_reader_stops_reading_after_rejection(self):
+        class FakeAsyncStream:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+                self.read1_calls = 0
+
+            async def read1(self, _size):
+                self.read1_calls += 1
+                if not self.chunks:
+                    return b""
+                return self.chunks.pop(0)
+
+        stream = FakeAsyncStream([b"x" * 8, b"\n", b"valid\n"])
+
+        async def collect(stream):
+            async for _line in mcp_transport._iter_bounded_stdin_lines(stream, 8):
+                pass
+
+        with self.assertRaises(mcp_transport._OversizedMcpRequest):
+            anyio.run(collect, stream)
+        self.assertEqual(stream.read1_calls, 1)
+
+    def test_bounded_stdin_reader_scans_only_new_chunk_bytes(self):
+        class TrackingBuffer(bytearray):
+            find_starts = []
+
+            def find(self, sub, start=0, *args):
+                type(self).find_starts.append(start)
+                return super().find(sub, start, *args)
+
+        TrackingBuffer.find_starts.clear()
+
+        class FakeAsyncStream:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+
+            async def read1(self, _size):
+                if not self.chunks:
+                    return b""
+                return self.chunks.pop(0)
+
+        async def collect(stream):
+            return [
+                line
+                async for line in mcp_transport._iter_bounded_stdin_lines(stream, 64)
+            ]
+
+        stream = FakeAsyncStream([b"abc", b"def", b"\n"])
+        with patch.object(
+            mcp_transport,
+            "bytearray",
+            TrackingBuffer,
+            create=True,
+        ):
+            self.assertEqual(anyio.run(collect, stream), [b"abcdef\n"])
+        self.assertEqual(TrackingBuffer.find_starts, [0, 3, 6, 0])
 
     def test_envelope_schema_stripping_preserves_payload_titles(self):
         payload = {
