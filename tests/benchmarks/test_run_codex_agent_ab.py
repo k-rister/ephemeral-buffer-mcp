@@ -961,6 +961,9 @@ class TestCodexAgentRunner(unittest.TestCase):
 
         self.assertEqual(process.communicate_calls, 3)
         self.assertEqual(raised.exception.output, "partial")
+        self.assertIsInstance(raised.exception.__context__, subprocess.TimeoutExpired)
+        self.assertEqual(raised.exception.__context__.output, b"partial")
+        self.assertEqual(raised.exception.__context__.stderr, b"timed out")
         self.assertEqual(killpg.call_args_list[0].args, (4242, 15))
         self.assertEqual(killpg.call_args_list[1].args, (4242, 9))
 
