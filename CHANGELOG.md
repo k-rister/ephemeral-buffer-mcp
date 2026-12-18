@@ -4,6 +4,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Bound MCP stdio request lines and `ephbuf` socket response payloads with
+  independently configurable limits (`EPHEMERAL_MAX_MCP_REQUEST_BYTES` and
+  `EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES`), rejecting oversized frames before
+  buffering or reading their bodies.
 - Accept zero-length framed socket requests as empty plain-text captures
   instead of closing the connection without a response.
 - Contain Unix socket cleanup failures after failed startup verification,

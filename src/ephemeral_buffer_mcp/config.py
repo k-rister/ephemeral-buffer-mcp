@@ -15,6 +15,8 @@ from typing import Any, Generic, Mapping, TypeVar
 
 DEFAULT_MAX_CAPTURES = 256
 DEFAULT_MAX_BUFFER_BYTES = 50 * 1024 * 1024
+DEFAULT_TRANSPORT_FRAME_OVERHEAD_BYTES = 65_536
+TRANSPORT_FRAME_BUFFER_MULTIPLIER = 6
 DEFAULT_MAX_INDEXED_CHUNKS = 32768
 DEFAULT_MAX_OUTPUT_BYTES = DEFAULT_MAX_BUFFER_BYTES
 DEFAULT_EMBEDDING_BATCH_SIZE = 16
@@ -140,6 +142,8 @@ class SettingsSnapshot:
     identity: SessionDescriptor
     max_captures: ConfigSetting[int]
     max_buffer_bytes: ConfigSetting[int]
+    max_mcp_request_bytes: ConfigSetting[int]
+    max_socket_response_bytes: ConfigSetting[int]
     socket_timeout_seconds: ConfigSetting[float]
     shutdown_grace_seconds: ConfigSetting[float]
     socket_startup_timeout_seconds: ConfigSetting[int]
@@ -624,17 +628,31 @@ def _read_int_setting(
     environ: Mapping[str, str],
     *,
     minimum: int,
+    source: str = "default",
+    invalid_value_behavior: str = "warn and use the default",
 ) -> ConfigSetting[int]:
     raw = environ.get(name)
     if raw is None:
-        return ConfigSetting(name, default, "default", "unset")
+        return ConfigSetting(
+            name,
+            default,
+            source,
+            "unset",
+            invalid_value_behavior=invalid_value_behavior,
+        )
     try:
         value = int(raw)
         if value < minimum:
             raise ValueError
     except (TypeError, ValueError):
         _report_invalid(name, raw, default)
-        return ConfigSetting(name, default, "default", "invalid-fallback")
+        return ConfigSetting(
+            name,
+            default,
+            source,
+            "invalid-fallback",
+            invalid_value_behavior=invalid_value_behavior,
+        )
     return ConfigSetting(name, value, "environment", "accepted")
 
 
@@ -780,11 +798,31 @@ def load_settings(
     def boolean(name: str, default: bool) -> ConfigSetting[bool]:
         return _read_bool_setting(name, default, values)
 
+    max_buffer_bytes = integer("EPHEMERAL_MAX_BUFFER_BYTES", DEFAULT_MAX_BUFFER_BYTES)
+    derived_transport_limit = (
+        max_buffer_bytes.value * TRANSPORT_FRAME_BUFFER_MULTIPLIER
+        + DEFAULT_TRANSPORT_FRAME_OVERHEAD_BYTES
+    )
+
     settings = SettingsSnapshot(
         identity=identity,
         max_captures=integer("EPHEMERAL_MAX_CAPTURES", DEFAULT_MAX_CAPTURES),
-        max_buffer_bytes=integer(
-            "EPHEMERAL_MAX_BUFFER_BYTES", DEFAULT_MAX_BUFFER_BYTES
+        max_buffer_bytes=max_buffer_bytes,
+        max_mcp_request_bytes=_read_int_setting(
+            "EPHEMERAL_MAX_MCP_REQUEST_BYTES",
+            derived_transport_limit,
+            values,
+            minimum=1,
+            source="derived",
+            invalid_value_behavior="warn and use the derived default",
+        ),
+        max_socket_response_bytes=_read_int_setting(
+            "EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES",
+            derived_transport_limit,
+            values,
+            minimum=1,
+            source="derived",
+            invalid_value_behavior="warn and use the derived default",
         ),
         socket_timeout_seconds=_read_float_setting(
             "EPHEMERAL_SOCKET_TIMEOUT_SECONDS",
@@ -949,6 +987,8 @@ CODEX_MCP_ENV_NAMES = (
     "EPHEMERAL_SHUTDOWN_GRACE_SECONDS",
     "EPHEMERAL_MAX_CAPTURES",
     "EPHEMERAL_MAX_BUFFER_BYTES",
+    "EPHEMERAL_MAX_MCP_REQUEST_BYTES",
+    "EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES",
     "EPHEMERAL_SOCKET_TIMEOUT_SECONDS",
     "EPHEMERAL_SOCKET_STARTUP_TIMEOUT_SECONDS",
     "EPHEMERAL_MAX_ACTIVE_TOOL_WORK",

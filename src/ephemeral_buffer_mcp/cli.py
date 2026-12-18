@@ -95,11 +95,16 @@ def send_to_mcp(
             request["cleanup_confirmed"] = cleanup_confirmed
         payload = encode_socket_request(request)
         frame = encode_frame(payload)
+        max_socket_response_bytes = SETTINGS.max_socket_response_bytes.value
         if len(frame) <= 1024:
             sock.sendall(frame)
-            response = _recv_response(sock)
+            response = _recv_response(sock, max_payload_bytes=max_socket_response_bytes)
         else:
-            response = _send_large_frame_with_early_response(sock, frame)
+            response = _send_large_frame_with_early_response(
+                sock,
+                frame,
+                max_payload_bytes=max_socket_response_bytes,
+            )
         return _attach_cli_command_outcome(
             response,
             command_exit_code=command_exit_code,
@@ -178,14 +183,21 @@ def _recv_exact(sock: socket.socket, size: int) -> bytes:
     return b"".join(chunks)
 
 
-def _recv_response(sock: socket.socket) -> dict:
+def _recv_response(
+    sock: socket.socket, *, max_payload_bytes: int | None = None
+) -> dict:
     header = _recv_exact(sock, FRAME_HEADER_SIZE)
-    response_length = decode_header(header)
+    response_length = decode_header(header, max_payload_bytes=max_payload_bytes)
     resp_data = _recv_exact(sock, response_length)
     return decode_socket_response(resp_data)
 
 
-def _send_large_frame_with_early_response(sock: socket.socket, frame: bytes) -> dict:
+def _send_large_frame_with_early_response(
+    sock: socket.socket,
+    frame: bytes,
+    *,
+    max_payload_bytes: int | None = None,
+) -> dict:
     """Send large socket requests while listening for an early busy response."""
     timeout = SETTINGS.socket_timeout_seconds.value
     deadline = time.monotonic() + timeout
@@ -213,7 +225,9 @@ def _send_large_frame_with_early_response(sock: socket.socket, frame: bytes) -> 
                         raise ValueError("truncated socket response")
                     if chunk:
                         received.extend(chunk)
-                        response = _decode_available_response(received)
+                        response = _decode_available_response(
+                            received, max_payload_bytes=max_payload_bytes
+                        )
                         if response is not None:
                             return response
                 if mask & selectors.EVENT_WRITE and sent < len(frame):
@@ -222,7 +236,11 @@ def _send_large_frame_with_early_response(sock: socket.socket, frame: bytes) -> 
                     except BlockingIOError:
                         pass
                     except OSError:
-                        response = _read_buffered_early_response(sock, received)
+                        response = _read_buffered_early_response(
+                            sock,
+                            received,
+                            max_payload_bytes=max_payload_bytes,
+                        )
                         if response is not None:
                             return response
                         raise
@@ -231,10 +249,13 @@ def _send_large_frame_with_early_response(sock: socket.socket, frame: bytes) -> 
 
 
 def _read_buffered_early_response(
-    sock: socket.socket, received: bytearray
+    sock: socket.socket,
+    received: bytearray,
+    *,
+    max_payload_bytes: int | None = None,
 ) -> dict | None:
     """Read any already-arrived response after the peer closes an upload."""
-    response = _decode_available_response(received)
+    response = _decode_available_response(received, max_payload_bytes=max_payload_bytes)
     if response is not None:
         return response
     while True:
@@ -245,15 +266,21 @@ def _read_buffered_early_response(
         if not chunk:
             return _decode_available_response(received)
         received.extend(chunk)
-        response = _decode_available_response(received)
+        response = _decode_available_response(
+            received, max_payload_bytes=max_payload_bytes
+        )
         if response is not None:
             return response
 
 
-def _decode_available_response(buffer: bytearray) -> dict | None:
+def _decode_available_response(
+    buffer: bytearray, *, max_payload_bytes: int | None = None
+) -> dict | None:
     if len(buffer) < FRAME_HEADER_SIZE:
         return None
-    response_length = decode_header(bytes(buffer[:FRAME_HEADER_SIZE]))
+    response_length = decode_header(
+        bytes(buffer[:FRAME_HEADER_SIZE]), max_payload_bytes=max_payload_bytes
+    )
     frame_length = FRAME_HEADER_SIZE + response_length
     if len(buffer) < frame_length:
         return None

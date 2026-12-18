@@ -8,6 +8,7 @@ from unittest.mock import patch
 import ephemeral_buffer_mcp.socket_protocol as socket_protocol
 from ephemeral_buffer_mcp.socket_protocol import (
     FRAME_HEADER_SIZE,
+    SocketFrameLimitError,
     SocketPayloadError,
     decode_header,
     decode_socket_request,
@@ -35,6 +36,20 @@ class TestSocketProtocol(unittest.TestCase):
             decode_header(b"XXXX" + frame[4:FRAME_HEADER_SIZE])
         with self.assertRaisesRegex(ValueError, "unsupported frame version"):
             decode_header(frame[:4] + b"\x02" + frame[5:FRAME_HEADER_SIZE])
+
+    def test_decode_header_enforces_optional_payload_limit(self):
+        payload = b"123"
+        header = encode_frame(payload)[:FRAME_HEADER_SIZE]
+
+        self.assertEqual(
+            decode_header(header, max_payload_bytes=len(payload)), len(payload)
+        )
+        with self.assertRaisesRegex(
+            SocketFrameLimitError, "declared frame payload exceeds 2 bytes"
+        ):
+            decode_header(header, max_payload_bytes=2)
+        with self.assertRaisesRegex(ValueError, "frame payload limit must be positive"):
+            decode_header(header, max_payload_bytes=0)
 
     def test_encode_frame_enforces_maximum_length_boundary(self):
         with patch.object(socket_protocol, "MAX_FRAME_LENGTH", 3):
