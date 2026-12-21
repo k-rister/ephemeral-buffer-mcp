@@ -6,6 +6,6 @@ anyio==4.16.0
 filelock==4.3.3
 huggingface-hub==2.6.0
 numpy==2.2.6
-onnxruntime==1.23.2
+onnxruntime==1.32.0
 tokenizers==0.23.3
 urllib3==2.8.0
