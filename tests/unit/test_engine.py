@@ -2342,31 +2342,70 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         sqlite_fts5_available(), "requires SQLite FTS5 lexical backend"
     )
     def test_fts_creation_failure_preserves_existing_captures(self):
-        engine = self._new_engine(
-            max_captures=1,
-            embedding_warmup=False,
-            semantic_prefetch=False,
-        )
-        first = engine.ingest("existing capture", label="first")
-        stats_before = engine.get_buffer_stats()
+        for failure_mode in ("connect", "create", "insert", "commit"):
+            with self.subTest(failure_mode=failure_mode):
+                engine = self._new_engine(
+                    max_captures=1,
+                    embedding_warmup=False,
+                    semantic_prefetch=False,
+                )
+                first = engine.ingest("existing capture", label="first")
+                stats_before = engine.get_buffer_stats()
 
-        with patch(
-            "ephemeral_buffer_mcp.engine.sqlite3.connect",
-            side_effect=sqlite3.OperationalError("FTS construction failed"),
-        ):
-            with self.assertRaisesRegex(
-                sqlite3.OperationalError, "FTS construction failed"
-            ):
-                engine.ingest("replacement capture", label="second")
+                with patch(
+                    "ephemeral_buffer_mcp.engine.sqlite3.connect"
+                ) as mock_connect:
+                    if failure_mode == "connect":
+                        mock_connect.side_effect = sqlite3.OperationalError(
+                            "FTS connect failed"
+                        )
+                    else:
+                        mock_conn = mock_connect.return_value
+                        mock_cursor = mock_conn.cursor.return_value
+                        if failure_mode == "create":
 
-        self.assertIn(first.capture_id, engine._captures)
-        self.assertNotIn(
-            "second", [capture.label for capture in engine._captures.values()]
-        )
-        stats_after = engine.get_buffer_stats()
-        self.assertEqual(stats_after["capture_count"], stats_before["capture_count"])
-        self.assertEqual(stats_after["total_bytes"], stats_before["total_bytes"])
-        self.assertEqual(stats_after["indexed_chunks"], stats_before["indexed_chunks"])
+                            def fail_create(sql, *_args, **_kwargs):
+                                if "CREATE VIRTUAL TABLE" in sql:
+                                    raise sqlite3.OperationalError("FTS create failed")
+
+                            mock_cursor.execute.side_effect = fail_create
+                        elif failure_mode == "insert":
+
+                            def fail_insert(sql, *_args, **_kwargs):
+                                if "INSERT INTO" in sql:
+                                    raise sqlite3.OperationalError("FTS insert failed")
+
+                            mock_cursor.execute.side_effect = fail_insert
+                        elif failure_mode == "commit":
+                            mock_conn.commit.side_effect = sqlite3.OperationalError(
+                                "FTS commit failed"
+                            )
+
+                    with self.assertRaisesRegex(
+                        sqlite3.OperationalError, f"FTS {failure_mode} failed"
+                    ):
+                        engine.ingest("replacement capture", label="second")
+
+                self.assertIn(first.capture_id, engine._captures)
+                self.assertIn(first.capture_id, engine.capture_order)
+                self.assertNotIn(
+                    "second",
+                    [capture.label for capture in engine._captures.values()],
+                )
+                stats_after = engine.get_buffer_stats()
+                self.assertEqual(
+                    stats_after["capture_count"], stats_before["capture_count"]
+                )
+                self.assertEqual(
+                    stats_after["total_bytes"], stats_before["total_bytes"]
+                )
+                self.assertEqual(
+                    stats_after["indexed_chunks"], stats_before["indexed_chunks"]
+                )
+                self.assertEqual(
+                    stats_after["capture_rejections_by_reason"],
+                    stats_before["capture_rejections_by_reason"],
+                )
 
     def test_runtime_index_budget_adjustment_serializes_with_ingest(self):
         engine = self._new_engine(max_indexed_chunks=6, embedding_warmup=False)

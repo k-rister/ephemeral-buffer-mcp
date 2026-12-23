@@ -226,6 +226,46 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(metrics["phase_attempt"], 1)
         self.assertEqual(metrics["phase_status"], "completed")
 
+    def test_final_save_failure_preserves_capture_and_durable_correlation(self):
+        original_save = self.manager.store.save
+        save_calls = 0
+
+        def fail_final_save(record, **kwargs):
+            nonlocal save_calls
+            save_calls += 1
+            if save_calls == 3:
+                raise OSError("final save failed")
+            return original_save(record, **kwargs)
+
+        with patch.object(self.manager.store, "save", side_effect=fail_final_save):
+            with self.assertRaisesRegex(OSError, "final save failed"):
+                self.manager.start(
+                    [self.phase("correlation", "correlation")],
+                    execution_id="correlation-execution",
+                    output_handler=execution_responses._capture_execution_phase,
+                )
+
+        capture_id = None
+        for capture_state in server.engine._captures.values():
+            if capture_state.label == "execution phase: correlation":
+                capture_id = capture_state.capture_id
+                break
+        self.assertIsNotNone(capture_id)
+
+        summary = server.engine.get_summary(capture_id)
+        metrics = summary["structured_metrics"]
+        self.assertEqual(metrics["execution_id"], "correlation-execution")
+        self.assertEqual(metrics["phase_name"], "correlation")
+        self.assertEqual(metrics["phase_attempt"], 1)
+        self.assertEqual(metrics["phase_status"], "completed")
+
+        durable = self.manager.store.load("correlation-execution", recover=False)
+        self.assertEqual(durable["execution_id"], "correlation-execution")
+        durable_phase = durable["phases"][0]
+        self.assertEqual(durable_phase["name"], "correlation")
+        self.assertEqual(durable_phase["attempts"], 1)
+        self.assertEqual(durable_phase["status"], "started")
+
     def test_execution_capture_falls_back_when_merged_metrics_exceed_limit(self):
         payload = "x" * 16300
         started = json.loads(
