@@ -2338,6 +2338,36 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             ["count", "bytes"],
         )
 
+    @unittest.skipUnless(
+        sqlite_fts5_available(), "requires SQLite FTS5 lexical backend"
+    )
+    def test_fts_creation_failure_preserves_existing_captures(self):
+        engine = self._new_engine(
+            max_captures=1,
+            embedding_warmup=False,
+            semantic_prefetch=False,
+        )
+        first = engine.ingest("existing capture", label="first")
+        stats_before = engine.get_buffer_stats()
+
+        with patch(
+            "ephemeral_buffer_mcp.engine.sqlite3.connect",
+            side_effect=sqlite3.OperationalError("FTS construction failed"),
+        ):
+            with self.assertRaisesRegex(
+                sqlite3.OperationalError, "FTS construction failed"
+            ):
+                engine.ingest("replacement capture", label="second")
+
+        self.assertIn(first.capture_id, engine._captures)
+        self.assertNotIn(
+            "second", [capture.label for capture in engine._captures.values()]
+        )
+        stats_after = engine.get_buffer_stats()
+        self.assertEqual(stats_after["capture_count"], stats_before["capture_count"])
+        self.assertEqual(stats_after["total_bytes"], stats_before["total_bytes"])
+        self.assertEqual(stats_after["indexed_chunks"], stats_before["indexed_chunks"])
+
     def test_runtime_index_budget_adjustment_serializes_with_ingest(self):
         engine = self._new_engine(max_indexed_chunks=6, embedding_warmup=False)
         barrier = threading.Barrier(2)

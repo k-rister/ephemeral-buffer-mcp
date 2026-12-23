@@ -243,7 +243,10 @@ engine maintains a bounded LRU buffer; its default limits are
 256 captures and 50 MiB of captured UTF-8 content, with a separate lexical
 index-chunk budget. When a new capture would exceed a configured limit, least-
 recently-used captures are evicted to make room when possible; an individual
-capture that cannot fit within a configured budget is rejected.
+capture that cannot fit within a configured budget is rejected. When the FTS5
+backend is active, the per-capture index is constructed before destructive LRU
+eviction; if construction fails, the prior capture set and budget state are
+preserved because no eviction has occurred yet.
 
 Each evicted capture records every limit still exceeded when that LRU removal
 is planned (`count`, `bytes`, and/or `chunks`). Runtime index-budget reductions

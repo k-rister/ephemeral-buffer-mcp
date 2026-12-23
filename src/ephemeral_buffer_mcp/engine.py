@@ -1451,6 +1451,26 @@ class EphemeralEngine:
                     f"(count={len(protected_ids)})"
                 )
 
+            if self.lexical_backend == "fts5":
+                # Captures may be ingested by the CLI socket listener thread
+                # and queried by the MCP thread, so allow this connection to
+                # cross threads. Build the index before destructive LRU
+                # eviction so an indexing failure preserves the prior capture
+                # set; the preflight admission check already proved the new
+                # capture fits.
+                fts_conn = sqlite3.connect(":memory:", check_same_thread=False)
+                cur = fts_conn.cursor()
+                cur.execute(
+                    "CREATE VIRTUAL TABLE chunks_fts USING fts5(chunk_id UNINDEXED, content, tokenize='unicode61')"
+                )
+                for chunk in capture.chunks:
+                    cur.execute(
+                        "INSERT INTO chunks_fts (chunk_id, content) VALUES (?, ?)",
+                        (chunk.chunk_id, " ".join(_fts5_tokens(chunk.text))),
+                    )
+                fts_conn.commit()
+                capture.fts_conn = fts_conn
+
             # The preflight pass proved admission can succeed. Repeat the LRU
             # selection while removing captures, retaining only bounded public
             # details instead of a second unbounded eviction plan.
@@ -1479,25 +1499,6 @@ class EphemeralEngine:
 
             capture.evicted_captures = tuple(evicted_details)
             capture.evicted_captures_omitted = evicted_count - len(evicted_details)
-
-            if self.lexical_backend == "fts5":
-                # Captures may be ingested by the CLI socket listener thread
-                # and queried by the MCP thread, so allow this connection to
-                # cross threads. Build it after admission so rejected captures
-                # never allocate index storage and LRU eviction can make room
-                # first.
-                fts_conn = sqlite3.connect(":memory:", check_same_thread=False)
-                cur = fts_conn.cursor()
-                cur.execute(
-                    "CREATE VIRTUAL TABLE chunks_fts USING fts5(chunk_id UNINDEXED, content, tokenize='unicode61')"
-                )
-                for chunk in capture.chunks:
-                    cur.execute(
-                        "INSERT INTO chunks_fts (chunk_id, content) VALUES (?, ?)",
-                        (chunk.chunk_id, " ".join(_fts5_tokens(chunk.text))),
-                    )
-                fts_conn.commit()
-                capture.fts_conn = fts_conn
 
             if capture.duration_ms is None:
                 capture.duration_ms = round(

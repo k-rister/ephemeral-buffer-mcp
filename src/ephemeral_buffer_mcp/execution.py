@@ -3464,13 +3464,6 @@ class PhaseExecutionManager:
                 "original_byte_size": original_byte_size,
                 "structured_metrics": phase["structured_metrics"],
             }
-            if output_handler is not None:
-                try:
-                    capture_id = output_handler(phase, output, phase["result"])
-                    if capture_id is not None:
-                        phase["result"]["capture_id"] = capture_id
-                except Exception as exc:
-                    phase["result"]["capture_error"] = _bounded_error(exc)
             if command_cancelled:
                 phase["status"] = "interrupted"
                 phase["error"] = "phase cancelled by request"
@@ -3484,6 +3477,14 @@ class PhaseExecutionManager:
             else:
                 phase["status"] = "failed"
                 event_status = "failed"
+            phase["result"]["execution_id"] = record["execution_id"]
+            if output_handler is not None:
+                try:
+                    capture_id = output_handler(phase, output, phase["result"])
+                    if capture_id is not None:
+                        phase["result"]["capture_id"] = capture_id
+                except Exception as exc:
+                    phase["result"]["capture_error"] = _bounded_error(exc)
             phase["attempt_results"].append(self._attempt_snapshot(phase["result"]))
             _phase_event(
                 phase,
