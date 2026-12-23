@@ -9,6 +9,7 @@ from contextvars import copy_context
 from typing import Any, Dict, Optional
 
 from ..execution import (
+    MAX_STRUCTURED_METRICS_BYTES,
     ExecutionBusyError,
     ExecutionDiskSpaceError,
     ExecutionPhaseNotFoundError,
@@ -36,6 +37,22 @@ def _capture_execution_phase(
 ) -> Optional[str]:
     """Retain a phase result in the searchable ring as a convenience snapshot."""
     active_engine = get_active_engine()
+    provenance = {
+        "execution_id": result.get("execution_id"),
+        "phase_name": phase["name"],
+        "phase_attempt": phase["attempts"],
+        "phase_status": phase.get("status"),
+    }
+    structured_metrics = dict(phase.get("structured_metrics", {}))
+    structured_metrics.update(provenance)
+    encoded = json.dumps(
+        structured_metrics,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    if len(encoded) > MAX_STRUCTURED_METRICS_BYTES:
+        structured_metrics = provenance
     capture = active_engine.ingest(
         output,
         label=f"execution phase: {phase['name']}",
@@ -48,7 +65,7 @@ def _capture_execution_phase(
         timed_out=bool(result.get("timed_out", False)),
         source="execution",
         duration_ms=result.get("duration_ms"),
-        structured_metrics=phase.get("structured_metrics", {}),
+        structured_metrics=structured_metrics,
     )
     result["capture_session_id"] = active_engine.session_id
     return capture.capture_id

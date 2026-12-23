@@ -4,6 +4,9 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Record execution provenance (`execution_id`, `phase_name`, `phase_attempt`,
+  and `phase_status`) in durable execution phase captures, and build the FTS5
+  index before LRU eviction so an indexing failure preserves existing captures.
 - Bound MCP stdio request lines and `ephbuf` socket response payloads with
   independently configurable limits (`EPHEMERAL_MAX_MCP_REQUEST_BYTES` and
   `EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES`), rejecting oversized frames before

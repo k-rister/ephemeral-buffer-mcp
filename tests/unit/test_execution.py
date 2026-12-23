@@ -3131,6 +3131,90 @@ class TestPhaseExecutionManager(unittest.TestCase):
             result["phases"][0]["result"]["capture_error"], "capture unavailable"
         )
 
+    def test_output_handler_receives_execution_provenance(self):
+        runner = Runner()
+        manager = self.manager(runner)
+        seen = []
+
+        def handler(phase, output, result):
+            seen.append(
+                {
+                    "execution_id": result["execution_id"],
+                    "phase_name": phase["name"],
+                    "attempt": phase["attempts"],
+                    "status": phase["status"],
+                    "exit_code": result["exit_code"],
+                }
+            )
+            return "cap_provenance"
+
+        result = manager.start(
+            [self.phase("provenance", "provenance")],
+            execution_id="provenance-execution",
+            output_handler=handler,
+        )
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(
+            seen[0],
+            {
+                "execution_id": "provenance-execution",
+                "phase_name": "provenance",
+                "attempt": 1,
+                "status": "completed",
+                "exit_code": 0,
+            },
+        )
+        self.assertEqual(result["phases"][0]["result"]["capture_id"], "cap_provenance")
+        self.assertEqual(
+            result["phases"][0]["result"]["execution_id"],
+            "provenance-execution",
+        )
+
+    def test_final_save_failure_preserves_capture_provenance(self):
+        runner = Runner()
+        manager = self.manager(runner)
+        capture_results = []
+
+        def handler(phase, output, result):
+            capture_results.append(
+                {
+                    "execution_id": result["execution_id"],
+                    "phase_name": phase["name"],
+                    "attempt": phase["attempts"],
+                    "status": phase["status"],
+                }
+            )
+            return "cap_orphan_test"
+
+        original_save = manager.store.save
+        save_calls = 0
+
+        def fail_final_save(record, **kwargs):
+            nonlocal save_calls
+            save_calls += 1
+            if save_calls == 3:
+                raise OSError("final save failed")
+            return original_save(record, **kwargs)
+
+        with patch.object(manager.store, "save", side_effect=fail_final_save):
+            with self.assertRaisesRegex(OSError, "final save failed"):
+                manager.start(
+                    [self.phase("orphan", "orphan")],
+                    execution_id="orphan-execution",
+                    output_handler=handler,
+                )
+
+        self.assertEqual(len(capture_results), 1)
+        self.assertEqual(
+            capture_results[0],
+            {
+                "execution_id": "orphan-execution",
+                "phase_name": "orphan",
+                "attempt": 1,
+                "status": "completed",
+            },
+        )
+
     def test_retry_runner_error_clears_previous_attempt_output(self):
         attempts = {"retry": 0}
 

@@ -164,6 +164,15 @@ The recovery-bearing execution tools `start_execution`, `resume_execution`,
 version `2`; `blocked_reason` is a `{code, remedy}` object when present. Other
 payload-versioned tools remain at version `1`, except `search_capture`, which
 uses version `2`.
+Phase captures created by these tools automatically include execution
+provenance in their `structured_metrics`: `execution_id`, `phase_name`,
+`phase_attempt`, and `phase_status`. These keys are merged alongside any
+caller-provided metrics and take precedence over same-named caller keys, so a
+capture remains correlated with its durable execution even if the final state
+save fails. When merging provenance with caller metrics would exceed the
+16,384-byte `structured_metrics` limit, the capture retains only the
+provenance keys; the durable phase record always preserves the full
+caller-provided metrics.
 
 Response fitting includes the registered `payload_schema_version` before
 choosing a capture-slice page. MCP `get_execution(include_output=True)` also
@@ -348,6 +357,12 @@ not awaited. A successful process leader remains successful even when a
 descendant keeps the output pipe open; immediately available leader output is
 retained while descendant cleanup is tracked separately from the timeout.
 `structured_metrics` accepts JSON-compatible named metrics.
+For durable execution phase captures, the server also merges execution
+provenance (`execution_id`, `phase_name`, `phase_attempt`, and
+`phase_status`) into the same JSON object. Provenance keys take precedence
+over same-named caller keys, and if the merged object would exceed the
+16,384-byte limit, the capture keeps only the provenance keys so the phase
+output is still retained and correlated.
 
 ## Resumable phase execution
 

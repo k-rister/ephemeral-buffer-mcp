@@ -211,6 +211,46 @@ class TestExecutionTools(unittest.TestCase):
         listed = json.loads(server.list_executions())
         self.assertEqual(listed["executions"][0]["execution_id"], "tool-execution")
 
+    def test_execution_capture_contains_provenance_metadata(self):
+        started = json.loads(
+            server.start_execution(
+                [self.phase("provenance", "provenance")],
+                execution_id="provenance-tool-execution",
+            )
+        )
+        capture_id = started["phases"][0]["result"]["capture_id"]
+        summary = server.engine.get_summary(capture_id)
+        metrics = summary["structured_metrics"]
+        self.assertEqual(metrics["execution_id"], "provenance-tool-execution")
+        self.assertEqual(metrics["phase_name"], "provenance")
+        self.assertEqual(metrics["phase_attempt"], 1)
+        self.assertEqual(metrics["phase_status"], "completed")
+
+    def test_execution_capture_falls_back_when_merged_metrics_exceed_limit(self):
+        payload = "x" * 16300
+        started = json.loads(
+            server.start_execution(
+                [
+                    self.phase(
+                        "bounded", "bounded", structured_metrics={"payload": payload}
+                    )
+                ],
+                execution_id="bounded-metrics-execution",
+            )
+        )
+        phase_result = started["phases"][0]["result"]
+        self.assertIn("capture_id", phase_result)
+        self.assertEqual(phase_result["structured_metrics"], {"payload": payload})
+
+        capture_id = phase_result["capture_id"]
+        summary = server.engine.get_summary(capture_id)
+        metrics = summary["structured_metrics"]
+        self.assertEqual(metrics["execution_id"], "bounded-metrics-execution")
+        self.assertEqual(metrics["phase_name"], "bounded")
+        self.assertEqual(metrics["phase_attempt"], 1)
+        self.assertEqual(metrics["phase_status"], "completed")
+        self.assertNotIn("payload", metrics)
+
     def test_execution_mcp_payloads_are_versioned_and_match_legacy_json_text(self):
         self.manager.start(
             [self.phase("versioned-phase", "prepared")],
