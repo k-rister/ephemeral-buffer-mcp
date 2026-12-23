@@ -4,6 +4,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Upgrade the pinned development dependency `docutils` to 0.23.1 to resolve
+  the published XSS and TeX-injection advisories.
 - Record execution provenance (`execution_id`, `phase_name`, `phase_attempt`,
   and `phase_status`) in durable execution phase captures, and build the FTS5
   index before LRU eviction so an indexing failure preserves existing captures.
