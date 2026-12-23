@@ -159,7 +159,7 @@ def validate_distribution_metadata(
         "huggingface-hub>=0.20,<3",
         "numpy>=1.24.0",
         "onnxruntime>=1.17,<2",
-        "tokenizers>=0.15,<1",
+        "tokenizers>=0.15,<2",
     }
     if set(semantic_extra) != expected_semantic_extra:
         raise ReleaseCheckError(

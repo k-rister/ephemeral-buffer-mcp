@@ -79,7 +79,7 @@ class TestReleaseChecks(unittest.TestCase):
                 'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
                 "[project.optional-dependencies]\n"
                 'semantic=["filelock>=4.3,<5", "huggingface-hub>=0.20,<3", '
-                '"numpy>=1.24.0", "onnxruntime>=1.17,<2", "tokenizers>=0.15,<1"]\n',
+                '"numpy>=1.24.0", "onnxruntime>=1.17,<2", "tokenizers>=0.15,<2"]\n',
                 encoding="utf-8",
             )
             (linked_core / "core.toml").symlink_to(physical_core / "core.toml")
@@ -188,7 +188,7 @@ class TestReleaseChecks(unittest.TestCase):
                 '[project.optional-dependencies]\nsemantic=["filelock>=4.3,<5", '
                 '"huggingface-hub>=0.20,<3", "numpy>=1.24.0", '
                 '"onnxruntime>=1.17,<2", '
-                '"tokenizers>=0.15,<1"]\n',
+                '"tokenizers>=0.15,<2"]\n',
                 encoding="utf-8",
             )
             full = temporary / "full.toml"
@@ -243,7 +243,7 @@ class TestReleaseChecks(unittest.TestCase):
                     "huggingface-hub>=0.20,<3",
                     "numpy>=1.24.0",
                     "onnxruntime>=1.17,<2",
-                    "tokenizers>=0.15,<1",
+                    "tokenizers>=0.15,<2",
                 ],
                 "full_dependencies": ["ephemeral-buffer-mcp-core[semantic]==1.2.3"],
                 "lexical_dependencies": ["ephemeral-buffer-mcp-core==1.2.3"],
