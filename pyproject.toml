@@ -34,7 +34,7 @@ semantic = [
     "huggingface-hub>=0.20,<3",
     "numpy>=1.24.0",
     "onnxruntime>=1.17,<2",
-    "tokenizers>=0.15,<1",
+    "tokenizers>=0.15,<2",
 ]
 
 [project.urls]
