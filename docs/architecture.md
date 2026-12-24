@@ -98,8 +98,10 @@ version so domain fitters can measure the final serialized MCP envelope.
 Socket calls establish `transport="socket"` and a call ID. Direct Python calls
 use the default direct context and stay synchronous, while `start_execution`
 and `resume_execution` use MCP background execution to schedule work and return
-promptly. Handlers read the context through neutral accessors and do not import
-MCP or socket contracts.
+promptly. Response and budget handlers read the context through neutral
+accessors and do not import MCP or socket transport implementations.
+Transport binding decorators and runtime diagnostics are explicit
+transport-facing exceptions; diagnostics may lazily load transport modules.
 
 Execution output has two forms of retention. Each phase's bounded output is
 stored with the durable execution record. The execution tool handlers pass an
