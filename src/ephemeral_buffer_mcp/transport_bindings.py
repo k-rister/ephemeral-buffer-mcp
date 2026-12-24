@@ -34,6 +34,11 @@ _SOCKET_BINDINGS: dict[str, SocketToolBinding] = {}
 def register_mcp_tool_binding(name: str, binding: MCPToolBinding) -> None:
     if not name:
         raise ValueError("tool binding name must not be empty")
+    if binding.name != name:
+        raise ValueError("tool binding name must match its registry key")
+    existing = _MCP_BINDINGS.get(name)
+    if existing is not None and existing != binding:
+        raise ValueError(f"tool binding conflict: {name}")
     _MCP_BINDINGS[name] = binding
 
 
@@ -50,6 +55,11 @@ def register_socket_tool_binding(name: str, binding: SocketToolBinding) -> None:
         raise ValueError("socket request adapter must be callable")
     if not callable(binding.response_adapter):
         raise ValueError("socket response adapter must be callable")
+    if binding.name != name:
+        raise ValueError("tool binding name must match its registry key")
+    existing = _SOCKET_BINDINGS.get(name)
+    if existing is not None and existing != binding:
+        raise ValueError(f"tool binding conflict: {name}")
     _SOCKET_BINDINGS[name] = binding
 
 

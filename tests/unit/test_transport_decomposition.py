@@ -11,6 +11,7 @@ import sys
 import unittest
 from contextlib import ExitStack
 from contextvars import ContextVar
+from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -1077,6 +1078,48 @@ class TestTransportDecomposition(unittest.TestCase):
                     register_socket_tool_binding(
                         "invalid_socket_probe", invalid_binding
                     )
+
+    def test_transport_bindings_reject_mismatched_and_conflicting_registrations(self):
+        mcp_binding = MCPToolBinding(name="mcp_probe", admission_lane="diagnostics")
+        with patch.dict(
+            transport_bindings._MCP_BINDINGS,
+            {"mcp_probe": mcp_binding},
+            clear=True,
+        ):
+            register_mcp_tool_binding("mcp_probe", mcp_binding)
+            with self.assertRaisesRegex(
+                ValueError, "binding name must match its registry key"
+            ):
+                register_mcp_tool_binding(
+                    "mcp_probe", replace(mcp_binding, name="wrong_probe")
+                )
+            with self.assertRaisesRegex(ValueError, "tool binding conflict"):
+                register_mcp_tool_binding(
+                    "mcp_probe", replace(mcp_binding, admission_lane="mcp")
+                )
+
+        socket_binding = transport_bindings.SocketToolBinding(
+            name="socket_probe",
+            function=lambda: None,
+            request_adapter=lambda request: request,
+            response_adapter=lambda response: response,
+        )
+        with patch.dict(
+            transport_bindings._SOCKET_BINDINGS,
+            {"socket_probe": socket_binding},
+            clear=True,
+        ):
+            register_socket_tool_binding("socket_probe", socket_binding)
+            with self.assertRaisesRegex(
+                ValueError, "binding name must match its registry key"
+            ):
+                register_socket_tool_binding(
+                    "socket_probe", replace(socket_binding, name="wrong_probe")
+                )
+            with self.assertRaisesRegex(ValueError, "tool binding conflict"):
+                register_socket_tool_binding(
+                    "socket_probe", replace(socket_binding, admission_lane="other")
+                )
 
     def test_every_registered_tool_declares_a_result_policy_and_payload_fixture(self):
         registrations = get_tool_registrations()
