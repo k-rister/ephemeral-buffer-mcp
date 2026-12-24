@@ -7,7 +7,6 @@ from importlib import import_module
 from .registry import (
     TOOL_CATEGORIES,
     ToolRegistration,
-    get_socket_tool_registration,
     get_tool_categories,
     get_tool_names,
     get_tool_registration,
@@ -39,7 +38,6 @@ __all__ = [
     "get_tool_names",
     "get_tool_registration",
     "get_tool_registrations",
-    "get_socket_tool_registration",
     "load_tool_handlers",
     "register_tool",
 ]

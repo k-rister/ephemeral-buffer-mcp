@@ -53,13 +53,15 @@ server does not import the MCP SDK, and starting the socket transport does not
 load MCP modules.
 
 The transport boundaries expose different entrypoints. `mcp_transport.py`
-loads the domain registrations and registers each one with MCPServer. It also
-binds calls to their service context, applies MCP middleware and admission,
-converts results to MCP responses, and fits responses to their size limits.
-`socket_transport.py` selects the unique registry entry with socket adapters;
-that entry is `capture_text`. Its request adapter maps the framed socket payload
-to the capture handler, and its response adapter maps the handler result to the
-socket wire format. The socket transport does not expose the MCP tool set.
+loads the neutral domain registrations plus their separate MCP bindings, enters
+a request context for each call, binds calls to their service context, applies
+MCP middleware and admission, converts neutral envelopes to MCP responses, and
+fits those responses with the shared response-budget policy. `socket_transport.py`
+selects the unique registered socket binding; that entry is `capture_text`. Its
+request adapter maps the framed socket payload to the capture handler, its
+response adapter maps the neutral result to the socket wire format, and its
+request context identifies the socket transport and call. The socket transport
+does not expose the MCP tool set.
 MCP middleware bounds each raw stdio line with
 `EPHEMERAL_MAX_MCP_REQUEST_BYTES` and rejects lines that are not valid UTF-8
 and JSON-RPC request IDs whose compact UTF-8 JSON serialization exceeds 256
@@ -89,14 +91,15 @@ inventory uses bounded 25-entry pages and signed creation-sequence cursors, so
 later captures and LRU touches do not move entries between pages; evicted
 captures may be absent when a later page is read.
 
-On MCP dispatch, `mcp_transport.py` injects `__invocation_mode="mcp"` for
-handlers that support it. It also injects `__background=True` for registrations
-marked for background execution, currently `start_execution` and
-`resume_execution`. These are internal dispatch parameters, omitted from the
-public tool schema; they are not caller-supplied tool arguments. Invocation
-mode lets handlers and instrumentation apply MCP-specific behavior. The
-background flag makes those execution handlers schedule work and return
-promptly, while direct Python calls remain synchronous.
+Dispatch metadata travels in `RequestContext`, never in hidden tool arguments.
+MCP calls establish `transport="mcp"`, a call ID, the registration's neutral
+background-execution setting, compact-text preference, and registered payload
+version so domain fitters can measure the final serialized MCP envelope.
+Socket calls establish `transport="socket"` and a call ID. Direct Python calls
+use the default direct context and stay synchronous, while `start_execution`
+and `resume_execution` use MCP background execution to schedule work and return
+promptly. Handlers read the context through neutral accessors and do not import
+MCP or socket contracts.
 
 Execution output has two forms of retention. Each phase's bounded output is
 stored with the durable execution record. The execution tool handlers pass an
@@ -144,19 +147,23 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 - `cli.py` — sends command output to the local service over the Unix socket.
 - `socket_protocol.py` — defines socket frame encoding, decoding, and payload
   contracts.
-- `socket_transport.py` — manages the Unix socket lifecycle and dispatches its
-  single registry-selected capture entrypoint.
+- `socket_transport.py` — manages the Unix socket lifecycle and dispatches the
+  single capture entrypoint selected by its transport binding.
 - `mcp_transport.py` — assembles MCPServer, registers the MCP tool set, binds
   service context and middleware, applies each registration's explicit
   `structured_envelope` or `legacy_text` result policy, validates versioned
-  payload contracts at the MCP boundary, and converts and bounds results.
+  payload contracts at the MCP boundary, and converts neutral results to MCP
+  responses.
 - `mcpserver_adapter.py` — isolates MCP SDK compatibility integrations,
   publishes registered output schemas, and reports when optional capabilities
   degrade.
-- `mcp_response.py` — defines transport-neutral structured tool results,
-  publishes their composed output schema, and measures response size. Title
-  metadata is removed from generated envelope schemas only; payload schemas and
-  their `$defs` retain legitimate `title` properties.
+- `transport_bindings.py` — keeps MCP admission, response-fitter, and legacy
+  error-code metadata separate from neutral registrations, and keeps socket
+  adapters with the unique socket entrypoint.
+- `mcp_response.py` — compatibility aliases for the neutral response contract,
+  plus MCP-only composed output-schema publication. Title metadata is removed
+  from generated envelope schemas only; payload schemas and their `$defs`
+  retain legitimate `title` properties.
 
 ### Runtime and response support
 
@@ -164,25 +171,30 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 - `metrics.py` — collects opt-in, content-free local usage metrics.
 - `response_formatting.py` — formats and truncates UTF-8 and JSON text within
   byte limits.
-- `response_limits.py` — centralizes response and metadata size limits.
+- `tool_response.py` — defines transport-neutral structured tool results,
+  compact readable text, and complete result-size measurement.
+- `response_budgets.py` — centralizes response and metadata budgets and applies
+  the shared `ResponseBudgetPolicy`.
+- `response_limits.py` — compatibility aliases for the neutral response-budget
+  module.
 - `schema_versions.py` — defines versions for public response schemas.
 
 ### Tool registry and shared context
 
 - `tools/__init__.py` — imports domain modules in stable order and loads their
   registrations.
-- `tools/registry.py` — stores handler metadata and selects the unique
-  socket-enabled registration. Each registration declares its result policy;
-  execution registrations also declare their MCP response fitter. Categories
-  remain descriptive metadata.
+- `tools/registry.py` — stores transport-neutral handler metadata, including
+  result and text policies, payload contracts, and background-execution
+  behavior. Categories remain descriptive metadata.
 - `tools/payloads.py` — defines strict, per-tool payload models for durable
   execution, search, and retrieval results, including compact success and
   malformed-record summaries used when responses are bounded. Their
   `payload_schema_version` is independent of the MCP envelope and any
   durable-record version.
 - `tools/_context.py` — bridges domain handlers to the active service context.
-- `tools/request_context.py` — tracks request-local, content-free MCP argument
-  metadata for supplied argument names and their JSON-like shapes.
+- `tools/request_context.py` — tracks request-local, content-free argument
+  metadata for supplied argument names and their JSON-like shapes, and supplies
+  the neutral transport, call ID, background, compact-text, and budget policy.
 - `tools/instrumentation.py` — wraps handlers with content-free metrics and
   lifecycle logging.
 
@@ -201,7 +213,7 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   tools, including start, resume, cancellation, retrieval, and retirement.
 - `tools/execution_responses.py` — builds execution responses and ingests phase
   output into the searchable capture ring and fits oversized execution results
-  to the complete MCP text-plus-structured budget before returning them.
+  to the complete neutral text-plus-structured budget before returning them.
 - `tools/formatting.py` — builds bounded summary and diff-file-map payloads.
 - `tools/retrieval.py` — implements capture listing, clearing, summaries, and
   exact-line retrieval, including version-aware response sizing for paged
@@ -211,11 +223,12 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 
 ## Static type checking
 
-CI runs mypy 2.4.1 on the five protocol and payload contract modules selected
+CI runs mypy 2.4.1 on the six protocol and payload contract modules selected
 for the initial pilot:
 
 - `tools/payloads.py`
-- `mcp_response.py`
+- `mcp_response.py` (compatibility aliases)
+- `tool_response.py`
 - `socket_protocol.py`
 - `tools/registry.py`
 - `tools/execution.py`
@@ -227,7 +240,7 @@ remain authoritative at trust boundaries.
 
 Expand the allowlist one module at a time, preferring low annotation debt and
 direct contract adjacency, and require the current entries to remain clean.
-The next candidates are `response_formatting.py`, `response_limits.py`, and
+The next candidates are `response_formatting.py`, `response_budgets.py`, and
 `schema_versions.py`.
 
 ## Admission and storage bounds

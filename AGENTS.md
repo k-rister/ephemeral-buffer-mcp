@@ -49,7 +49,7 @@ find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
 
 Mypy is scoped to the protocol and payload contract modules in
 `pyproject.toml`. Expand it one module at a time only after the current
-allowlist passes; `response_formatting.py`, `response_limits.py`, and
+allowlist passes; `response_formatting.py`, `response_budgets.py`, and
 `schema_versions.py` are the next candidates.
 
 Run the focused suite and application coverage with deterministic test

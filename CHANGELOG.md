@@ -4,6 +4,13 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Introduce transport-neutral tool-result and response-budget contracts. Domain
+  handlers now use neutral contracts, a shared response-budget policy, and a
+  request context; MCP and socket transport bindings are separate from neutral
+  tool registration. Direct and MCP calls share request-context semantics, and
+  paged execution output uses the same neutral response-budget policy. MCP
+  search candidate fitting includes the registered payload version while
+  returning neutral, unversioned domain results.
 - Breaking: reject relative direct `EPHEMERAL_SOCKET_PATH` and invalid Python
   `state_dir` values at startup, and reject unsupported embedding model names
   during configuration construction. Supplied shell launchers continue

@@ -11,19 +11,20 @@ from typing import Any, Dict, List, Literal, Optional
 from ..capture_utils import read_file_bounded, run_command_bounded
 from ..engine import normalize_structured_metrics
 from ..logging_utils import get_logger, log_event
-from ..response_limits import (
+from ..response_budgets import (
     CONSOLIDATION_CAPTURE_ID_MAX_BYTES,
     CONSOLIDATION_MAX_CAPTURES,
     SUMMARY_COMMAND_MAX_BYTES,
     SUMMARY_COMMAND_TRUNCATION_MARKER,
     SUMMARY_LABEL_MAX_BYTES,
 )
-from ..response_limits import (
+from ..response_budgets import (
     SUMMARY_DIFF_FILE_MAP_MAX_BYTES as SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
 )
-from ..response_limits import (
+from ..response_budgets import (
     SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES as SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
 )
+from ..transport_bindings import bind_mcp_tool, bind_socket_tool
 from ._context import active_engine as _active_engine
 from ._context import current_request_cancel_event
 from .formatting import (
@@ -324,14 +325,17 @@ def _socket_capture_text(
     return _with_socket_command_outcome(result, metadata)
 
 
+@bind_mcp_tool("capture_text", legacy_error_code="capture_failed")
+@bind_socket_tool(
+    "capture_text",
+    request_adapter=_socket_capture_arguments,
+    response_adapter=_socket_capture_response,
+    function=_socket_capture_text,
+)
 @register_tool(
     "capture_text",
     "capture",
     result_policy="structured_envelope",
-    socket_request_adapter=_socket_capture_arguments,
-    socket_response_adapter=_socket_capture_response,
-    socket_function=_socket_capture_text,
-    legacy_error_code="capture_failed",
 )
 @_instrument_tool("capture_text")
 def capture_text(
@@ -368,11 +372,11 @@ capture_text.__signature__ = _capture_text_signature.replace(
 )
 
 
+@bind_mcp_tool("capture_file", legacy_error_code="capture_failed")
 @register_tool(
     "capture_file",
     "capture",
     result_policy="structured_envelope",
-    legacy_error_code="capture_failed",
 )
 @_instrument_tool("capture_file")
 def capture_file(
@@ -432,11 +436,11 @@ def capture_file(
         return f"Error reading file '{file_path}': {str(e)}"
 
 
+@bind_mcp_tool("execute_and_capture", legacy_error_code="capture_failed")
 @register_tool(
     "execute_and_capture",
     "capture",
     result_policy="structured_envelope",
-    legacy_error_code="capture_failed",
 )
 @_instrument_tool("execute_and_capture")
 def execute_and_capture(
@@ -587,11 +591,11 @@ def _consolidated_jsonl(
     return _active_engine().consolidate(capture_ids, max_captures, max_bytes)
 
 
+@bind_mcp_tool("consolidate_captures", legacy_error_code="consolidate_captures_failed")
 @register_tool(
     "consolidate_captures",
     "capture",
     result_policy="structured_envelope",
-    legacy_error_code="consolidate_captures_failed",
 )
 @_instrument_tool("consolidate_captures")
 def consolidate_captures(

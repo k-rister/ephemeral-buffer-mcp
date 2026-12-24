@@ -13,13 +13,13 @@ from functools import wraps
 from typing import Any
 
 from ..logging_utils import get_logger, log_event
-from ..mcp_response import ToolResponseEnvelope
+from ..tool_response import ToolResponseEnvelope
 from ._context import (
     active_metrics,
     current_request_cancel_event,
     write_metrics_snapshot,
 )
-from .request_context import current_mcp_supplied_arguments
+from .request_context import current_mcp_supplied_arguments, current_request_context
 
 LOGGER = get_logger("server")
 _TOOL_CALL_IDS = itertools.count(1)
@@ -221,18 +221,16 @@ def _instrument_tool(name):
         @wraps(function)
         def wrapper(*args, **kwargs):
             function_signature = inspect.signature(function)
-            invocation_mode = kwargs.pop("__invocation_mode", "direct")
-            supplied_call_id = kwargs.pop("__call_id", None)
-            persist_snapshot = invocation_mode != "mcp"
-            if "__invocation_mode" in function_signature.parameters:
-                kwargs["__invocation_mode"] = invocation_mode
+            request_context = current_request_context()
+            transport = request_context.transport
+            persist_snapshot = transport != "mcp"
             call_id = (
-                supplied_call_id
-                if supplied_call_id is not None
+                request_context.call_id
+                if request_context.call_id is not None
                 else next(_TOOL_CALL_IDS)
             )
             supplied_names = (
-                current_mcp_supplied_arguments() if invocation_mode == "mcp" else None
+                current_mcp_supplied_arguments() if transport == "mcp" else None
             )
             try:
                 supplied_arguments = function_signature.bind_partial(
@@ -270,7 +268,7 @@ def _instrument_tool(name):
                         if isinstance(result, ToolResponseEnvelope)
                         else result
                     )
-                    if invocation_mode != "mcp" and isinstance(response_text, str):
+                    if transport != "mcp" and isinstance(response_text, str):
                         response_bytes = len(response_text.encode("utf-8"))
                         metrics.record_bytes("tool_response_bytes", response_bytes)
                         if name == "search_capture":
@@ -344,8 +342,6 @@ def _instrument_tool(name):
                     # Direct calls and worker failures persist here.
                     write_metrics_snapshot()
 
-        wrapper._supports_invocation_mode = True
-        wrapper._supports_call_id = True
         return wrapper
 
     return decorator

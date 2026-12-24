@@ -14,7 +14,7 @@ from ..response_formatting import (
 from ..response_formatting import (
     truncate_utf8_with_marker as truncate_utf8_with_marker,
 )
-from ..response_limits import (
+from ..response_budgets import (
     SUMMARY_DIFF_FILE_MAP_MAX_BYTES,
     SUMMARY_DIFF_FILE_MAP_MAX_ENTRIES,
     SUMMARY_LABEL_MAX_BYTES,

@@ -1,6 +1,5 @@
 """Retrieval domain handlers."""
 
-import inspect
 import json
 from typing import Annotated, Any, Dict, List, Optional
 
@@ -11,29 +10,25 @@ from ..engine import (
     MAX_CAPTURE_LIST_LIMIT,
     MAX_CAPTURE_SLICE_CONTENT_BYTES,
 )
-from ..mcp_response import (
+from ..response_budgets import (
+    ResponseBudget,
+    ResponseBudgetPolicy,
+    TOOL_RESULT_MAX_BYTES,
+    SUMMARY_LABEL_MAX_BYTES,
+    SUMMARY_LABEL_TRUNCATION_MARKER,
+)
+from ..tool_response import (
     COMPACT_SLICE_CONTENT_MAX_BYTES,
     ToolErrorEnvelope,
     ToolResponseEnvelope,
 )
-from ..mcp_response import (
-    call_tool_result_bytes as _call_tool_result_bytes,
-)
-from ..response_limits import (
-    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-    MCP_TOOL_RESPONSE_MAX_BYTES,
-    SUMMARY_LABEL_MAX_BYTES,
-    SUMMARY_LABEL_TRUNCATION_MARKER,
-)
 from ._context import (
     active_engine as _active_engine,
-)
-from ._context import (
-    compact_results_enabled as _compact_tool_results_enabled_for_mcp,
 )
 from .formatting import bounded_json_text
 from .instrumentation import _instrument_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
+from .request_context import current_request_context
 from .registry import register_tool
 from .summary import (
     summary_json as _summary_json,
@@ -52,7 +47,6 @@ def _capture_slice_response(
     capture_id: str = "latest",
     max_bytes: int = MAX_CAPTURE_SLICE_CONTENT_BYTES,
     cursor: Optional[str] = None,
-    __invocation_mode: str = "direct",
 ) -> ToolResponseEnvelope:
     if any(
         isinstance(line, bool) or not isinstance(line, int) or line < 1
@@ -68,20 +62,21 @@ def _capture_slice_response(
     if (
         isinstance(max_bytes, bool)
         or not isinstance(max_bytes, int)
-        or not 4096 <= max_bytes <= MCP_TOOL_RESPONSE_MAX_BYTES
+        or not 4096 <= max_bytes <= TOOL_RESULT_MAX_BYTES
     ):
-        message = (
-            f"max_bytes must be between 4,096 and {MCP_TOOL_RESPONSE_MAX_BYTES:,}."
-        )
+        message = f"max_bytes must be between 4,096 and {TOOL_RESULT_MAX_BYTES:,}."
         return ToolResponseEnvelope(
             status="error",
             error=ToolErrorEnvelope(code="invalid_byte_budget", message=message),
             text=f"Error: {message}",
         )
 
-    response_budget = (
-        min(max_bytes, MCP_TOOL_RESPONSE_MAX_BYTES) - MCP_JSONRPC_ENVELOPE_RESERVE_BYTES
+    request_context = current_request_context()
+    budget = request_context.response_budget_policy.budget
+    page_policy = ResponseBudgetPolicy(
+        ResponseBudget(min(max_bytes, budget.max_bytes), budget.overhead_bytes)
     )
+    response_budget = page_policy.budget.effective_max_bytes
     active_engine = _active_engine()
     capture = active_engine.get_capture(capture_id)
     label_wire_budget = min(
@@ -108,7 +103,7 @@ def _capture_slice_response(
             max(4, response_budget - 1536 - (2 * label_bytes)) // 12,
         ),
     )
-    compact_text = _compact_tool_results_enabled_for_mcp(__invocation_mode)
+    compact_text = request_context.compact_text
     content_budget = min(MAX_CAPTURE_SLICE_CONTENT_BYTES, max_bytes // 2)
     if compact_text:
         content_budget = min(content_budget, COMPACT_SLICE_CONTENT_MAX_BYTES)
@@ -206,12 +201,9 @@ def _capture_slice_response(
             next_cursor=candidate_cursor,
             payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_capture_slice"],
         )
-        if (
-            _call_tool_result_bytes(
-                candidate,
-                compact_text=compact_text,
-            )
-            > response_budget
+        if not page_policy.fits(
+            candidate,
+            compact_text=compact_text,
         ):
             break
         selected.append(segment)
@@ -251,14 +243,14 @@ def get_capture_slice(
         int,
         Field(
             ge=4096,
-            le=MCP_TOOL_RESPONSE_MAX_BYTES,
+            le=TOOL_RESULT_MAX_BYTES,
             description=(
                 "Total JSON response byte budget; an integer from 4096 through "
-                f"{MCP_TOOL_RESPONSE_MAX_BYTES}. Use a narrower line range, not a "
+                f"{TOOL_RESULT_MAX_BYTES}. Use a narrower line range, not a "
                 "small byte budget, to request a short excerpt."
             ),
         ),
-    ] = MCP_TOOL_RESPONSE_MAX_BYTES,
+    ] = TOOL_RESULT_MAX_BYTES,
     cursor: Annotated[
         Optional[str],
         Field(
@@ -299,19 +291,8 @@ def get_capture_slice_result(
 def _capture_summary_response(
     capture_id: str = "latest",
     include_previews: bool = False,
-    __invocation_mode: str = "direct",
 ) -> ToolResponseEnvelope:
     return _summary_response(capture_id, include_previews=include_previews)
-
-
-_capture_summary_response_signature = inspect.signature(_capture_summary_response)
-_capture_summary_response.__signature__ = _capture_summary_response_signature.replace(
-    parameters=tuple(
-        parameter
-        for parameter in _capture_summary_response_signature.parameters.values()
-        if parameter.name != "__invocation_mode"
-    )
-)
 
 
 @register_tool(
@@ -440,7 +421,6 @@ def list_captures_result(
 @_instrument_tool("clear_captures")
 def _clear_captures_response(
     capture_id: str = "all",
-    __invocation_mode: str = "direct",
 ) -> ToolResponseEnvelope:
     result = _active_engine().clear_result(capture_id)
     message = result["message"]
@@ -458,16 +438,6 @@ def _clear_captures_response(
         data={"message": message},
         text=message,
     )
-
-
-_clear_captures_response_signature = inspect.signature(_clear_captures_response)
-_clear_captures_response.__signature__ = _clear_captures_response_signature.replace(
-    parameters=tuple(
-        parameter
-        for parameter in _clear_captures_response_signature.parameters.values()
-        if parameter.name != "__invocation_mode"
-    )
-)
 
 
 @register_tool(

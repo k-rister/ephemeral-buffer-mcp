@@ -49,11 +49,3 @@ def metrics_snapshot(**kwargs):
 
 def write_metrics_snapshot():
     _write_metrics_snapshot()
-
-
-def compact_results_enabled(invocation_mode="direct") -> bool:
-    """Return the current context's compact-result setting for MCP calls."""
-    if invocation_mode != "mcp":
-        return False
-    setting = getattr(active_settings(), "compact_tool_results_enabled", None)
-    return bool(getattr(setting, "value", False))

@@ -1,10 +1,14 @@
-"""Request-local, content-free MCP argument metadata."""
+"""Request-local, content-free dispatch metadata."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Iterator, Literal
+
+from ..response_budgets import DEFAULT_RESPONSE_BUDGET_POLICY, ResponseBudgetPolicy
 
 _SUPPLIED_ARGUMENTS: ContextVar[frozenset[str] | None] = ContextVar(
     "ephemeral_mcp_supplied_arguments", default=None
@@ -15,6 +19,23 @@ _REQUEST_SHAPE: ContextVar[dict[str, str] | None] = ContextVar(
 _CaptureTokens = tuple[Token[frozenset[str] | None], Token[dict[str, str] | None]]
 _CAPTURE_STACK: ContextVar[tuple[_CaptureTokens, ...]] = ContextVar(
     "ephemeral_mcp_request_context_stack", default=()
+)
+
+
+@dataclass(frozen=True)
+class RequestContext:
+    """Neutral metadata shared by direct and transport dispatch."""
+
+    transport: Literal["direct", "mcp", "socket"] = "direct"
+    call_id: str | None = None
+    background: bool = False
+    compact_text: bool = False
+    payload_schema_version: int | None = None
+    response_budget_policy: ResponseBudgetPolicy = DEFAULT_RESPONSE_BUDGET_POLICY
+
+
+_REQUEST_CONTEXT: ContextVar[RequestContext | None] = ContextVar(
+    "ephemeral_request_context", default=None
 )
 
 
@@ -69,3 +90,17 @@ def current_mcp_supplied_arguments() -> frozenset[str] | None:
 
 def current_mcp_request_shape() -> dict[str, str] | None:
     return _REQUEST_SHAPE.get()
+
+
+@contextmanager
+def request_context(context: RequestContext) -> Iterator[None]:
+    """Bind a neutral request context for direct and transport dispatch."""
+    token = _REQUEST_CONTEXT.set(context)
+    try:
+        yield
+    finally:
+        _REQUEST_CONTEXT.reset(token)
+
+
+def current_request_context() -> RequestContext:
+    return _REQUEST_CONTEXT.get() or RequestContext()

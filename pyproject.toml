@@ -71,6 +71,7 @@ mypy_path = "src"
 files = [
     "src/ephemeral_buffer_mcp/tools/payloads.py",
     "src/ephemeral_buffer_mcp/mcp_response.py",
+    "src/ephemeral_buffer_mcp/tool_response.py",
     "src/ephemeral_buffer_mcp/socket_protocol.py",
     "src/ephemeral_buffer_mcp/tools/registry.py",
     "src/ephemeral_buffer_mcp/tools/execution.py",

@@ -21,8 +21,12 @@ from jsonschema import Draft202012Validator
 from mcp.types import JSONRPCRequest
 
 import ephemeral_buffer_mcp.mcp_transport as mcp_transport
+import ephemeral_buffer_mcp.response_budgets as response_budgets
+import ephemeral_buffer_mcp.transport_bindings as transport_bindings
 import ephemeral_buffer_mcp.server as server
+import ephemeral_buffer_mcp.tools.execution as execution_tools
 import ephemeral_buffer_mcp.tools.retrieval as retrieval_tools
+import ephemeral_buffer_mcp.tools.search as search_tools
 from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.mcp_response import (
@@ -42,6 +46,16 @@ from ephemeral_buffer_mcp.tools.registry import (
     get_tool_registration,
     get_tool_registrations,
     register_tool,
+)
+from ephemeral_buffer_mcp.response_budgets import ResponseBudget, ResponseBudgetPolicy
+from ephemeral_buffer_mcp.tools.execution_responses import fit_execution_response
+from ephemeral_buffer_mcp.tools.request_context import RequestContext, request_context
+from ephemeral_buffer_mcp.transport_bindings import (
+    MCPToolBinding,
+    get_mcp_tool_binding,
+    get_socket_tool_binding,
+    register_mcp_tool_binding,
+    register_socket_tool_binding,
 )
 
 
@@ -556,6 +570,301 @@ class TestTransportDecomposition(unittest.TestCase):
                     self.fail(f"private capture helper imported by {path.name}")
         self.assertEqual(context_imports, expected_context_accessors)
 
+    def test_domain_tools_do_not_import_transport_contracts(self):
+        tools_root = (
+            Path(__file__).parents[2] / "src" / "ephemeral_buffer_mcp" / "tools"
+        )
+        forbidden = {"mcp_response", "response_limits"}
+        for path in tools_root.glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module in forbidden:
+                    self.fail(f"{path.name} imports {node.module}")
+                if isinstance(node, ast.Import) and any(
+                    alias.name.startswith(
+                        (
+                            "ephemeral_buffer_mcp.mcp_response",
+                            "ephemeral_buffer_mcp.response_limits",
+                        )
+                    )
+                    for alias in node.names
+                ):
+                    self.fail(f"{path.name} imports a transport contract")
+
+    def test_transport_bindings_are_separate_from_neutral_registrations(self):
+        registrations = get_tool_registrations()
+        registration_names = {registration.name for registration in registrations}
+        self.assertTrue(registrations)
+        self.assertEqual(
+            {
+                registration.name
+                for registration in registrations
+                if get_mcp_tool_binding(registration.name).response_fitter is not None
+            },
+            {
+                "start_execution",
+                "resume_execution",
+                "cancel_execution",
+                "get_execution",
+                "get_execution_output",
+                "list_executions",
+                "get_execution_capacity",
+                "retire_executions",
+            },
+        )
+        socket_binding = get_socket_tool_binding()
+        self.assertEqual(socket_binding.name, "capture_text")
+        self.assertIsNotNone(socket_binding.request_adapter)
+        self.assertIsNotNone(socket_binding.response_adapter)
+        self.assertIn(socket_binding.name, registration_names)
+
+        for registration in registrations:
+            self.assertNotIn(
+                "mcp_response_fitter",
+                registration.__dataclass_fields__,
+            )
+            self.assertNotIn(
+                "socket_request_adapter",
+                registration.__dataclass_fields__,
+            )
+
+    def test_direct_and_mcp_execution_dispatch_use_the_same_neutral_context(self):
+        manager = SimpleNamespace(
+            start=lambda *_args, **_kwargs: {"execution_id": "direct"},
+            start_background=lambda *_args, **_kwargs: {"execution_id": "mcp"},
+        )
+        with patch.object(
+            execution_tools, "_active_execution_manager", return_value=manager
+        ):
+            direct = json.loads(
+                execution_tools.start_execution([{"name": "phase", "command": "true"}])
+            )
+            with request_context(RequestContext(transport="mcp", background=True)):
+                transported = json.loads(
+                    execution_tools.start_execution(
+                        [{"name": "phase", "command": "true"}]
+                    )
+                )
+        self.assertEqual(direct["execution_id"], "direct")
+        self.assertEqual(transported["execution_id"], "mcp")
+
+    def test_direct_and_mcp_search_construction_use_transport_neutral_results(self):
+        result = {
+            "status": "ok",
+            "capture_id": "cap-search-neutral",
+            "label": "search",
+            "total_lines": 1,
+            "mode": "bm25",
+            "matches": [
+                {
+                    "score": 1.0,
+                    "matched_range": "L1-L1",
+                    "context_range": "L1-L1",
+                    "snippet": "needle",
+                    "context": "needle",
+                }
+            ],
+        }
+        engine = SimpleNamespace(search=Mock(return_value=result))
+        metrics = SimpleNamespace(record_result_count=Mock())
+        with (
+            patch.object(search_tools, "_active_engine", return_value=engine),
+            patch.object(search_tools, "_active_metrics", return_value=metrics),
+        ):
+            direct = search_tools.search_capture_result("needle", mode="bm25")
+            with request_context(
+                RequestContext(
+                    transport="mcp",
+                    payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["search_capture"],
+                )
+            ):
+                transported = search_tools.search_capture_result("needle", mode="bm25")
+
+        self.assertEqual(direct, transported)
+        self.assertIsNone(direct.payload_schema_version)
+        self.assertIsNone(transported.payload_schema_version)
+
+    def test_mcp_search_budget_measures_payload_version_copy(self):
+        result = {
+            "status": "ok",
+            "capture_id": "cap-search-version-budget",
+            "label": "search",
+            "total_lines": 2,
+            "mode": "bm25",
+            "matches": [
+                {
+                    "score": 1.0,
+                    "matched_range": "L1-L1",
+                    "context_range": "L1-L1",
+                    "snippet": "needle one",
+                    "context": "needle one",
+                },
+                {
+                    "score": 0.5,
+                    "matched_range": "L2-L2",
+                    "context_range": "L2-L2",
+                    "snippet": "needle two",
+                    "context": "needle two",
+                },
+            ],
+        }
+        engine = SimpleNamespace(search=Mock(return_value=result))
+        metrics = SimpleNamespace(record_result_count=Mock())
+        with (
+            patch.object(search_tools, "_active_engine", return_value=engine),
+            patch.object(search_tools, "_active_metrics", return_value=metrics),
+            request_context(
+                RequestContext(
+                    response_budget_policy=ResponseBudgetPolicy(
+                        ResponseBudget(1024 * 1024)
+                    )
+                )
+            ),
+        ):
+            unversioned = search_tools.search_capture_result("needle", mode="bm25")
+
+        versioned = unversioned.model_copy(update={"payload_schema_version": 2})
+        budget = ResponseBudget(
+            max_bytes=call_tool_result_bytes(versioned) - 1,
+            overhead_bytes=0,
+        )
+        self.assertLessEqual(
+            call_tool_result_bytes(unversioned), budget.effective_max_bytes
+        )
+        self.assertGreater(
+            call_tool_result_bytes(versioned), budget.effective_max_bytes
+        )
+        with (
+            patch.object(search_tools, "_active_engine", return_value=engine),
+            patch.object(search_tools, "_active_metrics", return_value=metrics),
+            request_context(
+                RequestContext(
+                    transport="mcp",
+                    payload_schema_version=2,
+                    response_budget_policy=ResponseBudgetPolicy(budget),
+                )
+            ),
+        ):
+            fitted = search_tools.search_capture_result("needle", mode="bm25")
+
+        self.assertEqual(len(fitted.data["matches"]), 1)
+        self.assertEqual(fitted.data["available_match_count"], 2)
+        self.assertTrue(fitted.truncated)
+        self.assertIsNone(fitted.payload_schema_version)
+        self.assertLessEqual(
+            call_tool_result_bytes(
+                fitted.model_copy(update={"payload_schema_version": 2})
+            ),
+            budget.effective_max_bytes,
+        )
+
+    def test_mcp_adapter_propagates_payload_version_to_search_context(self):
+        settings = load_settings({**os.environ, "EPHEMERAL_TEST_EMBEDDINGS": "1"})
+        context = create_service_context(
+            settings,
+            metrics_file=None,
+            engine_options={"semantic_prefetch": False, "embedding_warmup": False},
+        )
+        result = {
+            "status": "ok",
+            "capture_id": "cap-search-context-version",
+            "label": "search",
+            "total_lines": 1,
+            "mode": "bm25",
+            "semantic_coverage": "not-requested",
+            "matches": [
+                {
+                    "chunk_id": 0,
+                    "chunk_index": 0,
+                    "score": 1.0,
+                    "matched_range": "L1-L1",
+                    "matched_line_numbers": [1],
+                    "context_range": "L1-L1",
+                    "context_start_line": 1,
+                    "context_end_line": 1,
+                    "snippet": "needle",
+                    "snippet_truncated": False,
+                    "context": "needle",
+                    "context_truncated": False,
+                }
+            ],
+        }
+        engine = SimpleNamespace(search=Mock(return_value=result))
+        metrics = SimpleNamespace(record_result_count=Mock())
+        request_contexts = []
+
+        def recording_request_context(**kwargs):
+            request = RequestContext(**kwargs)
+            request_contexts.append(request)
+            return request
+
+        try:
+            app = create_mcp_server(context)
+            with (
+                patch.object(search_tools, "_active_engine", return_value=engine),
+                patch.object(search_tools, "_active_metrics", return_value=metrics),
+                patch.object(
+                    mcp_transport,
+                    "RequestContext",
+                    recording_request_context,
+                ),
+            ):
+                response = asyncio.run(
+                    app.call_tool("search_capture", {"query": "needle"})
+                )
+        finally:
+            context.close()
+
+        self.assertFalse(response.is_error)
+        self.assertEqual(len(request_contexts), 1)
+        self.assertEqual(request_contexts[0].transport, "mcp")
+        self.assertEqual(
+            request_contexts[0].payload_schema_version,
+            PAYLOAD_SCHEMA_VERSIONS["search_capture"],
+        )
+
+    def test_direct_and_mcp_execution_fitting_share_one_budget_policy(self):
+        response = ToolResponseEnvelope(
+            status="ok",
+            data={"status": "ok", "execution_id": "large"},
+            text="x" * 2048,
+            payload_schema_version=2,
+        )
+        policy = ResponseBudgetPolicy(ResponseBudget(1024, 64))
+        with request_context(RequestContext(response_budget_policy=policy)):
+            fitted = fit_execution_response("get_execution", response)
+        self.assertTrue(fitted.truncated)
+        self.assertLessEqual(call_tool_result_bytes(fitted), 960)
+
+    def test_fit_tool_result_compacts_only_once(self):
+        envelope = ToolResponseEnvelope(
+            status="ok",
+            data={"content": "x" * 5000},
+            text="legacy text " * 500,
+        )
+        compact_calls = 0
+        original_compact_text = response_budgets.compact_tool_text
+
+        def counting_compact_text(value):
+            nonlocal compact_calls
+            compact_calls += 1
+            return original_compact_text(value)
+
+        with patch.object(
+            response_budgets,
+            "compact_tool_text",
+            side_effect=counting_compact_text,
+        ):
+            fitted = response_budgets.fit_tool_result(
+                envelope,
+                512,
+                compact_text=True,
+            )
+
+        self.assertEqual(compact_calls, 1)
+        self.assertTrue(fitted.truncated)
+        self.assertLessEqual(call_tool_result_bytes(fitted), 512)
+
     def test_legacy_server_mcp_lookups_resolve_from_transport_registry(self):
         self.assertEqual(
             server._MCP_TOOL_REGISTRATIONS,
@@ -585,7 +894,6 @@ class TestTransportDecomposition(unittest.TestCase):
             structured_result_factory=registration.structured_result_factory,
             payload_model=registration.payload_model,
             payload_schema_version=registration.payload_schema_version,
-            mcp_response_fitter=registration.mcp_response_fitter,
         )(registration.function)
         with self.assertRaisesRegex(ValueError, "duplicate tool registration"):
             register_tool(
@@ -594,15 +902,43 @@ class TestTransportDecomposition(unittest.TestCase):
                 result_policy=registration.result_policy,
             )(lambda: None)
 
-    def test_registry_requires_payload_contract_for_mcp_response_fitter(self):
+    def test_mcp_binding_requires_payload_contract_for_response_fitter(self):
         with self.assertRaisesRegex(
-            ValueError, "MCP response fitters require a structured payload contract"
+            ValueError, "response fitter requires a payload contract"
         ):
-            register_tool(
+            mcp_transport._register_mcp_tool_for_app(
+                None,
+                lambda: None,
                 "coverage_missing_fitter_contract",
                 "diagnostics",
+                lambda: None,
+                None,
+                MCPToolBinding(response_fitter=lambda _name, response: response),
                 result_policy="structured_envelope",
-                mcp_response_fitter=lambda _name, response: response,
+            )
+
+    def test_socket_binding_requires_one_entrypoint_and_adapter_pair(self):
+        with self.assertRaisesRegex(ValueError, "name must not be empty"):
+            register_mcp_tool_binding("", MCPToolBinding())
+        with self.assertRaisesRegex(ValueError, "name must not be empty"):
+            register_socket_tool_binding("", transport_bindings.SocketToolBinding())
+        self.assertEqual(get_socket_tool_binding("capture_text").name, "capture_text")
+        with patch.object(transport_bindings, "_SOCKET_BINDINGS", {}):
+            with self.assertRaisesRegex(RuntimeError, "exactly one"):
+                get_socket_tool_binding()
+        with patch.object(
+            transport_bindings,
+            "_SOCKET_BINDINGS",
+            {"one": get_socket_tool_binding(), "two": get_socket_tool_binding()},
+        ):
+            with self.assertRaisesRegex(RuntimeError, "exactly one"):
+                get_socket_tool_binding()
+        with self.assertRaisesRegex(ValueError, "must be registered together"):
+            register_socket_tool_binding(
+                "incomplete_socket_probe",
+                transport_bindings.SocketToolBinding(
+                    request_adapter=lambda request: request
+                ),
             )
 
     def test_every_registered_tool_declares_a_result_policy_and_payload_fixture(self):
@@ -635,7 +971,7 @@ class TestTransportDecomposition(unittest.TestCase):
             {
                 registration.name
                 for registration in registrations
-                if registration.mcp_response_fitter is not None
+                if get_mcp_tool_binding(registration.name).response_fitter is not None
             },
             execution_tool_names,
         )
@@ -878,16 +1214,16 @@ class TestTransportDecomposition(unittest.TestCase):
             captured = asyncio.run(app.call_tool("capture_text", {"content": content}))
             capture_id = captured.structured_content["data"]["capture_id"]
             measured_versions = []
-            measure_response = mcp_transport._call_tool_result_bytes
 
-            def measure_candidate(envelope, *, compact_text=False):
-                measured_versions.append(envelope.payload_schema_version)
-                return measure_response(envelope, compact_text=compact_text)
+            class MeasuringPolicy(ResponseBudgetPolicy):
+                def fits(self, envelope, *, compact_text=False):
+                    measured_versions.append(envelope.payload_schema_version)
+                    return super().fits(envelope, compact_text=compact_text)
 
             with patch.object(
                 retrieval_tools,
-                "_call_tool_result_bytes",
-                side_effect=measure_candidate,
+                "ResponseBudgetPolicy",
+                MeasuringPolicy,
             ):
                 result = asyncio.run(
                     app.call_tool(

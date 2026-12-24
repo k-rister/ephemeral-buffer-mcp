@@ -24,7 +24,7 @@ from .admission import (
     admission_gate,
 )
 from .logging_utils import log_event
-from .response_limits import SUMMARY_LABEL_MAX_BYTES as SUMMARY_LABEL_MAX_BYTES
+from .tools.request_context import RequestContext, request_context
 from .server import (
     DEFAULT_SERVICES,
     LOGGER,
@@ -46,7 +46,7 @@ from .socket_protocol import (
     encode_socket_response,
 )
 from .tools import load_tool_handlers
-from .tools.registry import get_socket_tool_registration
+from .transport_bindings import get_socket_tool_binding
 
 try:
     import fcntl
@@ -571,9 +571,9 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                 await writer.wait_closed()
             return
 
-        registration = get_socket_tool_registration()
-        request_adapter = registration.socket_request_adapter
-        response_adapter = registration.socket_response_adapter
+        binding = get_socket_tool_binding()
+        request_adapter = binding.request_adapter
+        response_adapter = binding.response_adapter
         assert request_adapter is not None and response_adapter is not None
 
         async def on_rejection(code, message, _call_id):
@@ -641,14 +641,17 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                         raise
                     raise SocketRequestError(str(exc)) from exc
 
-                result = await _run_admitted_thread(
-                    ticket,
-                    registration.socket_function,
-                    *args,
-                    _service_context=DEFAULT_SERVICES,
-                    _call_id=call_id,
-                    **kwargs,
-                )
+                with request_context(
+                    RequestContext(transport="socket", call_id=call_id)
+                ):
+                    result = await _run_admitted_thread(
+                        ticket,
+                        binding.function,
+                        *args,
+                        _service_context=DEFAULT_SERVICES,
+                        _call_id=call_id,
+                        **kwargs,
+                    )
                 response = response_adapter(result)
                 response_frame = encode_frame(encode_socket_response(response))
                 METRICS.record_bytes("socket_response_bytes", len(response_frame))
@@ -683,11 +686,11 @@ def handle_socket_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
 
         return await _run_admitted_tool_call(
             DEFAULT_SERVICES,
-            registration.name,
-            registration.socket_admission_lane,
+            binding.name,
+            binding.admission_lane,
             invoke,
             admission_gate_factory=admission_gate,
-            work_type=registration.socket_admission_lane,
+            work_type=binding.admission_lane,
             on_rejection=on_rejection,
             on_admission_error=on_admission_error,
             shutdown_message="The service is shutting down; retry after it restarts.",

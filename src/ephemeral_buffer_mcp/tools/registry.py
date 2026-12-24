@@ -28,14 +28,7 @@ class ToolRegistration:
     structured_result_factory: Callable[..., Any] | None = None
     payload_model: Any = None
     payload_schema_version: int | None = None
-    mcp_response_fitter: Callable[..., Any] | None = None
-    mcp_admission_lane: str = "mcp"
-    socket_admission_lane: str = "socket"
-    socket_function: Callable[..., Any] | None = None
     background_execution: bool = False
-    socket_request_adapter: Callable[..., Any] | None = None
-    socket_response_adapter: Callable[..., Any] | None = None
-    legacy_error_code: str | None = None
 
 
 _REGISTRATIONS: list[ToolRegistration] = []
@@ -51,14 +44,7 @@ def register_tool(
     structured_result_factory: Callable[..., Any] | None = None,
     payload_model: Any = None,
     payload_schema_version: int | None = None,
-    mcp_response_fitter: Callable[..., Any] | None = None,
-    mcp_admission_lane: str = "mcp",
-    socket_admission_lane: str = "socket",
-    socket_function: Callable[..., Any] | None = None,
     background_execution: bool = False,
-    socket_request_adapter: Callable[..., Any] | None = None,
-    socket_response_adapter: Callable[..., Any] | None = None,
-    legacy_error_code: str | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a transport-neutral handler and retain its public metadata."""
     if category not in TOOL_CATEGORIES:
@@ -79,10 +65,6 @@ def register_tool(
         raise ValueError(
             "payload contracts require the structured_envelope result policy"
         )
-    if mcp_response_fitter is not None and (
-        result_policy != "structured_envelope" or payload_model is None
-    ):
-        raise ValueError("MCP response fitters require a structured payload contract")
     if structured_result_factory is not None and result_policy != "structured_envelope":
         raise ValueError(
             "structured result factories require the structured_envelope result policy"
@@ -99,19 +81,8 @@ def register_tool(
             structured_result_factory=structured_result_factory,
             payload_model=payload_model,
             payload_schema_version=payload_schema_version,
-            mcp_response_fitter=mcp_response_fitter,
-            mcp_admission_lane=mcp_admission_lane,
-            socket_admission_lane=socket_admission_lane,
-            socket_function=socket_function or function,
             background_execution=background_execution,
-            socket_request_adapter=socket_request_adapter,
-            socket_response_adapter=socket_response_adapter,
-            legacy_error_code=legacy_error_code,
         )
-        if (socket_request_adapter is None) != (socket_response_adapter is None):
-            raise ValueError(
-                "socket request and response adapters must be registered together"
-            )
         if current is not None:
             if current != registration:
                 raise ValueError(f"duplicate tool registration: {name}")
@@ -129,18 +100,6 @@ def get_tool_registration(name: str) -> ToolRegistration:
 
 def get_tool_registrations() -> tuple[ToolRegistration, ...]:
     return tuple(_REGISTRATIONS)
-
-
-def get_socket_tool_registration() -> ToolRegistration:
-    """Return the unique tool registration exposed by the socket transport."""
-    registrations = tuple(
-        item for item in _REGISTRATIONS if item.socket_request_adapter is not None
-    )
-    if len(registrations) != 1:
-        raise RuntimeError(
-            "the socket transport requires exactly one registered socket entrypoint"
-        )
-    return registrations[0]
 
 
 def get_tool_names() -> list[str]:

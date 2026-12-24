@@ -9,6 +9,7 @@ from tests.paths import REPOSITORY_ROOT
 EXPECTED_MYPY_FILES = [
     "src/ephemeral_buffer_mcp/tools/payloads.py",
     "src/ephemeral_buffer_mcp/mcp_response.py",
+    "src/ephemeral_buffer_mcp/tool_response.py",
     "src/ephemeral_buffer_mcp/socket_protocol.py",
     "src/ephemeral_buffer_mcp/tools/registry.py",
     "src/ephemeral_buffer_mcp/tools/execution.py",
@@ -94,7 +95,7 @@ class TestStaticTyping(unittest.TestCase):
 
         for module in (
             "response_formatting.py",
-            "response_limits.py",
+            "response_budgets.py",
             "schema_versions.py",
         ):
             self.assertIn(module, architecture)
