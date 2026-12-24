@@ -39,13 +39,7 @@ from .mcp_response import (
     ToolResponseEnvelope,
     structured_tool_output_schema,
 )
-from .mcp_response import (
-    call_tool_result_bytes as _call_tool_result_bytes,
-)
-from .mcp_response import (
-    compact_tool_text as _compact_tool_text,
-)
-from .mcp_response import (
+from .tool_response import (
     structured_content as _structured_content,
 )
 from .mcpserver_adapter import (
@@ -54,11 +48,11 @@ from .mcpserver_adapter import (
 from .mcpserver_adapter import (
     register_tool as _register_mcpserver_tool,
 )
-from .response_formatting import truncate_utf8_with_marker
-from .response_limits import (
-    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-    MCP_REQUEST_ID_MAX_BYTES,
-    MCP_TOOL_RESPONSE_MAX_BYTES,
+from .response_budgets import (
+    DEFAULT_RESPONSE_BUDGET_POLICY,
+    ResponseBudget,
+    ResponseBudgetPolicy,
+    TOOL_REQUEST_ID_MAX_BYTES,
 )
 from .server import (
     DEFAULT_SERVICES,
@@ -77,8 +71,11 @@ from .tools.registry import (
 )
 from .tools.request_context import (
     current_mcp_request_shape,
+    RequestContext,
+    request_context,
     reset_mcp_supplied_arguments,
 )
+from .transport_bindings import get_mcp_tool_binding
 
 load_tool_handlers()
 
@@ -185,13 +182,13 @@ def _request_id_limit_error(request_id: Any) -> JSONRPCError | None:
                 message="request id must be valid UTF-8",
             ),
         )
-    if len(encoded) > MCP_REQUEST_ID_MAX_BYTES:
+    if len(encoded) > TOOL_REQUEST_ID_MAX_BYTES:
         return JSONRPCError(
             jsonrpc="2.0",
             id=None,
             error=ErrorData(
                 code=INVALID_REQUEST,
-                message=f"request id exceeds {MCP_REQUEST_ID_MAX_BYTES} bytes",
+                message=f"request id exceeds {TOOL_REQUEST_ID_MAX_BYTES} bytes",
             ),
         )
     return None
@@ -457,13 +454,6 @@ def _legacy_tool_envelope(
 ) -> ToolResponseEnvelope:
     """Wrap an existing Python text result in the versioned MCP result shape."""
     text = result if isinstance(result, str) else str(result)
-    if legacy_error_code is None:
-        try:
-            registration = get_tool_registration(tool)
-        except KeyError:
-            registration = None
-        if registration is not None:
-            legacy_error_code = registration.legacy_error_code
     data: dict[str, Any] = {}
     error = None
     status = "ok"
@@ -540,33 +530,17 @@ def _validate_registered_payload(
 
 def _fit_tool_envelope(
     envelope: ToolResponseEnvelope,
-    max_bytes: int = MCP_TOOL_RESPONSE_MAX_BYTES - MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+    max_bytes: int | None = None,
     *,
     compact_text: bool = False,
 ) -> ToolResponseEnvelope:
     """Keep the complete structured MCP result within the configured byte budget."""
-    if compact_text:
-        envelope = envelope.model_copy(update={"text": _compact_tool_text(envelope)})
-    if _call_tool_result_bytes(envelope) <= max_bytes:
-        return envelope
-
-    marker = "\n... [response truncated; use the structured status and follow-up tools]"
-    shortened = envelope.model_copy(update={"data": {}, "truncated": True})
-    low = 0
-    high = max_bytes
-    best = shortened.model_copy(update={"text": marker[: max(0, max_bytes // 4)]})
-    while low <= high:
-        middle = (low + high) // 2
-        candidate_text = truncate_utf8_with_marker(envelope.text or "", middle, marker)
-        if candidate_text is None:
-            candidate_text = ""
-        candidate = shortened.model_copy(update={"text": candidate_text})
-        if _call_tool_result_bytes(candidate) <= max_bytes:
-            best = candidate
-            low = middle + 1
-        else:
-            high = middle - 1
-    return best
+    policy = (
+        DEFAULT_RESPONSE_BUDGET_POLICY
+        if max_bytes is None
+        else ResponseBudgetPolicy(ResponseBudget(max_bytes))
+    )
+    return policy.fit(envelope, compact_text=compact_text)
 
 
 def _service_rejection_result(
@@ -650,6 +624,7 @@ def create_mcp_server(context: "ServiceContext | None" = None):
         ],
     )
     for registration in load_tool_handlers():
+        binding = get_mcp_tool_binding(registration.name)
         _register_mcp_tool_for_app(
             app,
             registration.function,
@@ -661,10 +636,8 @@ def create_mcp_server(context: "ServiceContext | None" = None):
             text_policy=registration.text_policy,
             payload_model=registration.payload_model,
             payload_schema_version=registration.payload_schema_version,
-            mcp_response_fitter=registration.mcp_response_fitter,
-            mcp_admission_lane=registration.mcp_admission_lane,
+            binding=binding,
             background_execution=registration.background_execution,
-            legacy_error_code=registration.legacy_error_code,
         )
     return app
 
@@ -699,15 +672,13 @@ def _register_mcp_tool_for_app(
     category,
     structured_result_factory,
     service_context,
+    binding,
     *,
     result_policy=None,
     text_policy=None,
     payload_model=None,
     payload_schema_version=None,
-    mcp_response_fitter=None,
-    mcp_admission_lane=None,
     background_execution=None,
-    legacy_error_code=None,
 ):
     """Register one shared tool implementation with context-bound adapters."""
     try:
@@ -723,15 +694,11 @@ def _register_mcp_tool_for_app(
             payload_model = registration.payload_model
         if payload_schema_version is None:
             payload_schema_version = registration.payload_schema_version
-        if mcp_response_fitter is None:
-            mcp_response_fitter = registration.mcp_response_fitter
-        if mcp_admission_lane is None:
-            mcp_admission_lane = registration.mcp_admission_lane
         if background_execution is None:
             background_execution = registration.background_execution
-        if legacy_error_code is None:
-            legacy_error_code = registration.legacy_error_code
-    mcp_admission_lane = mcp_admission_lane or "mcp"
+    mcp_admission_lane = binding.admission_lane or "mcp"
+    response_fitter = binding.response_fitter
+    legacy_error_code = binding.legacy_error_code
     if result_policy is None:
         raise ValueError(f"tool {name!r} must declare an explicit result_policy")
     if result_policy not in {"structured_envelope", "legacy_text"}:
@@ -739,6 +706,8 @@ def _register_mcp_tool_for_app(
     if text_policy is None:
         text_policy = "compact"
     background_execution = bool(background_execution)
+    if response_fitter is not None and payload_model is None:
+        raise ValueError(f"tool {name!r} response fitter requires a payload contract")
 
     # Reuse the registration behavior installed by the decorator factory.
     @_reset_supplied_arguments_after_adapter
@@ -821,17 +790,8 @@ def _register_mcp_tool_for_app(
                 )
                 return _legacy_text_result(error_text)
 
-            async def invoke(ticket, call_id):
+            async def _invoke(ticket, call_id):
                 if structured_result_factory is not None:
-                    factory_kwargs = kwargs
-                    if getattr(
-                        structured_result_factory,
-                        "_supports_invocation_mode",
-                        False,
-                    ):
-                        factory_kwargs = {**kwargs, "__invocation_mode": "mcp"}
-                    if getattr(structured_result_factory, "_supports_call_id", False):
-                        factory_kwargs = {**factory_kwargs, "__call_id": call_id}
                     try:
                         response = await _run_admitted_thread(
                             ticket,
@@ -839,7 +799,7 @@ def _register_mcp_tool_for_app(
                             *args,
                             _service_context=service_context,
                             _call_id=call_id,
-                            **factory_kwargs,
+                            **kwargs,
                         )
                     except Exception:
                         return await unexpected_tool_failure(ticket, call_id)
@@ -849,13 +809,6 @@ def _register_mcp_tool_for_app(
                         )
                 else:
                     dispatch_function = function
-                    dispatch_kwargs = kwargs
-                    if getattr(dispatch_function, "_supports_invocation_mode", False):
-                        dispatch_kwargs = {**kwargs, "__invocation_mode": "mcp"}
-                    if getattr(dispatch_function, "_supports_call_id", False):
-                        dispatch_kwargs = {**dispatch_kwargs, "__call_id": call_id}
-                    if background_execution:
-                        dispatch_kwargs = {**dispatch_kwargs, "__background": True}
                     try:
                         result = await _run_admitted_thread(
                             ticket,
@@ -863,7 +816,7 @@ def _register_mcp_tool_for_app(
                             *args,
                             _service_context=service_context,
                             _call_id=call_id,
-                            **dispatch_kwargs,
+                            **kwargs,
                         )
                     except Exception:
                         return await unexpected_tool_failure(ticket, call_id)
@@ -894,11 +847,11 @@ def _register_mcp_tool_for_app(
                         payload_schema_version,
                     )
                     response = _correlate_tool_error(response, call_id)
-                    if mcp_response_fitter is not None:
-                        response = mcp_response_fitter(name, response)
+                    if response_fitter is not None:
+                        response = response_fitter(name, response)
                         if not isinstance(response, ToolResponseEnvelope):
                             raise TypeError(
-                                "mcp_response_fitter must return ToolResponseEnvelope"
+                                "response_fitter must return ToolResponseEnvelope"
                             )
                         response = _validate_registered_payload(
                             response,
@@ -917,6 +870,17 @@ def _register_mcp_tool_for_app(
                     _call_id=call_id,
                 )
                 return _call_tool_result(fitted)
+
+            async def invoke(ticket, call_id):
+                context = RequestContext(
+                    transport="mcp",
+                    call_id=call_id,
+                    background=background_execution,
+                    compact_text=compact_text,
+                    payload_schema_version=payload_schema_version,
+                )
+                with request_context(context):
+                    return await _invoke(ticket, call_id)
 
             return await _run_admitted_tool_call(
                 service_context,

@@ -5,35 +5,27 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from pydantic import Field
 
 from ..engine import MAX_SEARCH_CONTEXT_LINES, MAX_SEARCH_TOP_K
-from ..mcp_response import (
-    ToolErrorEnvelope,
-    ToolResponseEnvelope,
-)
-from ..mcp_response import (
-    call_tool_result_bytes as _call_tool_result_bytes,
-)
-from ..response_limits import (
+from ..response_budgets import (
     SEARCH_QUERY_MAX_BYTES,
     SEARCH_QUERY_TRUNCATION_MARKER,
-    SEARCH_RESPONSE_MAX_BYTES,
+    SEARCH_RESULT_MAX_BYTES,
     SEARCH_SNIPPET_TRUNCATION_MARKER,
     SEARCH_STRUCTURED_CONTEXT_MAX_BYTES,
     SEARCH_STRUCTURED_MATCH_MAX_BYTES,
     SUMMARY_LABEL_MAX_BYTES,
     SUMMARY_LABEL_TRUNCATION_MARKER,
 )
+from ..tool_response import ToolErrorEnvelope, ToolResponseEnvelope
 from ._context import (
     active_engine as _active_engine,
 )
 from ._context import (
     active_metrics as _active_metrics,
 )
-from ._context import (
-    compact_results_enabled as _compact_tool_results_enabled_for_mcp,
-)
 from .formatting import bounded_summary_text
 from .instrumentation import _instrument_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
+from .request_context import current_request_context
 from .registry import register_tool
 
 
@@ -111,7 +103,7 @@ def _render_search_text(
     if omitted:
         out.append(
             "Additional matches omitted because the structured search response reached "
-            f"its {SEARCH_RESPONSE_MAX_BYTES:,}-byte budget. Use get_capture_slice for full content."
+            f"its {SEARCH_RESULT_MAX_BYTES:,}-byte budget. Use get_capture_slice for full content."
         )
     return "\n".join(out)
 
@@ -123,7 +115,6 @@ def _search_capture_response(
     capture_id: str = "latest",
     top_k: int = 5,
     context_lines: int = 3,
-    __invocation_mode: str = "direct",
 ) -> ToolResponseEnvelope:
     if not isinstance(query, str):
         message = "Search Error: query must be a string"
@@ -150,12 +141,8 @@ def _search_capture_response(
             error=ToolErrorEnvelope(code="query_too_large", message=message),
             text=message,
         )
-    response_budget = SEARCH_RESPONSE_MAX_BYTES
-    payload_schema_version = (
-        PAYLOAD_SCHEMA_VERSIONS["search_capture"]
-        if __invocation_mode == "mcp"
-        else None
-    )
+    request_context = current_request_context()
+    response_budget = request_context.response_budget_policy.budget.effective_max_bytes
     res = _active_engine().search(
         query=query,
         mode=mode,
@@ -263,14 +250,18 @@ def _search_capture_response(
                 text_result, candidate_matches, omitted=omitted, query=query
             ),
             truncated=omitted,
-            payload_schema_version=payload_schema_version,
         )
-        if (
-            _call_tool_result_bytes(
-                candidate,
-                compact_text=_compact_tool_results_enabled_for_mcp(__invocation_mode),
+        measurement = (
+            candidate.model_copy(
+                update={
+                    "payload_schema_version": request_context.payload_schema_version
+                }
             )
-            > response_budget
+            if request_context.payload_schema_version is not None
+            else candidate
+        )
+        if not request_context.response_budget_policy.fits(
+            measurement, compact_text=request_context.compact_text
         ):
             break
         selected.append(match)
@@ -291,7 +282,6 @@ def _search_capture_response(
             data=data,
             text=text,
             truncated=True,
-            payload_schema_version=payload_schema_version,
         )
     if best is None:
         text = _render_search_text(
@@ -305,7 +295,6 @@ def _search_capture_response(
             data={**metadata, "matches": [], "match_count": 0},
             text=text,
             truncated=construction_omitted,
-            payload_schema_version=payload_schema_version,
         )
     return best
 

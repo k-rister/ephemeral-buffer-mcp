@@ -28,6 +28,8 @@ from pydantic import ValidationError
 import ephemeral_buffer_mcp
 import ephemeral_buffer_mcp.admission as admission
 import ephemeral_buffer_mcp.config as config
+import ephemeral_buffer_mcp.response_budgets as response_budgets
+import ephemeral_buffer_mcp.tool_response as tool_response
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.metrics import LocalMetrics
@@ -90,23 +92,29 @@ import ephemeral_buffer_mcp.tools.diagnostics as diagnostics_tools
 import ephemeral_buffer_mcp.tools.execution as execution_tools
 import ephemeral_buffer_mcp.tools.formatting as formatting_tools
 import ephemeral_buffer_mcp.tools.instrumentation as instrumentation_tools
-import ephemeral_buffer_mcp.tools.registry as tool_registry
 import ephemeral_buffer_mcp.tools.retrieval as retrieval_tools
 import ephemeral_buffer_mcp.tools.search as search_tools
+import ephemeral_buffer_mcp.transport_bindings as transport_bindings
 from ephemeral_buffer_mcp.admission import (
     AdmissionBusyError,
     AdmissionMetrics,
     BoundedAdmissionGate,
     admission_snapshot,
 )
-from ephemeral_buffer_mcp.mcp_response import _query_marker_line
+from ephemeral_buffer_mcp.tool_response import _query_marker_line
 from ephemeral_buffer_mcp.tools.registry import (
-    get_socket_tool_registration,
     get_tool_categories,
     get_tool_names,
     get_tool_registration,
     register_tool,
 )
+from ephemeral_buffer_mcp.tools.request_context import RequestContext, request_context
+from ephemeral_buffer_mcp.transport_bindings import (
+    MCPToolBinding,
+    get_mcp_tool_binding,
+    get_socket_tool_binding,
+)
+from ephemeral_buffer_mcp.response_budgets import ResponseBudget, ResponseBudgetPolicy
 
 
 class FakeReader:
@@ -285,7 +293,7 @@ class TestServerTools(unittest.TestCase):
         result_policy=None,
         payload_model=None,
         payload_schema_version=None,
-        mcp_response_fitter=None,
+        response_fitter=None,
         service_context=None,
     ):
         adapters = {}
@@ -298,6 +306,12 @@ class TestServerTools(unittest.TestCase):
             "_register_mcpserver_tool",
             side_effect=capture_registered_tool,
         ):
+            existing_binding = get_mcp_tool_binding(name)
+            binding = MCPToolBinding(
+                admission_lane=existing_binding.admission_lane,
+                response_fitter=response_fitter,
+                legacy_error_code=existing_binding.legacy_error_code,
+            )
             mcp_transport._register_mcp_tool_for_app(
                 None,
                 function,
@@ -305,10 +319,10 @@ class TestServerTools(unittest.TestCase):
                 category,
                 structured_result_factory,
                 service_context or server.DEFAULT_SERVICES,
+                binding,
                 result_policy=result_policy,
                 payload_model=payload_model,
                 payload_schema_version=payload_schema_version,
-                mcp_response_fitter=mcp_response_fitter,
             )
         return adapters[name]
 
@@ -567,10 +581,8 @@ class TestServerTools(unittest.TestCase):
                 cancel_event.set()
                 return "completed after cancellation"
 
-            self.assertEqual(
-                cancelled_probe(__invocation_mode="mcp"),
-                "completed after cancellation",
-            )
+            with request_context(RequestContext(transport="mcp")):
+                self.assertEqual(cancelled_probe(), "completed after cancellation")
 
         write_snapshot.assert_called_once_with()
 
@@ -751,6 +763,7 @@ class TestServerTools(unittest.TestCase):
                 "diagnostics",
                 None,
                 server.DEFAULT_SERVICES,
+                MCPToolBinding(),
                 result_policy="legacy_text",
             )
             try:
@@ -1206,20 +1219,19 @@ class TestServerTools(unittest.TestCase):
 
     def test_tool_registry_carries_transport_policy_and_socket_entrypoint(self):
         capture_registration = get_tool_registration("capture_text")
-        self.assertIs(get_socket_tool_registration(), capture_registration)
-        self.assertEqual(capture_registration.socket_admission_lane, "socket")
-        self.assertIsNotNone(capture_registration.socket_request_adapter)
-        self.assertIsNotNone(capture_registration.socket_response_adapter)
+        socket_binding = get_socket_tool_binding()
+        self.assertEqual(socket_binding.name, "capture_text")
+        self.assertEqual(socket_binding.admission_lane, "socket")
+        self.assertIsNotNone(socket_binding.request_adapter)
+        self.assertIsNotNone(socket_binding.response_adapter)
         self.assertIs(capture_registration.function, capture_tools.capture_text)
-        self.assertIs(
-            capture_registration.socket_function, capture_tools._socket_capture_text
-        )
+        self.assertIs(socket_binding.function, capture_tools._socket_capture_text)
         self.assertNotIn(
             "__ingest_metadata",
             capture_tools.capture_text.__signature__.parameters,
         )
         self.assertEqual(
-            get_tool_registration("get_buffer_stats").mcp_admission_lane,
+            get_mcp_tool_binding("get_buffer_stats").admission_lane,
             "diagnostics",
         )
         self.assertTrue(get_tool_registration("start_execution").background_execution)
@@ -1325,27 +1337,27 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(result.structured_content["data"], {})
         self.assertNotIn("wrong type", result.content[0].text)
 
-    def test_tool_registry_requires_one_socket_entrypoint(self):
-        registration = get_tool_registration("capture_text")
-        with patch.object(tool_registry, "_REGISTRATIONS", []):
+    def test_socket_bindings_require_one_entrypoint(self):
+        binding = get_socket_tool_binding()
+        with patch.object(transport_bindings, "_SOCKET_BINDINGS", {}):
             with self.assertRaisesRegex(RuntimeError, "exactly one"):
-                get_socket_tool_registration()
+                get_socket_tool_binding()
         with patch.object(
-            tool_registry,
-            "_REGISTRATIONS",
-            [registration, registration],
+            transport_bindings,
+            "_SOCKET_BINDINGS",
+            {"one": binding, "two": binding},
         ):
             with self.assertRaisesRegex(RuntimeError, "exactly one"):
-                get_socket_tool_registration()
+                get_socket_tool_binding()
 
-    def test_tool_registry_requires_socket_adapters_as_a_pair(self):
+    def test_socket_bindings_require_socket_adapters_as_a_pair(self):
         with self.assertRaisesRegex(ValueError, "must be registered together"):
-            register_tool(
+            transport_bindings.register_socket_tool_binding(
                 "incomplete_socket_probe",
-                "capture",
-                result_policy="structured_envelope",
-                socket_request_adapter=lambda request: request,
-            )(lambda: None)
+                transport_bindings.SocketToolBinding(
+                    request_adapter=lambda request: request
+                ),
+            )
 
     def test_tool_descriptions_include_agent_routing_and_path_guidance(self):
         capture_text_doc = server.capture_text.__doc__
@@ -1620,7 +1632,9 @@ class TestServerTools(unittest.TestCase):
                     {"command": "echo hello"},
                 )
             )
-        self.assertEqual(error, {"reason": "RuntimeError", "status": "error"})
+        self.assertEqual(error["status"], "error")
+        self.assertEqual(error["error"]["code"], "preflight_failed")
+        self.assertEqual(error["error"]["message"], "unexpected")
         self.assertTrue(mcp_response.is_error)
         mcp_error = json.loads(mcp_response.content[0].text)
         self.assertEqual(mcp_error["status"], "error")
@@ -1853,7 +1867,7 @@ class TestServerTools(unittest.TestCase):
             "32 | inspection result: TARGETED_SIGNAL", result["previews"]["tail"]
         )
         self.assertNotIn("inspection record 01", result["previews"]["tail"])
-        compact_result = mcp_transport._compact_tool_text(
+        compact_result = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(status="ok", data=result)
         )
         self.assertIn("Tail preview:", compact_result)
@@ -2676,11 +2690,12 @@ class TestServerTools(unittest.TestCase):
         with patch.dict(
             os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "0"}, clear=False
         ):
-            self.assertEqual(
-                server.set_semantic_index_budget(4),
-                "Error: runtime semantic-index budget adjustment is disabled; set "
-                "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it.",
-            )
+            direct_disabled = json.loads(server.set_semantic_index_budget(4))
+        self.assertEqual(direct_disabled["status"], "error")
+        self.assertEqual(
+            direct_disabled["error"]["code"],
+            "index_budget_disabled",
+        )
         with patch.dict(
             os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False
         ):
@@ -2690,10 +2705,13 @@ class TestServerTools(unittest.TestCase):
         with patch.dict(
             os.environ, {"EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET": "1"}, clear=False
         ):
-            self.assertIn(
-                "Error adjusting semantic-index budget",
-                server.set_semantic_index_budget("4"),
-            )
+            invalid = json.loads(server.set_semantic_index_budget("4"))
+        self.assertEqual(invalid["status"], "error")
+        self.assertEqual(invalid["error"]["code"], "invalid_index_budget")
+        self.assertEqual(
+            invalid["error"]["message"],
+            "max_indexed_chunks must be a positive integer",
+        )
 
     def test_runtime_index_budget_mcp_errors_use_specific_codes(self):
         with patch.object(
@@ -2709,15 +2727,18 @@ class TestServerTools(unittest.TestCase):
                 )
             )
 
-        self.assertEqual(
-            direct,
-            "Error: runtime semantic-index budget adjustment is disabled; set "
-            "EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1 for this adjustment request to enable it.",
-        )
+        direct = json.loads(direct)
+        self.assertEqual(direct["status"], "error")
+        self.assertEqual(direct["error"]["code"], "index_budget_disabled")
         self.assertTrue(mcp_response.is_error)
         mcp_error = json.loads(mcp_response.content[0].text)
         self.assertEqual(mcp_error["status"], "error")
         self.assertEqual(mcp_error["error"]["code"], "index_budget_disabled")
+        self.assertEqual(direct["error"]["code"], mcp_error["error"]["code"])
+        self.assertEqual(
+            direct["error"]["message"],
+            mcp_error["error"]["message"],
+        )
         self.assertEqual(
             mcp_error["error"]["message"],
             "runtime lexical-index budget adjustment is disabled; set "
@@ -2745,10 +2766,10 @@ class TestServerTools(unittest.TestCase):
                 )
             )
 
-        self.assertEqual(
-            direct,
-            "Error adjusting semantic-index budget: budget must be non-negative",
-        )
+        direct = json.loads(direct)
+        self.assertEqual(direct["status"], "error")
+        self.assertEqual(direct["error"]["code"], "invalid_index_budget")
+        self.assertEqual(direct["error"]["message"], "budget must be non-negative")
         self.assertTrue(mcp_response.is_error)
         mcp_error = json.loads(mcp_response.content[0].text)
         self.assertEqual(mcp_error["status"], "error")
@@ -3115,7 +3136,7 @@ class TestServerTools(unittest.TestCase):
                 encoded_result = result.model_dump_json(by_alias=True).encode("utf-8")
                 self.assertEqual(result.is_error, envelope.status == "error")
                 self.assertEqual(
-                    mcp_transport._call_tool_result_bytes(envelope),
+                    tool_response.call_tool_result_bytes(envelope),
                     len(encoded_result),
                 )
 
@@ -4319,7 +4340,7 @@ class TestServerTools(unittest.TestCase):
             ],
         )
         self.assertLessEqual(
-            mcp_transport._call_tool_result_bytes(envelope),
+            tool_response.call_tool_result_bytes(envelope),
             server.MCP_TOOL_RESPONSE_MAX_BYTES
             - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
@@ -4642,8 +4663,8 @@ class TestServerTools(unittest.TestCase):
             truncated=True,
             next_cursor="opaque-cursor",
         )
-        summary = mcp_transport._compact_tool_text(envelope)
-        compact_result_size = mcp_transport._call_tool_result_bytes(
+        summary = tool_response.compact_tool_text(envelope)
+        compact_result_size = tool_response.call_tool_result_bytes(
             envelope,
             compact_text=True,
         )
@@ -4660,7 +4681,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Matched lines 2-4", summary)
         self.assertIn("large payload", summary)
 
-        captures_summary = mcp_transport._compact_tool_text(
+        captures_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"capture_count": 1, "captures": [{"capture_id": "cap-list"}]},
@@ -4671,7 +4692,7 @@ class TestServerTools(unittest.TestCase):
             "capture_details=structuredContent.data.captures", captures_summary
         )
 
-        error_summary = mcp_transport._compact_tool_text(
+        error_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="error",
                 error=server.ToolErrorEnvelope(
@@ -4684,7 +4705,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("details=structuredContent.error.message", error_summary)
         self.assertNotIn("private details", error_summary)
 
-        clear_summary = mcp_transport._compact_tool_text(
+        clear_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"message": "Cleared capture 'cap-123'."},
@@ -4711,7 +4732,7 @@ class TestServerTools(unittest.TestCase):
         )
 
     def test_compact_tool_text_includes_bounded_evidence_with_line_labels(self):
-        search_summary = mcp_transport._compact_tool_text(
+        search_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={
@@ -4729,7 +4750,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Matched text (verbatim):", search_summary)
         self.assertIn("TARGETED_SIGNAL is on this source line", search_summary)
 
-        exact_search_summary = mcp_transport._compact_tool_text(
+        exact_search_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={
@@ -4746,7 +4767,7 @@ class TestServerTools(unittest.TestCase):
         )
         self.assertIn("Exact lexical hit lines L32", exact_search_summary)
 
-        semantic_search_summary = mcp_transport._compact_tool_text(
+        semantic_search_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={
@@ -4764,7 +4785,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Exact lexical hit lines unavailable", semantic_search_summary)
         self.assertNotIn("Matched line 32", semantic_search_summary)
 
-        slice_summary = mcp_transport._compact_tool_text(
+        slice_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={
@@ -4777,7 +4798,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Capture slice, line 32:", slice_summary)
         self.assertIn("expected status=ready, got status=stalled", slice_summary)
 
-        preview_summary = mcp_transport._compact_tool_text(
+        preview_summary = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"previews": {"head": None, "tail": "  32 | final assertion"}},
@@ -4786,7 +4807,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Tail preview:\n  32 | final assertion", preview_summary)
         self.assertNotIn("Head preview", preview_summary)
 
-        malformed_matches = mcp_transport._compact_tool_text(
+        malformed_matches = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"matches": [None, {"matched_range": None, "snippet": None}]},
@@ -4795,14 +4816,14 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("Use get_capture_slice", malformed_matches)
         self.assertNotIn("Match #", malformed_matches)
 
-        unlabelled_slice = mcp_transport._compact_tool_text(
+        unlabelled_slice = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"start_line": "32", "end_line": 32, "content": "content"},
             )
         )
         self.assertIn("Capture slice:\ncontent", unlabelled_slice)
-        empty_slice = mcp_transport._compact_tool_text(
+        empty_slice = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"content": ""},
@@ -4810,7 +4831,7 @@ class TestServerTools(unittest.TestCase):
         )
         self.assertIn("content=structuredContent.data.content", empty_slice)
 
-        long_slice = mcp_transport._compact_tool_text(
+        long_slice = tool_response.compact_tool_text(
             server.ToolResponseEnvelope(
                 status="ok",
                 data={"start_line": 32, "end_line": 32, "content": "x" * 5000},
@@ -5069,10 +5090,10 @@ class TestServerTools(unittest.TestCase):
         missing_search = server.search_capture_result(
             "query", mode="bm25", capture_id="missing"
         )
-        with patch.object(
-            retrieval_tools,
-            "_call_tool_result_bytes",
-            return_value=server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
+        with request_context(
+            RequestContext(
+                response_budget_policy=ResponseBudgetPolicy(ResponseBudget(0))
+            )
         ):
             too_small = server.get_capture_slice_result(
                 1, 1, capture_id=capture_id, max_bytes=4096
@@ -5275,7 +5296,11 @@ class TestServerTools(unittest.TestCase):
         ]
         for tool, result, code in json_errors:
             with self.subTest(tool=tool, code=code):
-                envelope = mcp_transport._legacy_tool_envelope(tool, result)
+                envelope = mcp_transport._legacy_tool_envelope(
+                    tool,
+                    result,
+                    legacy_error_code=get_mcp_tool_binding(tool).legacy_error_code,
+                )
                 self.assertEqual(envelope.status, "error")
                 self.assertEqual(envelope.error.code, code)
 
@@ -5300,7 +5325,11 @@ class TestServerTools(unittest.TestCase):
         ]
         for tool, result, code in text_errors:
             with self.subTest(tool=tool, result=result):
-                envelope = mcp_transport._legacy_tool_envelope(tool, result)
+                envelope = mcp_transport._legacy_tool_envelope(
+                    tool,
+                    result,
+                    legacy_error_code=get_mcp_tool_binding(tool).legacy_error_code,
+                )
                 self.assertEqual(envelope.status, "error")
                 self.assertEqual(envelope.error.code, code)
 
@@ -5354,6 +5383,7 @@ class TestServerTools(unittest.TestCase):
                 "retrieval",
                 lambda: "not an envelope",
                 server.DEFAULT_SERVICES,
+                MCPToolBinding(),
                 result_policy="structured_envelope",
             )
             adapter = add_tool.call_args.args[0]
@@ -5380,7 +5410,7 @@ class TestServerTools(unittest.TestCase):
             result_policy="structured_envelope",
             payload_model=PAYLOAD_CONTRACTS["get_execution"],
             payload_schema_version=1,
-            mcp_response_fitter=lambda _name, _response: None,
+            response_fitter=lambda _name, _response: None,
         )
 
         result = asyncio.run(adapter())
@@ -5406,10 +5436,10 @@ class TestServerTools(unittest.TestCase):
         }
         with (
             patch.object(server.engine, "search", return_value=result),
-            patch.object(
-                search_tools,
-                "_call_tool_result_bytes",
-                return_value=server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
+            request_context(
+                RequestContext(
+                    response_budget_policy=ResponseBudgetPolicy(ResponseBudget(0))
+                )
             ),
         ):
             response = server.search_capture_result("needle", mode="bm25")
@@ -6391,7 +6421,7 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary["structured_metrics"], {"rows": 2})
         self.assertIs(
             offload.await_args.args[0],
-            get_tool_registration("capture_text").socket_function,
+            get_socket_tool_binding().function,
         )
         self.assertEqual(offload.await_args.args[1], "first line\nsecond line")
         self.assertEqual(
@@ -6441,22 +6471,22 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
     async def test_socket_request_adapter_preserves_protocol_error(self):
         payload = encode_socket_request({"label": "invalid-adapter", "text": "hello"})
-        registration = SimpleNamespace(
+        binding = SimpleNamespace(
             name="capture_text",
-            socket_admission_lane="socket",
-            socket_request_adapter=Mock(
+            admission_lane="socket",
+            request_adapter=Mock(
                 side_effect=socket_transport.SocketRequestError(
                     "invalid mapped request"
                 )
             ),
-            socket_response_adapter=Mock(),
+            response_adapter=Mock(),
             function=Mock(),
         )
         writer = FakeWriter()
         with patch.object(
             socket_transport,
-            "get_socket_tool_registration",
-            return_value=registration,
+            "get_socket_tool_binding",
+            return_value=binding,
         ):
             await socket_transport.handle_socket_client(
                 FakeReader(encode_frame(payload)), writer
@@ -6466,8 +6496,8 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["status"], "error")
         self.assertEqual(response["code"], "invalid_socket_payload")
         self.assertEqual(response["message"], "invalid mapped request")
-        registration.socket_request_adapter.assert_called_once()
-        registration.function.assert_not_called()
+        binding.request_adapter.assert_called_once()
+        binding.function.assert_not_called()
 
     async def test_socket_response_bounds_long_command_label(self):
         long_label = "x" * 10_000
@@ -6488,12 +6518,12 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
         response = response_json(writer)
         self.assertLessEqual(
             len(response["label"].encode("utf-8")),
-            socket_transport.SUMMARY_LABEL_MAX_BYTES,
+            response_budgets.SUMMARY_LABEL_MAX_BYTES,
         )
         self.assertTrue(response["summary"]["label_truncated"])
         self.assertLessEqual(
             len(json.dumps(response).encode("utf-8")),
-            3 * socket_transport.SUMMARY_LABEL_MAX_BYTES,
+            3 * response_budgets.SUMMARY_LABEL_MAX_BYTES,
         )
 
     async def test_socket_byte_metrics_count_framed_request_and_response(self):
@@ -6640,9 +6670,7 @@ class TestServerSocket(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(offload.await_count, 1)
         registered_handler = offload.await_args.args[0]
-        self.assertIs(
-            registered_handler, get_tool_registration("capture_text").socket_function
-        )
+        self.assertIs(registered_handler, get_socket_tool_binding().function)
         self.assertEqual(offload.await_args.args[1], "hello")
         self.assertEqual(
             offload.await_args.kwargs,

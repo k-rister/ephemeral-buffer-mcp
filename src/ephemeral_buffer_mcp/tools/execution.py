@@ -1,6 +1,5 @@
 """Execution domain handlers."""
 
-import inspect
 import json
 import os
 import shlex
@@ -10,13 +9,10 @@ from pathlib import Path
 from typing import (
     Annotated,
     Any,
-    Callable,
     Dict,
     List,
     Literal,
     Optional,
-    ParamSpec,
-    TypeVar,
     cast,
 )
 
@@ -39,17 +35,9 @@ from ..execution import (
     MAX_PHASE_NAME_BYTES,
     MAX_STRUCTURED_METRICS_BYTES,
 )
-from ..mcp_response import (
-    ToolResponseEnvelope,
-)
-from ..mcp_response import (
-    call_tool_result_bytes as _call_tool_result_bytes,
-)
-from ..response_limits import (
-    EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
-    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-    MCP_TOOL_RESPONSE_MAX_BYTES,
-)
+from ..response_budgets import EXECUTION_OUTPUT_MAX_BYTES
+from ..tool_response import ToolResponseEnvelope
+from ..transport_bindings import bind_mcp_tool
 from ._context import (
     active_engine as _active_engine,
 )
@@ -62,11 +50,12 @@ from .execution_responses import (
     _execution_get_payload,
     _execution_json,
     _execution_public_payload,
-    fit_execution_mcp_response,
+    fit_execution_response,
 )
 from .instrumentation import _instrument_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
 from .registry import register_tool
+from .request_context import current_request_context
 
 
 MAX_PREFLIGHT_INPUT_BYTES = 8192
@@ -251,7 +240,6 @@ def _resolve_preflight_executable(
 def preflight_command(
     command: str,
     cwd: Optional[str] = None,
-    __invocation_mode: str = "direct",
 ) -> str:
     """Return content-free path and executable diagnostics without running ``command``.
 
@@ -337,21 +325,10 @@ def preflight_command(
             sort_keys=True,
         )
     except Exception as exc:
-        if __invocation_mode == "mcp":
-            return _execution_error_json("preflight_failed", str(exc))
-        return json.dumps({"status": "error", "reason": type(exc).__name__})
+        return _execution_error_json("preflight_failed", str(exc))
 
 
-_preflight_command_signature = inspect.signature(preflight_command)
-cast(Any, preflight_command).__signature__ = _preflight_command_signature.replace(
-    parameters=tuple(
-        parameter
-        for parameter in _preflight_command_signature.parameters.values()
-        if parameter.name != "__invocation_mode"
-    )
-)
-
-
+@bind_mcp_tool("start_execution", response_fitter=fit_execution_response)
 @register_tool(
     "start_execution",
     "execution",
@@ -359,7 +336,6 @@ cast(Any, preflight_command).__signature__ = _preflight_command_signature.replac
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["start_execution"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["start_execution"],
-    mcp_response_fitter=fit_execution_mcp_response,
     background_execution=True,
 )
 @_instrument_tool("start_execution")
@@ -382,7 +358,6 @@ def start_execution(
     ] = None,
     timeout_seconds: Annotated[Optional[float], Field(gt=0)] = None,
     max_output_bytes: Annotated[Optional[int], Field(ge=512)] = None,
-    __background: bool = False,
 ) -> str:
     """Start a sequential, durably checkpointed workflow.
 
@@ -412,7 +387,8 @@ def start_execution(
         for phase in phases
     ]
     manager = _active_execution_manager()
-    start_method = manager.start_background if __background else manager.start
+    context = current_request_context()
+    start_method = manager.start_background if context.background else manager.start
     return _execution_json(
         lambda: _execution_public_payload(
             start_method(
@@ -426,30 +402,11 @@ def start_execution(
                 output_handler=_background_execution_output_handler(),
             )
         ),
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )
 
 
-P = ParamSpec("P")
-R = TypeVar("R")
-
-
-def _hide_internal_background_parameter(function: Callable[P, R]) -> Callable[P, R]:
-    """Keep the internal dispatch flag out of MCP and public introspection."""
-    signature = inspect.signature(function)
-    cast(Any, function).__signature__ = signature.replace(
-        parameters=tuple(
-            parameter
-            for parameter in signature.parameters.values()
-            if parameter.name != "__background"
-        )
-    )
-    return function
-
-
-start_execution = _hide_internal_background_parameter(start_execution)
-
-
+@bind_mcp_tool("resume_execution", response_fitter=fit_execution_response)
 @register_tool(
     "resume_execution",
     "execution",
@@ -457,7 +414,6 @@ start_execution = _hide_internal_background_parameter(start_execution)
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["resume_execution"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["resume_execution"],
-    mcp_response_fitter=fit_execution_mcp_response,
     background_execution=True,
 )
 @_instrument_tool("resume_execution")
@@ -468,7 +424,6 @@ def resume_execution(
     ],
     retry_failed: bool = False,
     confirm_unsafe: bool = False,
-    __background: bool = False,
 ) -> str:
     """Resume at the first incomplete phase.
 
@@ -482,7 +437,8 @@ def resume_execution(
     confirm_unsafe=True unless the execution used the allow-unsafe policy.
     """
     manager = _active_execution_manager()
-    resume_method = manager.resume_background if __background else manager.resume
+    context = current_request_context()
+    resume_method = manager.resume_background if context.background else manager.resume
     return _execution_json(
         lambda: _execution_public_payload(
             resume_method(
@@ -492,13 +448,11 @@ def resume_execution(
                 output_handler=_background_execution_output_handler(),
             )
         ),
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )
 
 
-resume_execution = _hide_internal_background_parameter(resume_execution)
-
-
+@bind_mcp_tool("cancel_execution", response_fitter=fit_execution_response)
 @register_tool(
     "cancel_execution",
     "execution",
@@ -506,7 +460,6 @@ resume_execution = _hide_internal_background_parameter(resume_execution)
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["cancel_execution"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["cancel_execution"],
-    mcp_response_fitter=fit_execution_mcp_response,
 )
 @_instrument_tool("cancel_execution")
 def cancel_execution(
@@ -518,10 +471,12 @@ def cancel_execution(
     """Request cancellation of an active durable execution by its ID."""
     return _execution_json(
         lambda: _active_execution_manager().request_cancel(execution_id),
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )
 
 
+@bind_mcp_tool("get_execution", response_fitter=fit_execution_response)
+@bind_mcp_tool("get_execution_output", response_fitter=fit_execution_response)
 @register_tool(
     "get_execution",
     "execution",
@@ -529,7 +484,6 @@ def cancel_execution(
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["get_execution"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_execution"],
-    mcp_response_fitter=fit_execution_mcp_response,
 )
 @_instrument_tool("get_execution")
 def get_execution(
@@ -544,7 +498,7 @@ def get_execution(
         lambda: _execution_public_payload(
             _execution_get_payload(execution_id, include_output)
         ),
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )
 
 
@@ -555,7 +509,6 @@ def get_execution(
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["get_execution_output"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_execution_output"],
-    mcp_response_fitter=fit_execution_mcp_response,
 )
 @_instrument_tool("get_execution_output")
 def get_execution_output(
@@ -577,7 +530,6 @@ def get_execution_output(
     max_bytes: Annotated[
         int, Field(ge=512, le=MAX_EXECUTION_OUTPUT_CHUNK_BYTES)
     ] = MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
-    __invocation_mode: str = "direct",
 ) -> str:
     """Retrieve bounded output; page one phase using UTF-8 byte offsets."""
 
@@ -591,18 +543,16 @@ def get_execution_output(
                     max_bytes=page_bytes,
                 )
             ),
-            max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+            max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
         )
 
-    if __invocation_mode != "mcp":
-        return output_page(max_bytes)
-
-    response_budget = MCP_TOOL_RESPONSE_MAX_BYTES - MCP_JSONRPC_ENVELOPE_RESERVE_BYTES
+    context = current_request_context()
+    policy = context.response_budget_policy
 
     def parsed_response(response_text: str) -> Dict[str, Any]:
         return cast(Dict[str, Any], json.loads(response_text))
 
-    def fits_mcp_budget(response_text: str) -> bool:
+    def fits_result_budget(response_text: str) -> bool:
         payload = parsed_response(response_text)
         response = ToolResponseEnvelope(
             status="ok",
@@ -610,7 +560,7 @@ def get_execution_output(
             text=response_text,
             payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_execution_output"],
         )
-        return _call_tool_result_bytes(response) <= response_budget
+        return policy.fits(response, compact_text=context.compact_text)
 
     result = output_page(max_bytes)
     initial_payload = parsed_response(result)
@@ -621,11 +571,11 @@ def get_execution_output(
             and initial_error.get("code") == "response_too_large"
         ):
             return result
-    elif fits_mcp_budget(result):
+    elif fits_result_budget(result):
         return result
 
     # Search the bounded 512–8192 byte range for the largest page whose exact
-    # text-plus-structured MCP representation fits the response budget.
+    # text-plus-structured representation fits the response budget.
     low = 512
     high = max_bytes - 1
     best_result = None
@@ -642,7 +592,7 @@ def get_execution_output(
                 high = page_bytes - 1
                 continue
             return candidate
-        if fits_mcp_budget(candidate):
+        if fits_result_budget(candidate):
             best_result = candidate
             low = page_bytes + 1
             continue
@@ -652,20 +602,11 @@ def get_execution_output(
         return best_result
     return _execution_error_json(
         "response_too_large",
-        "Execution output cannot fit within the MCP response byte budget at the minimum page size.",
+        "Execution output cannot fit within the tool result byte budget at the minimum page size.",
     )
 
 
-_get_execution_output_signature = inspect.signature(get_execution_output)
-cast(Any, get_execution_output).__signature__ = _get_execution_output_signature.replace(
-    parameters=tuple(
-        parameter
-        for parameter in _get_execution_output_signature.parameters.values()
-        if parameter.name != "__invocation_mode"
-    )
-)
-
-
+@bind_mcp_tool("list_executions", response_fitter=fit_execution_response)
 @register_tool(
     "list_executions",
     "execution",
@@ -673,7 +614,6 @@ cast(Any, get_execution_output).__signature__ = _get_execution_output_signature.
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["list_executions"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["list_executions"],
-    mcp_response_fitter=fit_execution_mcp_response,
 )
 @_instrument_tool("list_executions")
 def list_executions(
@@ -692,10 +632,11 @@ def list_executions(
                 limit=limit, offset=offset
             ),
         },
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )
 
 
+@bind_mcp_tool("get_execution_capacity", response_fitter=fit_execution_response)
 @register_tool(
     "get_execution_capacity",
     "execution",
@@ -703,17 +644,17 @@ def list_executions(
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["get_execution_capacity"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_execution_capacity"],
-    mcp_response_fitter=fit_execution_mcp_response,
 )
 @_instrument_tool("get_execution_capacity")
 def get_execution_capacity() -> str:
     """Report durable storage diagnostics and active/queued background execution counts."""
     return _execution_json(
         lambda: _active_execution_manager().capacity(),
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )
 
 
+@bind_mcp_tool("retire_executions", response_fitter=fit_execution_response)
 @register_tool(
     "retire_executions",
     "execution",
@@ -721,7 +662,6 @@ def get_execution_capacity() -> str:
     text_policy="preserve",
     payload_model=PAYLOAD_CONTRACTS["retire_executions"],
     payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["retire_executions"],
-    mcp_response_fitter=fit_execution_mcp_response,
 )
 @_instrument_tool("retire_executions")
 def retire_executions(
@@ -746,5 +686,5 @@ def retire_executions(
             archive_path=archive_path,
             dry_run=dry_run,
         ),
-        max_response_bytes=EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
+        max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
     )

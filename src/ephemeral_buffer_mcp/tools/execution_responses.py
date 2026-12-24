@@ -16,18 +16,14 @@ from ..execution import (
     ExecutionQuotaError,
     ExecutionRecordError,
 )
-from ..mcp_response import (
+from ..response_budgets import EXECUTION_OUTPUT_MAX_BYTES
+from ..tool_response import (
     ToolErrorEnvelope,
     ToolResponseEnvelope,
-    call_tool_result_bytes,
-)
-from ..response_limits import (
-    EXECUTION_OUTPUT_RESPONSE_MAX_BYTES,
-    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-    MCP_TOOL_RESPONSE_MAX_BYTES,
 )
 from ._context import active_engine as get_active_engine
 from ._context import active_execution_manager as get_active_execution_manager
+from .request_context import current_request_context
 
 
 def _capture_execution_phase(
@@ -597,7 +593,7 @@ def _compact_execution_error_response(
     message = (
         response.error.message
         if response.error is not None
-        else "Execution response exceeds the MCP response byte budget."
+        else "Execution response exceeds the tool result byte budget."
     )
     message = message[:512]
     error_payload = {"code": code, "message": message}
@@ -622,13 +618,14 @@ def _compact_execution_error_response(
     )
 
 
-def fit_execution_mcp_response(
+def fit_execution_response(
     tool_name: str,
     response: ToolResponseEnvelope,
 ) -> ToolResponseEnvelope:
-    """Fit a typed execution result before generic MCP text truncation runs."""
-    response_budget = MCP_TOOL_RESPONSE_MAX_BYTES - MCP_JSONRPC_ENVELOPE_RESERVE_BYTES
-    if call_tool_result_bytes(response) <= response_budget:
+    """Fit a typed execution result before generic transport truncation runs."""
+    context = current_request_context()
+    policy = context.response_budget_policy
+    if policy.fits(response, compact_text=context.compact_text):
         return response
 
     if response.status == "ok":
@@ -643,16 +640,16 @@ def fit_execution_mcp_response(
             candidate = response.model_copy(
                 update={"data": payload, "text": text, "truncated": True}
             )
-            if call_tool_result_bytes(candidate) <= response_budget:
+            if policy.fits(candidate, compact_text=context.compact_text):
                 return candidate
     compact_error = _compact_execution_error_response(response)
-    if call_tool_result_bytes(compact_error) <= response_budget:
+    if policy.fits(compact_error, compact_text=context.compact_text):
         return compact_error
     fallback_payload = {
         "status": "error",
         "error": {
             "code": "response_too_large",
-            "message": "Execution response exceeds the MCP response byte budget.",
+            "message": "Execution response exceeds the tool result byte budget.",
         },
     }
     fallback_text = json.dumps(
@@ -685,7 +682,7 @@ def _execution_get_payload(execution_id: str, include_output: bool) -> Dict[str,
         for phase in metadata.get("phases", [])
         if isinstance(phase, dict) and isinstance(phase.get("output_bytes", 0), int)
     )
-    if output_bytes > EXECUTION_OUTPUT_RESPONSE_MAX_BYTES:
+    if output_bytes > EXECUTION_OUTPUT_MAX_BYTES:
         metadata["response_truncated"] = True
         return metadata
     return get_active_execution_manager().public(execution_id, include_output=True)

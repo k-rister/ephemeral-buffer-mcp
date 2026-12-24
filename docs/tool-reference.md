@@ -19,8 +19,8 @@ sections for full workflows.
 | `start_execution(phases, execution_id=None, label='', resume_policy='safe', cwd=None, timeout_seconds=None, max_output_bytes=None)` | Persists and starts a sequential, durably checkpointed execution, then returns its ID and current status promptly. Use when expected duration may approach or exceed the client's tool-call window, even for one command as one phase; follow with `get_execution` and `get_execution_output`. Requires Linux recovery support and has a combined capacity of eight active or queued executions. |
 | `resume_execution(execution_id, retry_failed=False, confirm_unsafe=False)` | Resumes from the first incomplete phase and returns promptly; use `get_execution` to follow progress. Retries and unsafe side effects require explicit controls. |
 | `cancel_execution(execution_id)` | Requests cancellation of active durable work by ID. Completed phases remain checkpointed; process cleanup uses the existing interruption and fencing path. |
-| `get_execution(execution_id, include_output=False)` | Retrieves persisted phase metadata, event history, retry requirements, and human/machine-readable completion status. When process recovery is blocked, `resume.blocked_reason` and the affected phase's `blocked_reason` contain `code` and `remedy`. When `include_output=True` would exceed the complete MCP result budget, MCP returns valid compact JSON with `response_truncated: true` and phase summaries; use `get_execution_output` to page the output. Direct Python calls retain their existing response-size behavior. |
-| `get_execution_output(execution_id, phase_name=None, offset=0, max_bytes=8192)` | Retrieves bounded persisted output for all phases or one phase, including after a server restart. The all-phase response shares its byte budget across phases; set `phase_name` to page through a phase with a UTF-8 byte `offset`. Returned `offset` and `next_offset` values are byte positions. An input offset inside a multibyte character advances to the next character boundary, and the returned `offset` reports that effective position. MCP may return a smaller page than `max_bytes` when needed to keep the complete structured response within its size budget; use `next_offset` to continue. If the serialized output exceeds the execution response cap, the tool returns a compact success summary with `response_truncated: true` and no page offsets; request a smaller `max_bytes` or select one `phase_name` to retrieve output. Offsets beyond the output return an empty, non-truncated page. |
+| `get_execution(execution_id, include_output=False)` | Retrieves persisted phase metadata, event history, retry requirements, and human/machine-readable completion status. When process recovery is blocked, `resume.blocked_reason` and the affected phase's `blocked_reason` contain `code` and `remedy`. If retained output exceeds 64 KiB, the handler avoids materializing it and returns compact JSON with `response_truncated: true` and phase summaries; use `get_execution_output` to page the output. MCP additionally fits the complete neutral envelope before serialization, while direct string calls retain the existing JSON compaction. |
+| `get_execution_output(execution_id, phase_name=None, offset=0, max_bytes=8192)` | Retrieves bounded persisted output for all phases or one phase, including after a server restart. The all-phase response shares its byte budget across phases; set `phase_name` to page through a phase with a UTF-8 byte `offset`. Returned `offset` and `next_offset` values are byte positions. An input offset inside a multibyte character advances to the next character boundary, and the returned `offset` reports that effective position. Both direct and MCP invocation may return a smaller page than `max_bytes` when needed to keep the neutral complete-result budget; direct calls return JSON text only, while MCP returns equivalent text and structured content. Use `next_offset` to continue. If the serialized output exceeds the execution response cap, the tool returns a compact success summary with `response_truncated: true` and no page offsets; request a smaller `max_bytes` or select one `phase_name` to retrieve output. Offsets beyond the output return an empty, non-truncated page. |
 | `list_executions(limit=20, offset=0)` | Lists a bounded page of durable executions and their partial/completed summaries; oversized pages return compact, typed execution summaries with `response_truncated`, `returned_count`, and `omitted_count` metadata. Compact malformed-record diagnostics retain `record_file_id`, including when no execution ID can be recovered. |
 | `get_execution_capacity()` | Reports durable record storage and quota diagnostics plus active and queued background execution counts; it does not attempt recovery. |
 | `retire_executions(execution_ids, archive_path=None, dry_run=True)` | Previews eligibility and projected reclaimed space; accepts at most 20 execution IDs per request. Preview/refusal results return `items`; completed retirements return `retired`. Actual retirement writes a private tar archive outside the state directory before removing selected record pairs. |
@@ -28,7 +28,7 @@ sections for full workflows.
 | `capture_file(file_path, label='', content_type='auto', max_bytes=None, structured_metrics=None)` | Ingests a bounded regular file from disk and returns the same compact summary schema. `content_type` accepts `auto`, `diff`, `log`, or `text`; other values are rejected before the file is read. Symlinks are followed, but pipes and devices are rejected. |
 | `consolidate_captures(capture_ids=None, label='consolidated captures', max_captures=25, max_bytes=None)` | Creates one bounded, searchable JSON capture from multiple captures while preserving source IDs and source line numbers. `max_captures` limits source captures selected for this operation; the global capture-count default is 256. |
 | `search_capture(query, mode='hybrid', capture_id='latest', top_k=5, context_lines=3)` | Hybrid/BM25/Semantic search over the selected capture. `mode` is `hybrid`, `bm25`, or `semantic`; `top_k` must be 1–20 and `context_lines` 0–100. BM25 splits underscores and punctuation—including regex-like characters—into alphanumeric terms, then combines those terms with OR. For example, `database_connection` searches for `database` or `connection`, not one underscore-containing term. FTS5 indexes the same case-folded, compatibility-normalized, diacritic-insensitive tokens used for query parsing; displayed snippets retain the original text. SQLite FTS5 operational errors are logged and fall back to complete-token lexical matching. Hybrid ranking gives lexical matches priority over semantic-only matches. Returns bounded match snippets, exact numeric context boundaries, bounded raw-context previews, and whether the match came from the lexical or semantic chunk grid. Structured matches include `matched_line_numbers`, the one-based source lines containing exact lexical query tokens; semantic-only matches return an empty list. The readable text labels these exact token-hit lines and marks them separately from the broader matched chunk. Structured labels are capped at the summary label limit and include `label_truncated`. Searching an empty capture returns a typed success with the requested `mode`, `total_lines: 0`, and no matches. The complete structured MCP result, including its payload version, is capped at 64 KiB; use `get_capture_slice` for omitted content. Hybrid search waits at most `EPHEMERAL_SEMANTIC_WAIT_SECONDS` for a large capture's semantic index and otherwise returns lexical results marked `semantic pending`; repeat the search for hybrid ranking. For hybrid and semantic searches, `semantic_coverage: complete` means indexing finished for the eligible semantic chunks; it does not guarantee every source token was embedded. A single line larger than the semantic byte cap remains whole in its own semantic chunk, but its representation may be truncated by the tokenizer at the model's token limit. BM25 and `get_capture_slice` retain access to the full captured line. Captures beyond the semantic-input budget return BM25 results with semantic coverage `unavailable`. The lexical-only distribution supports `mode='bm25'`; `hybrid` and `semantic` return `semantic_backend_unavailable` with an install instruction. |
-| `get_capture_slice(start_line, end_line, capture_id='latest', max_bytes=65536, cursor=None)` | Retrieves one byte-bounded page from a 1-indexed line range; both line numbers must be at least 1. Omit `cursor` on the first page. A long line can continue across pages; repeat the same capture ID and original range, pass back `next_cursor` until it is null, and do not reuse a cursor after changing the range. `max_bytes` bounds the complete serialized MCP result, including its payload version and both text and structured content, and must be between 4 KiB and 64 KiB. The cursor is opaque; each segment reports a zero-based UTF-8 byte offset within its line, and pages never split a Unicode character. Joining `structuredContent.data.content` from successive pages reconstructs the retained newline-joined text exactly. |
+| `get_capture_slice(start_line, end_line, capture_id='latest', max_bytes=65536, cursor=None)` | Retrieves one byte-bounded page from a 1-indexed line range; both line numbers must be at least 1. Omit `cursor` on the first page. A long line can continue across pages; repeat the same capture ID and original range, pass back `next_cursor` until it is null, and do not reuse a cursor after changing the range. `max_bytes` bounds the complete serialized neutral tool result, including both text and structured content, and must be between 4 KiB and 64 KiB; the MCP result additionally carries its payload version. The cursor is opaque; each segment reports a zero-based UTF-8 byte offset within its line, and pages never split a Unicode character. Joining `structuredContent.data.content` from successive pages reconstructs the retained newline-joined text exactly. |
 | `get_capture_summary(capture_id='latest', include_previews=False)` | Returns the compact JSON summary; opt into bounded head/tail previews only when needed. |
 | `get_buffer_stats()` | Reports aggregate capture count, content bytes, lines, chunks, semantic-backend availability, embedding model readiness, embedding bytes, semantic memory limits, accounted bytes, and process RSS. Tool and socket active capacities are labeled process-wide; queue limits are per event loop. After a model-load failure it shows the failure class and remaining retry delay. Model loading is retried after a 60-second per-engine backoff, while hybrid search continues with lexical results. It always includes fixed `capture_removals_by_reason` counts for `count`, `bytes`, `chunks`, `clear`, and `budget`; overlapping limit reasons increment each matching count. It also reports fixed `capture_rejections_by_reason` counts for `bytes` and `chunks`, incremented when those capacity limits reject an attempted capture. When local metrics are enabled, it also includes the content-free metrics snapshot for the active MCP session (or the aggregate process scope for direct calls). |
 | `get_runtime_diagnostics()` | Opt-in, content-free report of runtime version, platform, uptime, socket and durable-state identity, durability, context startup settings, effective engine settings and their origins, effective process-wide admission limits and their origins, active log file and level, buffer limits, semantic-backend availability, embedding readiness, and process memory. Context admission settings are visible but do not control the process gate. Engine origins identify context setting sources or an effective `engine_options` override; a directly supplied engine is marked with an unknown origin. Queue limits are per event loop. The runtime lexical-index budget adjustment permission is re-read for each adjustment request; diagnostics report the context startup snapshot. |
@@ -123,41 +123,41 @@ targeted content. Diff file maps are also bounded and report omitted entries;
 use `get_capture_slice` for the complete diff. Raw retained captures are
 unchanged by summary generation.
 
-Tools with the `structured_envelope` result policy return a versioned MCP result
-envelope with `schema_version`, `status`, `data`, optional `error` (`code` and
-`message`, and optional `details`), and truncation or continuation metadata.
-Returned MCP tool errors include `error.details.call_id`, including admission
-rejections such as `server_busy` and `server_shutting_down`, so callers can
-correlate each response with its lifecycle or rejection log. Unexpected MCP
-tool exceptions return the generic `operation_failed` error and the same call
-ID; exception text is not returned. Direct Python exceptions and MCP SDK
-argument-validation responses keep their existing behavior. MCP clients
-continue to receive readable text in `content[0].text`; the same result data is
-available in `structuredContent`. The envelope's `status` is `ok` or `error`.
-An EB operation failure also sets MCP's native `isError` flag, including JSON
-text errors from execution tools, legacy JSON errors from configuration and
-diagnostics tools, and admission or shutdown rejections. Existing error text
-and fields are preserved; successful legacy text remains unchanged. A captured
-command with a nonzero exit code is still a successful MCP call when capture
-succeeds.
+Tools with the `structured_envelope` result policy produce a transport-neutral
+result envelope with `schema_version`, `status`, `data`, optional `error`
+(`code` and `message`, and optional `details`), and truncation or continuation
+metadata. The MCP adapter serializes that envelope as readable
+`content[0].text` plus equivalent `structuredContent`. Returned MCP tool errors
+include `error.details.call_id`, including admission rejections such as
+`server_busy` and `server_shutting_down`, so callers can correlate each
+response with its lifecycle or rejection log. Unexpected MCP tool exceptions
+return the generic `operation_failed` error and the same call ID; exception text
+is not returned. Direct Python string helpers retain their existing JSON or
+text shape, typed Python result helpers return neutral envelopes, and MCP SDK
+argument-validation responses keep their existing protocol behavior. An EB
+operation failure sets MCP's native `isError` flag,
+including JSON text errors from execution tools, legacy JSON errors from
+configuration and diagnostics tools, and admission or shutdown rejections.
+Existing error codes and fields are preserved; successful legacy text remains
+unchanged. A captured command with a nonzero exit code is still a successful
+MCP call when capture succeeds.
 
 The MCP transport rejects a JSON-RPC request ID when its compact UTF-8 JSON
 serialization exceeds 256 bytes or cannot be encoded as UTF-8. Rejections use a
 bounded JSON-RPC error response with request ID `null`; the rejected ID is not
 echoed. IDs at or below the byte boundary are accepted.
 
-Every registered tool declares its MCP result policy explicitly: either a
+Every registered tool declares its neutral result policy explicitly: either a
 `structured_envelope` or `legacy_text` result. Categories such as `execution`,
 `retrieval`, and `diagnostics` describe the tool domain and do not select its
-wire format. The eight durable-execution tools, `search_capture`,
+wire format. The MCP binding publishes schemas and validates those contracts at
+the adapter boundary. The eight durable-execution tools, `search_capture`,
 `get_capture_slice`, `get_capture_summary`, and `list_captures` also publish a
-per-tool `payload_schema_version` at the top level of
-`structuredContent`. Their `data` payloads are checked against typed contracts
-at the MCP adapter boundary. Other tool families keep their existing response
-shapes in this change. `tools/list` publishes an `outputSchema` for those tools;
-it describes the complete `structuredContent` envelope, including the selected
-tool's typed `data` contract and an empty `data` object for generic envelope
-errors. The server validates payload data at the adapter boundary.
+per-tool `payload_schema_version` at the top level of `structuredContent`.
+Other tool families keep their existing response shapes in this change.
+`tools/list` publishes an `outputSchema` for those tools; it describes the
+complete `structuredContent` envelope, including the selected tool's typed
+`data` contract and an empty `data` object for generic envelope errors.
 
 The recovery-bearing execution tools `start_execution`, `resume_execution`,
 `cancel_execution`, `get_execution`, and `list_executions` use payload schema
@@ -174,18 +174,24 @@ save fails. When merging provenance with caller metrics would exceed the
 provenance keys; the durable phase record always preserves the full
 caller-provided metrics.
 
-Response fitting includes the registered `payload_schema_version` before
-choosing a capture-slice page. MCP `get_execution(include_output=True)` also
-checks the complete text-plus-structured result and compacts an oversized
-success into a typed `response_truncated` summary before returning it, so the
-legacy JSON text remains parseable. Oversized execution-list diagnostics keep
-their `record_file_id` through compaction when the durable execution ID is not
-available.
+The neutral `ResponseBudgetPolicy` measures the complete text-plus-structured
+result, including the registered `payload_schema_version`, before choosing a
+capture-slice or execution-output page. MCP execution bindings also apply
+domain-aware envelope fitting: `get_execution(include_output=True)` and the
+other versioned execution tools compact oversized successes into typed
+`response_truncated` summaries or `response_too_large` errors while keeping the
+JSON text parseable. Oversized execution-list diagnostics keep their
+`record_file_id` through compaction when the durable execution ID is not
+available. Direct `get_execution_output` calls use the same neutral policy to
+choose a smaller page; direct `get_execution` string calls retain their existing
+64 KiB JSON compaction and do not duplicate the payload as both text and
+structured content.
 
-All eight payload-versioned execution tools size their complete MCP envelope
-before the generic text fitter runs. Oversized results use a typed compact
-summary or a valid JSON `response_too_large` error; summaries preserve execution
-IDs, and the text JSON matches `structuredContent.data`.
+All eight payload-versioned execution tools use the MCP binding to size their
+complete neutral envelope before the generic text fitter runs. Oversized
+results use a typed compact summary or a valid JSON `response_too_large` error;
+summaries preserve execution IDs, and the text JSON matches
+`structuredContent.data`.
 
 `payload_schema_version` versions one tool's `data` contract. It is independent
 of the envelope's `schema_version` and any `schema_version` inside `data`, such
@@ -222,11 +228,10 @@ responses. Their MCP failures use JSON text shaped as
 Configuration failures use `index_budget_disabled` when the setting is off and
 `invalid_index_budget` for rejected values. Preflight inputs above 8,192 UTF-8
 bytes return `preflight_input_too_large`; unexpected preflight failures use
-`preflight_failed`. Direct Python calls keep their existing error strings or
-preflight error JSON, and MCP argument validation remains the SDK's response.
-For `set_semantic_index_budget`, direct calls retain the legacy
-semantic-index wording for compatibility while MCP messages use the current
-lexical-index terminology; handle MCP failures by `error.code`.
+`preflight_failed`. Direct Python calls and MCP calls return the same
+configuration error code and message; MCP argument validation remains the SDK's
+response. Handle failures by `error.code` because messages are for display and
+may change.
 
 Execution tools preserve their successful JSON text responses and Python
 `str` return values. A failure returns JSON text with `status: "error"` and

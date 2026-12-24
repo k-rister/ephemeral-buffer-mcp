@@ -16,6 +16,7 @@ from typing import Optional
 from ..admission import MAX_ACTIVE_DIAGNOSTIC_WORK
 from ..config import startup_settings
 from ..logging_utils import get_logger
+from ..transport_bindings import bind_mcp_tool
 from ._context import (
     active_engine as _active_engine,
 )
@@ -166,11 +167,11 @@ def _mcpserver_compatibility_diagnostics():
     return adapter.compatibility_diagnostics()
 
 
+@bind_mcp_tool("get_buffer_stats", admission_lane="diagnostics")
 @register_tool(
     "get_buffer_stats",
     "diagnostics",
     result_policy="legacy_text",
-    mcp_admission_lane="diagnostics",
 )
 @_instrument_tool("get_buffer_stats")
 def get_buffer_stats() -> str:
