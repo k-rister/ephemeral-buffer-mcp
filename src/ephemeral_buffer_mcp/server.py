@@ -26,6 +26,7 @@ from .config import (
     cleanup_execution_state_dir,
     load_settings,
     new_default_execution_state_dir,
+    resolve_execution_state_directory,
     startup_settings,
 )
 
@@ -628,10 +629,20 @@ def create_service_context(
     When settings are resolved here, the process-private default state path is
     unique to this context and is only created by the first durable execution.
     Pass ``metrics_file=None`` to keep metrics in memory without persistence.
+    A ``state_dir`` must resolve to an absolute filesystem path; tilde-prefixed
+    paths are expanded, while relative and ``:memory:`` values are rejected.
     """
+    resolved_state_dir = (
+        resolve_execution_state_directory(
+            state_dir,
+            setting_name="state_dir",
+        )
+        if state_dir is not None
+        else None
+    )
     if settings is None:
         settings = load_settings(
-            default_state_dir=state_dir or new_default_execution_state_dir()
+            default_state_dir=resolved_state_dir or new_default_execution_state_dir()
         )
     elif (
         state_dir is None
@@ -642,10 +653,8 @@ def create_service_context(
             state_dir=new_default_execution_state_dir(),
         )
         settings = dataclasses.replace(settings, identity=identity)
-    if state_dir is not None:
-        identity = dataclasses.replace(
-            settings.identity, state_dir=os.path.abspath(state_dir)
-        )
+    if resolved_state_dir is not None:
+        identity = dataclasses.replace(settings.identity, state_dir=resolved_state_dir)
         identity = dataclasses.replace(
             identity,
             state_source="context:state_dir",
