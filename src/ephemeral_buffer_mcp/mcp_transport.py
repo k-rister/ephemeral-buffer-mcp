@@ -35,8 +35,10 @@ from .admission import admission_gate
 from .config import startup_settings
 from .logging_utils import get_logger, log_event
 from .mcp_response import (
+    DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
     ToolErrorEnvelope,
     ToolResponseEnvelope,
+    call_tool_result_bytes,
     structured_tool_output_schema,
 )
 from .tool_response import (
@@ -49,7 +51,6 @@ from .mcpserver_adapter import (
     register_tool as _register_mcpserver_tool,
 )
 from .response_budgets import (
-    DEFAULT_RESPONSE_BUDGET_POLICY,
     ResponseBudget,
     ResponseBudgetPolicy,
     TOOL_REQUEST_ID_MAX_BYTES,
@@ -536,9 +537,12 @@ def _fit_tool_envelope(
 ) -> ToolResponseEnvelope:
     """Keep the complete structured MCP result within the configured byte budget."""
     policy = (
-        DEFAULT_RESPONSE_BUDGET_POLICY
+        DEFAULT_MCP_RESPONSE_BUDGET_POLICY
         if max_bytes is None
-        else ResponseBudgetPolicy(ResponseBudget(max_bytes))
+        else ResponseBudgetPolicy(
+            ResponseBudget(max_bytes),
+            measure=call_tool_result_bytes,
+        )
     )
     return policy.fit(envelope, compact_text=compact_text)
 
@@ -878,6 +882,7 @@ def _register_mcp_tool_for_app(
                     background=background_execution,
                     compact_text=compact_text,
                     payload_schema_version=payload_schema_version,
+                    response_budget_policy=DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
                 )
                 with request_context(context):
                     return await _invoke(ticket, call_id)

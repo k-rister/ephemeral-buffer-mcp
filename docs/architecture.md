@@ -172,9 +172,10 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 - `response_formatting.py` — formats and truncates UTF-8 and JSON text within
   byte limits.
 - `tool_response.py` — defines transport-neutral structured tool results,
-  compact readable text, and complete result-size measurement.
+  compact readable text, and neutral Python-result byte measurement.
 - `response_budgets.py` — centralizes response and metadata budgets and applies
-  the shared `ResponseBudgetPolicy`.
+  the shared `ResponseBudgetPolicy`; direct callers use the neutral result
+  measurer, while transports can inject their own measurement callback.
 - `response_limits.py` — compatibility aliases for the neutral response-budget
   module.
 - `schema_versions.py` — defines versions for public response schemas.

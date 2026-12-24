@@ -17,6 +17,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from jsonschema import Draft202012Validator
 
 from ephemeral_buffer_mcp.config import DEFAULT_MAX_BUFFER_BYTES
+from ephemeral_buffer_mcp.mcp_response import (
+    DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+    call_tool_result_bytes,
+)
 
 os.environ.setdefault("EPHEMERAL_DISABLE_SOCKET_SERVER", "1")
 os.environ.setdefault("EPHEMERAL_TEST_EMBEDDINGS", "1")
@@ -25,7 +29,6 @@ import ephemeral_buffer_mcp.mcp_transport as mcp_transport
 import ephemeral_buffer_mcp.response_budgets as response_budgets
 import ephemeral_buffer_mcp.server as server
 import ephemeral_buffer_mcp.socket_transport as socket_transport
-import ephemeral_buffer_mcp.tool_response as tool_response
 import ephemeral_buffer_mcp.tools.execution as execution_tools
 import ephemeral_buffer_mcp.tools.execution_responses as execution_responses
 from ephemeral_buffer_mcp.execution import (
@@ -36,6 +39,8 @@ from ephemeral_buffer_mcp.execution import (
     ExecutionRecordError,
     PhaseExecutionManager,
 )
+from ephemeral_buffer_mcp.tools.request_context import RequestContext, request_context
+from ephemeral_buffer_mcp.tool_response import neutral_result_bytes
 
 
 def mcp_result_text(result):
@@ -155,7 +160,7 @@ class TestExecutionTools(unittest.TestCase):
             ),
         )
         self.assertLessEqual(
-            tool_response.call_tool_result_bytes(
+            call_tool_result_bytes(
                 server.ToolResponseEnvelope(
                     status=result.structured_content["status"],
                     data=result.structured_content["data"],
@@ -673,7 +678,7 @@ class TestExecutionTools(unittest.TestCase):
         self.assertTrue(phase["truncated"])
         self.assertEqual(phase["next_offset"], 519)
 
-    def test_control_character_output_stays_within_serialized_response_budget(self):
+    def test_direct_control_character_output_uses_neutral_budget(self):
         self.runner.results["control"] = ("\x00" * 8192, 0, False, 8192, False)
         server.start_execution(
             [self.phase("control", "control")],
@@ -687,9 +692,9 @@ class TestExecutionTools(unittest.TestCase):
         )
         payload = json.loads(response)
         phase = payload["phases"][0]
-        self.assertGreater(len(phase["output"]), 0)
-        self.assertLess(len(phase["output"]), 8192)
-        self.assertTrue(phase["truncated"])
+        self.assertEqual(len(phase["output"]), 8192)
+        self.assertEqual(phase["next_offset"], 8192)
+        self.assertFalse(phase["truncated"])
         envelope = server.ToolResponseEnvelope(
             status="ok",
             data=payload,
@@ -697,7 +702,7 @@ class TestExecutionTools(unittest.TestCase):
             payload_schema_version=1,
         )
         self.assertLessEqual(
-            tool_response.call_tool_result_bytes(envelope),
+            neutral_result_bytes(envelope),
             response_budgets.TOOL_RESULT_EFFECTIVE_MAX_BYTES,
         )
 
@@ -759,7 +764,7 @@ class TestExecutionTools(unittest.TestCase):
                 payload_schema_version=1,
             )
             self.assertLessEqual(
-                tool_response.call_tool_result_bytes(envelope),
+                call_tool_result_bytes(envelope),
                 server.MCP_TOOL_RESPONSE_MAX_BYTES
                 - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
             )
@@ -1254,10 +1259,16 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(compact_error.error.code, "response_too_large")
         self.assertEqual(compact_error.error.details["execution_id"], "oversized-id")
         self.assertEqual(json.loads(compact_error.text), compact_error.data)
-        self.assertIs(
-            execution_responses.fit_execution_response("get_execution", response),
-            response,
-        )
+        with request_context(
+            RequestContext(
+                transport="mcp",
+                response_budget_policy=DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+            )
+        ):
+            self.assertIs(
+                execution_responses.fit_execution_response("get_execution", response),
+                response,
+            )
 
         class Manager:
             def __init__(self, metadata, full):
@@ -1862,7 +1873,7 @@ class TestExecutionTools(unittest.TestCase):
             payload_schema_version=2,
         )
         self.assertLessEqual(
-            tool_response.call_tool_result_bytes(envelope),
+            call_tool_result_bytes(envelope),
             server.MCP_TOOL_RESPONSE_MAX_BYTES
             - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
@@ -1896,9 +1907,15 @@ class TestExecutionTools(unittest.TestCase):
             text=error_text,
             payload_schema_version=2,
         )
-        compact_error = execution_responses.fit_execution_response(
-            "get_execution", error_response
-        )
+        with request_context(
+            RequestContext(
+                transport="mcp",
+                response_budget_policy=DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+            )
+        ):
+            compact_error = execution_responses.fit_execution_response(
+                "get_execution", error_response
+            )
         parsed_error = json.loads(compact_error.text)
         self.assertEqual(parsed_error["status"], "error")
         self.assertEqual(compact_error.data, parsed_error)
@@ -1907,7 +1924,7 @@ class TestExecutionTools(unittest.TestCase):
             "malformed-execution",
         )
         self.assertLessEqual(
-            tool_response.call_tool_result_bytes(compact_error),
+            call_tool_result_bytes(compact_error),
             server.MCP_TOOL_RESPONSE_MAX_BYTES
             - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
@@ -1923,10 +1940,18 @@ class TestExecutionTools(unittest.TestCase):
             sort_keys=True,
             separators=(",", ":"),
         )
-        with patch.object(
-            response_budgets,
-            "call_tool_result_bytes",
-            return_value=server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
+        oversizing_policy = response_budgets.ResponseBudgetPolicy(
+            response_budgets.ResponseBudget(
+                server.MCP_TOOL_RESPONSE_MAX_BYTES,
+                server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            ),
+            measure=lambda *_args, **_kwargs: server.MCP_TOOL_RESPONSE_MAX_BYTES * 2,
+        )
+        with request_context(
+            RequestContext(
+                transport="mcp",
+                response_budget_policy=oversizing_policy,
+            )
         ):
             fallback = execution_responses.fit_execution_response(
                 "get_execution",
@@ -1942,7 +1967,7 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(parsed_fallback["error"]["code"], "response_too_large")
         self.assertEqual(fallback.data, parsed_fallback)
         self.assertLessEqual(
-            tool_response.call_tool_result_bytes(fallback),
+            call_tool_result_bytes(fallback),
             server.MCP_TOOL_RESPONSE_MAX_BYTES
             - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
@@ -2113,24 +2138,30 @@ class TestExecutionTools(unittest.TestCase):
                     sort_keys=True,
                     separators=(",", ":"),
                 )
-                response = execution_responses.fit_execution_response(
-                    tool_name,
-                    server.ToolResponseEnvelope(
-                        status="ok",
-                        data=payload,
-                        text=text,
-                        payload_schema_version=execution_tools.PAYLOAD_SCHEMA_VERSIONS[
-                            tool_name
-                        ],
-                    ),
-                )
+                with request_context(
+                    RequestContext(
+                        transport="mcp",
+                        response_budget_policy=DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+                    )
+                ):
+                    response = execution_responses.fit_execution_response(
+                        tool_name,
+                        server.ToolResponseEnvelope(
+                            status="ok",
+                            data=payload,
+                            text=text,
+                            payload_schema_version=execution_tools.PAYLOAD_SCHEMA_VERSIONS[
+                                tool_name
+                            ],
+                        ),
+                    )
                 self.assertEqual(json.loads(response.text), response.data)
                 execution_tools.PAYLOAD_CONTRACTS[tool_name].validate_python(
                     response.data,
                     strict=True,
                 )
                 self.assertLessEqual(
-                    tool_response.call_tool_result_bytes(response),
+                    call_tool_result_bytes(response),
                     server.MCP_TOOL_RESPONSE_MAX_BYTES
                     - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
                 )
@@ -2202,10 +2233,18 @@ class TestExecutionTools(unittest.TestCase):
                         return server.MCP_TOOL_RESPONSE_MAX_BYTES * 2
                     return 0
 
-                with patch.object(
-                    response_budgets,
-                    "call_tool_result_bytes",
-                    side_effect=oversized_until_error,
+                oversizing_policy = response_budgets.ResponseBudgetPolicy(
+                    response_budgets.ResponseBudget(
+                        server.MCP_TOOL_RESPONSE_MAX_BYTES,
+                        server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+                    ),
+                    measure=oversized_until_error,
+                )
+                with request_context(
+                    RequestContext(
+                        transport="mcp",
+                        response_budget_policy=oversizing_policy,
+                    )
                 ):
                     compact_error = execution_responses.fit_execution_response(
                         tool_name, response
@@ -2214,7 +2253,7 @@ class TestExecutionTools(unittest.TestCase):
                 self.assertTrue(compact_error.error.details[identity_key])
                 self.assertEqual(json.loads(compact_error.text), compact_error.data)
                 self.assertLessEqual(
-                    tool_response.call_tool_result_bytes(compact_error),
+                    call_tool_result_bytes(compact_error),
                     server.MCP_TOOL_RESPONSE_MAX_BYTES
                     - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
                 )

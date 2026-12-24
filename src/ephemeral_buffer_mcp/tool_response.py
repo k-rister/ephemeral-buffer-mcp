@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Callable, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -71,6 +71,8 @@ class ToolResponseEnvelope(BaseModel):
 
 
 ToolResultEnvelope = ToolResponseEnvelope
+
+ResponseMeasurer = Callable[..., int]
 
 
 def structured_content(envelope: ToolResponseEnvelope) -> Dict[str, Any]:
@@ -261,20 +263,17 @@ def compact_tool_text(envelope: ToolResponseEnvelope) -> str:
     return "Compact result: " + "; ".join(parts)
 
 
-def call_tool_result_bytes(
+def neutral_result_bytes(
     envelope: ToolResponseEnvelope,
     *,
     compact_text: bool = False,
 ) -> int:
-    """Measure the serialized structured tool-result shape."""
-    text = compact_tool_text(envelope) if compact_text else (envelope.text or "")
-    result = {
-        "_meta": None,
-        "content": [{"type": "text", "text": text, "annotations": None, "_meta": None}],
-        "structuredContent": structured_content(envelope),
-        "isError": envelope.status == "error",
-        "resultType": "complete",
-    }
-    return len(
-        json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
+    """Measure the neutral Python result without transport wire overhead."""
+    text = compact_tool_text(envelope) if compact_text else envelope.text
+    if text is None:
+        text = json.dumps(
+            structured_content(envelope),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    return len(text.encode("utf-8"))
