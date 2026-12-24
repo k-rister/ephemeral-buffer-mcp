@@ -1033,6 +1033,50 @@ class TestTransportDecomposition(unittest.TestCase):
                     request_adapter=lambda request: request
                 ),
             )
+        invalid_bindings = (
+            (
+                "non-callable function",
+                "socket tool binding function must be callable",
+                transport_bindings.SocketToolBinding(
+                    function="not-callable",
+                    request_adapter=lambda request: request,
+                    response_adapter=lambda response: response,
+                ),
+            ),
+            (
+                "non-callable request adapter",
+                "socket request adapter must be callable",
+                transport_bindings.SocketToolBinding(
+                    function=lambda: None,
+                    request_adapter="not-callable",
+                    response_adapter=lambda response: response,
+                ),
+            ),
+            (
+                "non-callable response adapter",
+                "socket response adapter must be callable",
+                transport_bindings.SocketToolBinding(
+                    function=lambda: None,
+                    request_adapter=lambda request: request,
+                    response_adapter="not-callable",
+                ),
+            ),
+            (
+                "missing both adapters",
+                "socket request adapter must be callable",
+                transport_bindings.SocketToolBinding(
+                    function=lambda: None,
+                    request_adapter=None,
+                    response_adapter=None,
+                ),
+            ),
+        )
+        for case_name, expected_message, invalid_binding in invalid_bindings:
+            with self.subTest(case_name=case_name):
+                with self.assertRaisesRegex(ValueError, expected_message):
+                    register_socket_tool_binding(
+                        "invalid_socket_probe", invalid_binding
+                    )
 
     def test_every_registered_tool_declares_a_result_policy_and_payload_fixture(self):
         registrations = get_tool_registrations()
