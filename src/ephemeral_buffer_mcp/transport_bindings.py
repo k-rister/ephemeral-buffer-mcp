@@ -44,6 +44,12 @@ def register_socket_tool_binding(name: str, binding: SocketToolBinding) -> None:
         raise ValueError(
             "socket request and response adapters must be registered together"
         )
+    if not callable(binding.function):
+        raise ValueError("socket tool binding function must be callable")
+    if not callable(binding.request_adapter):
+        raise ValueError("socket request adapter must be callable")
+    if not callable(binding.response_adapter):
+        raise ValueError("socket response adapter must be callable")
     _SOCKET_BINDINGS[name] = binding
 
 

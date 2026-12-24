@@ -1364,6 +1364,50 @@ class TestServerTools(unittest.TestCase):
                     request_adapter=lambda request: request
                 ),
             )
+        invalid_bindings = (
+            (
+                "non-callable function",
+                "socket tool binding function must be callable",
+                transport_bindings.SocketToolBinding(
+                    function="not-callable",
+                    request_adapter=lambda request: request,
+                    response_adapter=lambda response: response,
+                ),
+            ),
+            (
+                "non-callable request adapter",
+                "socket request adapter must be callable",
+                transport_bindings.SocketToolBinding(
+                    function=lambda: None,
+                    request_adapter="not-callable",
+                    response_adapter=lambda response: response,
+                ),
+            ),
+            (
+                "non-callable response adapter",
+                "socket response adapter must be callable",
+                transport_bindings.SocketToolBinding(
+                    function=lambda: None,
+                    request_adapter=lambda request: request,
+                    response_adapter="not-callable",
+                ),
+            ),
+            (
+                "missing both adapters",
+                "socket request adapter must be callable",
+                transport_bindings.SocketToolBinding(
+                    function=lambda: None,
+                    request_adapter=None,
+                    response_adapter=None,
+                ),
+            ),
+        )
+        for case_name, expected_message, invalid_binding in invalid_bindings:
+            with self.subTest(case_name=case_name):
+                with self.assertRaisesRegex(ValueError, expected_message):
+                    transport_bindings.register_socket_tool_binding(
+                        "invalid_socket_probe", invalid_binding
+                    )
 
     def test_tool_descriptions_include_agent_routing_and_path_guidance(self):
         capture_text_doc = server.capture_text.__doc__
