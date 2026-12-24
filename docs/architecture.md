@@ -215,8 +215,9 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 - `tools/execution.py` — implements command preflight and durable execution
   tools, including start, resume, cancellation, retrieval, and retirement.
 - `tools/execution_responses.py` — builds execution responses and ingests phase
-  output into the searchable capture ring and fits oversized execution results
-  to the complete neutral text-plus-structured budget before returning them.
+  output into the searchable capture ring. Direct calls fit oversized execution
+  results to the returned JSON text, while MCP calls fit the complete
+  `CallToolResult` wire shape.
 - `tools/formatting.py` — builds bounded summary and diff-file-map payloads.
 - `tools/retrieval.py` — implements capture listing, clearing, summaries, and
   exact-line retrieval, including version-aware response sizing for paged

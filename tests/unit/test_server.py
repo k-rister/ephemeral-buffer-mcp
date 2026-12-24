@@ -19,6 +19,7 @@ import unittest
 from concurrent.futures import Future
 from contextlib import ExitStack, nullcontext
 from contextvars import ContextVar
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call, patch
@@ -1408,6 +1409,50 @@ class TestServerTools(unittest.TestCase):
                     transport_bindings.register_socket_tool_binding(
                         "invalid_socket_probe", invalid_binding
                     )
+
+    def test_transport_bindings_reject_mismatched_and_conflicting_registrations(self):
+        mcp_binding = MCPToolBinding(name="mcp_probe", admission_lane="diagnostics")
+        with patch.dict(
+            transport_bindings._MCP_BINDINGS,
+            {"mcp_probe": mcp_binding},
+            clear=True,
+        ):
+            transport_bindings.register_mcp_tool_binding("mcp_probe", mcp_binding)
+            with self.assertRaisesRegex(
+                ValueError, "binding name must match its registry key"
+            ):
+                transport_bindings.register_mcp_tool_binding(
+                    "mcp_probe", replace(mcp_binding, name="wrong_probe")
+                )
+            with self.assertRaisesRegex(ValueError, "tool binding conflict"):
+                transport_bindings.register_mcp_tool_binding(
+                    "mcp_probe", replace(mcp_binding, admission_lane="mcp")
+                )
+
+        socket_binding = transport_bindings.SocketToolBinding(
+            name="socket_probe",
+            function=lambda: None,
+            request_adapter=lambda request: request,
+            response_adapter=lambda response: response,
+        )
+        with patch.dict(
+            transport_bindings._SOCKET_BINDINGS,
+            {"socket_probe": socket_binding},
+            clear=True,
+        ):
+            transport_bindings.register_socket_tool_binding(
+                "socket_probe", socket_binding
+            )
+            with self.assertRaisesRegex(
+                ValueError, "binding name must match its registry key"
+            ):
+                transport_bindings.register_socket_tool_binding(
+                    "socket_probe", replace(socket_binding, name="wrong_probe")
+                )
+            with self.assertRaisesRegex(ValueError, "tool binding conflict"):
+                transport_bindings.register_socket_tool_binding(
+                    "socket_probe", replace(socket_binding, admission_lane="other")
+                )
 
     def test_tool_descriptions_include_agent_routing_and_path_guidance(self):
         capture_text_doc = server.capture_text.__doc__
