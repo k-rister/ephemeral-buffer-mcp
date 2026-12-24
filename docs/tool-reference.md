@@ -491,6 +491,8 @@ explicitly configured directories when those contents are sensitive.
 An explicit state directory must resolve to an absolute filesystem path;
 tilde-prefixed paths are expanded, while relative paths and `:memory:` are
 rejected during startup.
+An explicit socket path must also resolve to an absolute filesystem path;
+relative values are rejected during startup.
 
 When both an explicit socket and session ID are set, the socket path now
 selects the derived state namespace. If an existing session-derived directory

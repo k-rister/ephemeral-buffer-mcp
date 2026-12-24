@@ -237,6 +237,38 @@ class TestConfigSettings(unittest.TestCase):
                     ):
                         execution_state_dir()
 
+    def test_explicit_socket_path_rejects_relative_values(self):
+        for value in ("relative.sock", "./relative.sock"):
+            with self.subTest(value=value):
+                with patch.dict(
+                    os.environ,
+                    {"EPHEMERAL_SOCKET_PATH": value},
+                    clear=True,
+                ):
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "EPHEMERAL_SOCKET_PATH.*absolute filesystem path",
+                    ):
+                        socket_path()
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "EPHEMERAL_SOCKET_PATH.*absolute filesystem path",
+                    ):
+                        load_settings()
+
+    def test_explicit_socket_path_accepts_tilde_expanded_absolute_values(self):
+        with patch.dict(
+            os.environ,
+            {"EPHEMERAL_SOCKET_PATH": "~/ephemeral.sock"},
+            clear=True,
+        ):
+            with patch.object(
+                config.os.path,
+                "expanduser",
+                return_value="/tmp/expanded-ephemeral.sock",
+            ):
+                self.assertEqual(socket_path(), "/tmp/expanded-ephemeral.sock")
+
     def test_loading_settings_does_not_allocate_execution_storage(self):
         with tempfile.TemporaryDirectory() as directory:
             state_dir = os.path.join(directory, "ephemeral_buffer_executions-lazy")
@@ -442,20 +474,6 @@ class TestConfigSettings(unittest.TestCase):
             self.assertEqual(descriptor.state_source, "socket:EPHEMERAL_SOCKET_PATH")
             self.assertIn("ephemeral_buffer_executions-socket-", descriptor.state_dir)
             self.assertIn("ephemeral_buffer_executions-", descriptor.legacy_state_dir)
-
-            relative_descriptor = config.resolve_session_descriptor(
-                {
-                    "EPHEMERAL_SOCKET_PATH": "relative.sock",
-                }
-            )
-            self.assertEqual(
-                relative_descriptor.legacy_state_dir,
-                os.path.join(
-                    "/tmp",
-                    f"{config.EXECUTION_STATE_SOCKET_PREFIX}"
-                    f"{config._identity_digest('relative.sock')}",
-                ),
-            )
 
     def test_explicit_state_directory_overrides_resolved_identity(self):
         descriptor = config.resolve_session_descriptor(
@@ -783,13 +801,47 @@ class TestConfigSettings(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "EPHEMERAL_EMBEDDING_MODEL": "custom/model",
+                "EPHEMERAL_EMBEDDING_MODEL": config.CATALOGUE_EMBEDDING_MODEL,
                 "EPHEMERAL_FASTEMBED_CACHE_DIR": "/tmp/fastembed",
             },
             clear=True,
         ):
-            self.assertEqual(embedding_model_name(), "custom/model")
+            self.assertEqual(embedding_model_name(), config.CATALOGUE_EMBEDDING_MODEL)
             self.assertEqual(embedding_cache_dir(), "/tmp/fastembed")
+
+    def test_embedding_model_accepts_supported_aliases_and_case_variants(self):
+        values = (
+            DEFAULT_EMBEDDING_MODEL,
+            config.CATALOGUE_EMBEDDING_MODEL,
+            config.CATALOGUE_EMBEDDING_MODEL.lower(),
+        )
+        for value in values:
+            with self.subTest(value=value):
+                with patch.dict(
+                    os.environ,
+                    {"EPHEMERAL_EMBEDDING_MODEL": value},
+                    clear=True,
+                ):
+                    self.assertEqual(embedding_model_name(), value)
+
+    def test_embedding_model_rejects_unsupported_values(self):
+        for value in ("", "custom/model"):
+            with self.subTest(value=value):
+                with patch.dict(
+                    os.environ,
+                    {"EPHEMERAL_EMBEDDING_MODEL": value},
+                    clear=True,
+                ):
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "EPHEMERAL_EMBEDDING_MODEL.*BAAI/bge-small-en-v1.5",
+                    ):
+                        embedding_model_name()
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "EPHEMERAL_EMBEDDING_MODEL.*BAAI/bge-small-en-v1.5",
+                    ):
+                        load_settings()
 
     def test_backend_neutral_embedding_cache_setting_takes_precedence(self):
         with patch.dict(

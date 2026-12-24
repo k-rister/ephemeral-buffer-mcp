@@ -446,6 +446,52 @@ class TestServerTools(unittest.TestCase):
 
         self.assertFalse(os.path.exists(state_dir))
 
+    def test_service_context_validates_and_expands_state_directory(self):
+        settings = settings_with_environment(
+            EPHEMERAL_EXECUTION_STATE_DIR="",
+            EPHEMERAL_SESSION_ID="",
+            EPHEMERAL_SOCKET_PATH="",
+            EPHEMERAL_METRICS="0",
+        )
+        for invalid in ("relative-state", ":memory:"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "state_dir must be an absolute filesystem path",
+                ):
+                    server.create_service_context(
+                        settings,
+                        state_dir=invalid,
+                        engine_options={
+                            "semantic_prefetch": False,
+                            "embedding_warmup": False,
+                        },
+                    )
+
+        with tempfile.TemporaryDirectory() as directory:
+            expanded_state_dir = os.path.join(directory, "expanded-state")
+            with patch.object(
+                config.os.path,
+                "expanduser",
+                return_value=expanded_state_dir,
+            ):
+                context = server.create_service_context(
+                    settings,
+                    state_dir="~/state",
+                    engine_options={
+                        "semantic_prefetch": False,
+                        "embedding_warmup": False,
+                    },
+                )
+            try:
+                self.assertEqual(
+                    context.settings.identity.state_dir,
+                    expanded_state_dir,
+                )
+                self.assertFalse(os.path.exists(expanded_state_dir))
+            finally:
+                context.close()
+
     def test_lazy_execution_manager_proxy_forwards_to_default_context(self):
         manager = SimpleNamespace(probe="forwarded")
         with patch.object(server.DEFAULT_SERVICES, "_execution_manager", manager):
@@ -2332,7 +2378,7 @@ class TestServerTools(unittest.TestCase):
             {
                 "EPHEMERAL_MAX_CAPTURES": "2",
                 "EPHEMERAL_MAX_ACTIVE_TOOL_WORK": "1",
-                "EPHEMERAL_EMBEDDING_MODEL": "context-model",
+                "EPHEMERAL_EMBEDDING_MODEL": config.CATALOGUE_EMBEDDING_MODEL,
             },
             warn_on_legacy_state_transition=False,
         )
@@ -2391,7 +2437,8 @@ class TestServerTools(unittest.TestCase):
                 {"kind": "engine_options", "option": "max_captures"},
             )
             self.assertEqual(
-                engine_settings["embedding_model"]["value"], "context-model"
+                engine_settings["embedding_model"]["value"],
+                config.CATALOGUE_EMBEDDING_MODEL,
             )
             self.assertEqual(
                 engine_settings["embedding_model"]["origin"]["kind"],

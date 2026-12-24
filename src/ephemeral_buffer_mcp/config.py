@@ -320,6 +320,18 @@ def _identity_digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
 
+def resolve_explicit_socket_path(
+    value: str,
+    *,
+    setting_name: str = "EPHEMERAL_SOCKET_PATH",
+) -> str:
+    """Expand and validate an explicit absolute socket path."""
+    expanded = os.path.expanduser(value)
+    if not os.path.isabs(expanded):
+        raise ValueError(f"{setting_name} must be an absolute filesystem path")
+    return os.path.abspath(expanded)
+
+
 def resolve_session_descriptor(
     environ: Mapping[str, str] | None = None,
     *,
@@ -335,7 +347,7 @@ def resolve_session_descriptor(
     session_id = values.get("EPHEMERAL_SESSION_ID") or None
     raw_explicit_socket = values.get("EPHEMERAL_SOCKET_PATH") or None
     explicit_socket = (
-        os.path.abspath(os.path.expanduser(raw_explicit_socket))
+        resolve_explicit_socket_path(raw_explicit_socket)
         if raw_explicit_socket
         else None
     )
@@ -440,9 +452,26 @@ def execution_checkpoint_reserve_bytes() -> int:
 
 def embedding_model_name() -> str:
     """Return the configured supported BGE-small model name or alias."""
-    return _read_string_setting(
-        "EPHEMERAL_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL, os.environ
-    ).value
+    return _embedding_model_setting(os.environ).value
+
+
+def _embedding_model_setting(values: Mapping[str, str]) -> ConfigSetting[str]:
+    """Read and validate the configured embedding model name."""
+    setting = _read_string_setting(
+        "EPHEMERAL_EMBEDDING_MODEL",
+        DEFAULT_EMBEDDING_MODEL,
+        values,
+    )
+    supported_models = {
+        FP32_EMBEDDING_MODEL.casefold(),
+        CATALOGUE_EMBEDDING_MODEL.casefold(),
+    }
+    if setting.value.casefold() not in supported_models:
+        raise ValueError(
+            f"{setting.name} must be one of {FP32_EMBEDDING_MODEL!r} or "
+            f"{CATALOGUE_EMBEDDING_MODEL!r}"
+        )
+    return setting
 
 
 def _embedding_cache_setting(values: Mapping[str, str]) -> ConfigSetting[str | None]:
@@ -879,11 +908,7 @@ def load_settings(
             "EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES",
             DEFAULT_EXECUTION_CHECKPOINT_RESERVE_BYTES,
         ),
-        embedding_model_name=_read_string_setting(
-            "EPHEMERAL_EMBEDDING_MODEL",
-            DEFAULT_EMBEDDING_MODEL,
-            values,
-        ),
+        embedding_model_name=_embedding_model_setting(values),
         embedding_cache_dir=_embedding_cache_setting(values),
         embedding_threads=_read_optional_positive_int_setting(
             "EPHEMERAL_EMBEDDING_THREADS", values

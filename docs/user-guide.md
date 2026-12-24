@@ -196,7 +196,9 @@ effective engine values and origins, and process admission limits separately.
 `context.start()` starts optional embedding warm-up. With the default
 process-private execution identity, creating a context does not create the
 execution-state directory; durable execution creates it on first use. Pass a
-distinct `state_dir` when contexts need separate durable namespaces. Contexts
+distinct `state_dir` when contexts need separate durable namespaces; that
+Python `state_dir` must resolve to an absolute filesystem path, tilde-prefixed
+paths are expanded, and relative or `:memory:` values are rejected. Contexts
 created with `create_service_context()` keep metrics in memory by default; pass
 a context-specific `metrics_file` to persist a snapshot. The standard
 `python -m ephemeral_buffer_mcp.server` entrypoint continues to use the
@@ -285,6 +287,9 @@ An explicit `EPHEMERAL_EXECUTION_STATE_DIR` must resolve to an absolute
 filesystem path. Tilde-prefixed paths are expanded; relative paths and the
 `:memory:` token are rejected during startup so state cannot be written under
 the process working directory by mistake.
+An explicit `EPHEMERAL_SOCKET_PATH` follows the same absolute-path requirement;
+relative values are rejected when they reach the server directly. The supplied
+shell launchers normalize relative paths before starting child processes.
 Use absolute paths for explicit socket and state directories in manually
 configured MCP clients; the supplied shell launchers normalize them before
 starting child processes.

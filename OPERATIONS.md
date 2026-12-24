@@ -69,6 +69,9 @@ The same session ID or explicit socket path must be inherited by the MCP server
 and the `ephbuf` CLI. Use an absolute explicit path in manually configured
 clients; the supplied shell launchers normalize explicit paths before starting
 their child processes.
+Directly configured explicit socket paths must resolve to an absolute filesystem
+path; relative values fail during startup rather than depending on the process
+working directory.
 The server advertises the policy in its MCP initialization instructions and
 also enforces it at startup; the CLI refuses to send when strict mode is
 enabled without an explicit session ID or socket path.

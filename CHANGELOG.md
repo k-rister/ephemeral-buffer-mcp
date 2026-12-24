@@ -4,6 +4,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Breaking: reject relative direct `EPHEMERAL_SOCKET_PATH` and invalid Python
+  `state_dir` values at startup, and reject unsupported embedding model names
+  during configuration construction. Supplied shell launchers continue
+  normalizing relative socket paths before starting child processes.
 - Upgrade the pinned development dependency `docutils` to 0.23.1 to resolve
   the published XSS and TeX-injection advisories.
 - Record execution provenance (`execution_id`, `phase_name`, `phase_attempt`,
