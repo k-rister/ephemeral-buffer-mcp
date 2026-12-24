@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from typing import Any, Dict
 
 from .schema_versions import TOOL_RESPONSE_SCHEMA_VERSION
+from .response_budgets import ResponseBudget, ResponseBudgetPolicy
+from .response_limits import (
+    MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+    MCP_TOOL_RESPONSE_MAX_BYTES,
+)
 from .tool_response import (
     COMPACT_MATCH_LIMIT,
     COMPACT_MATCH_SNIPPET_MAX_BYTES,
@@ -14,7 +20,6 @@ from .tool_response import (
     COMPACT_SLICE_CONTENT_MAX_BYTES,
     ToolErrorEnvelope,
     ToolResponseEnvelope,
-    call_tool_result_bytes,
     compact_tool_text,
     structured_content,
 )
@@ -32,6 +37,31 @@ __all__ = [
     "structured_content",
     "structured_tool_output_schema",
 ]
+
+
+def call_tool_result_bytes(
+    envelope: ToolResponseEnvelope,
+    *,
+    compact_text: bool = False,
+) -> int:
+    """Measure the complete serialized MCP ``CallToolResult`` wire shape."""
+    text = compact_tool_text(envelope) if compact_text else (envelope.text or "")
+    result = {
+        "_meta": None,
+        "content": [{"type": "text", "text": text, "annotations": None, "_meta": None}],
+        "structuredContent": structured_content(envelope),
+        "isError": envelope.status == "error",
+        "resultType": "complete",
+    }
+    return len(
+        json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+
+
+DEFAULT_MCP_RESPONSE_BUDGET_POLICY = ResponseBudgetPolicy(
+    ResponseBudget(MCP_TOOL_RESPONSE_MAX_BYTES, MCP_JSONRPC_ENVELOPE_RESERVE_BYTES),
+    measure=call_tool_result_bytes,
+)
 
 
 def _strip_envelope_schema_titles(schema: Any) -> None:

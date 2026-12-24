@@ -74,7 +74,8 @@ def _capture_slice_response(
     request_context = current_request_context()
     budget = request_context.response_budget_policy.budget
     page_policy = ResponseBudgetPolicy(
-        ResponseBudget(min(max_bytes, budget.max_bytes), budget.overhead_bytes)
+        ResponseBudget(min(max_bytes, budget.max_bytes), budget.overhead_bytes),
+        measure=request_context.response_budget_policy.measure,
     )
     response_budget = page_policy.budget.effective_max_bytes
     active_engine = _active_engine()

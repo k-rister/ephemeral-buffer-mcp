@@ -30,10 +30,12 @@ import ephemeral_buffer_mcp.tools.search as search_tools
 from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.mcp_response import (
+    DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
     ToolResponseEnvelope,
     call_tool_result_bytes,
     structured_tool_output_schema,
 )
+from ephemeral_buffer_mcp.tool_response import neutral_result_bytes
 from ephemeral_buffer_mcp.mcp_transport import _record_tool_response_bytes
 from ephemeral_buffer_mcp.tools.payloads import (
     PAYLOAD_CONTRACTS,
@@ -741,7 +743,10 @@ class TestTransportDecomposition(unittest.TestCase):
                 RequestContext(
                     transport="mcp",
                     payload_schema_version=2,
-                    response_budget_policy=ResponseBudgetPolicy(budget),
+                    response_budget_policy=ResponseBudgetPolicy(
+                        budget,
+                        measure=call_tool_result_bytes,
+                    ),
                 )
             ),
         ):
@@ -822,6 +827,10 @@ class TestTransportDecomposition(unittest.TestCase):
             request_contexts[0].payload_schema_version,
             PAYLOAD_SCHEMA_VERSIONS["search_capture"],
         )
+        self.assertIs(
+            request_contexts[0].response_budget_policy,
+            DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+        )
 
     def test_direct_and_mcp_execution_fitting_share_one_budget_policy(self):
         response = ToolResponseEnvelope(
@@ -830,11 +839,95 @@ class TestTransportDecomposition(unittest.TestCase):
             text="x" * 2048,
             payload_schema_version=2,
         )
-        policy = ResponseBudgetPolicy(ResponseBudget(1024, 64))
-        with request_context(RequestContext(response_budget_policy=policy)):
-            fitted = fit_execution_response("get_execution", response)
-        self.assertTrue(fitted.truncated)
-        self.assertLessEqual(call_tool_result_bytes(fitted), 960)
+        direct_policy = ResponseBudgetPolicy(ResponseBudget(1024, 64))
+        mcp_policy = ResponseBudgetPolicy(
+            ResponseBudget(1024, 64),
+            measure=call_tool_result_bytes,
+        )
+        with request_context(RequestContext(response_budget_policy=direct_policy)):
+            direct_fitted = fit_execution_response("get_execution", response)
+        with request_context(
+            RequestContext(
+                transport="mcp",
+                response_budget_policy=mcp_policy,
+            )
+        ):
+            mcp_fitted = fit_execution_response("get_execution", response)
+        self.assertTrue(direct_fitted.truncated)
+        self.assertTrue(mcp_fitted.truncated)
+        self.assertLessEqual(neutral_result_bytes(direct_fitted), 960)
+        self.assertLessEqual(call_tool_result_bytes(mcp_fitted), 960)
+
+    def test_response_budget_policy_uses_transport_specific_measurement(self):
+        envelope = ToolResponseEnvelope(
+            status="ok",
+            data={"payload": "x" * 5000},
+            text="short result",
+        )
+        neutral_policy = ResponseBudgetPolicy(ResponseBudget(1024))
+        mcp_policy = ResponseBudgetPolicy(
+            ResponseBudget(1024),
+            measure=call_tool_result_bytes,
+        )
+
+        self.assertLess(
+            neutral_result_bytes(envelope), call_tool_result_bytes(envelope)
+        )
+        textless = envelope.model_copy(update={"text": None})
+        self.assertGreater(neutral_result_bytes(textless), 0)
+        self.assertLess(
+            neutral_result_bytes(textless), call_tool_result_bytes(textless)
+        )
+        self.assertTrue(neutral_policy.fits(envelope))
+        self.assertFalse(mcp_policy.fits(envelope))
+
+    def test_direct_execution_output_does_not_page_for_mcp_wire_overhead(self):
+        payload = {"status": "ok", "output": "x" * 8000}
+        response_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        envelope = ToolResponseEnvelope(
+            status="ok",
+            data=payload,
+            text=response_text,
+            payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_execution_output"],
+        )
+        budget = (
+            neutral_result_bytes(envelope) + call_tool_result_bytes(envelope)
+        ) // 2
+        manager = Mock()
+        manager.output.return_value = payload
+        policy = ResponseBudgetPolicy(ResponseBudget(budget))
+
+        with (
+            patch.object(
+                execution_tools,
+                "_active_execution_manager",
+                return_value=manager,
+            ),
+            patch.object(
+                execution_tools,
+                "_execution_public_payload",
+                lambda value: value,
+            ),
+            patch.object(
+                execution_tools,
+                "_execution_json",
+                lambda function, max_response_bytes: json.dumps(
+                    function(),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+            ),
+            request_context(
+                RequestContext(
+                    transport="direct",
+                    response_budget_policy=policy,
+                )
+            ),
+        ):
+            result = execution_tools.get_execution_output("execution", "phase")
+
+        self.assertEqual(manager.output.call_count, 1)
+        self.assertEqual(result, response_text)
 
     def test_fit_tool_result_compacts_only_once(self):
         envelope = ToolResponseEnvelope(
@@ -863,7 +956,7 @@ class TestTransportDecomposition(unittest.TestCase):
 
         self.assertEqual(compact_calls, 1)
         self.assertTrue(fitted.truncated)
-        self.assertLessEqual(call_tool_result_bytes(fitted), 512)
+        self.assertLessEqual(neutral_result_bytes(fitted), 512)
 
     def test_legacy_server_mcp_lookups_resolve_from_transport_registry(self):
         self.assertEqual(

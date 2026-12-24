@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-
 from .response_formatting import truncate_utf8_with_marker
 from .tool_response import (
     ToolResponseEnvelope,
-    call_tool_result_bytes,
     compact_tool_text,
+    neutral_result_bytes,
+    ResponseMeasurer,
 )
 
 EXECUTION_OUTPUT_MAX_BYTES = 64 * 1024
@@ -57,11 +57,12 @@ def fit_tool_result(
     max_bytes: int,
     *,
     compact_text: bool = False,
+    measure: ResponseMeasurer = neutral_result_bytes,
 ) -> ToolResponseEnvelope:
     """Fit a structured result while preserving continuation metadata."""
     if compact_text:
         envelope = envelope.model_copy(update={"text": compact_tool_text(envelope)})
-    if call_tool_result_bytes(envelope) <= max_bytes:
+    if measure(envelope) <= max_bytes:
         return envelope
 
     marker = "\n... [response truncated; use the structured status and follow-up tools]"
@@ -75,7 +76,7 @@ def fit_tool_result(
         if candidate_text is None:
             candidate_text = ""
         candidate = shortened.model_copy(update={"text": candidate_text})
-        if call_tool_result_bytes(candidate) <= max_bytes:
+        if measure(candidate) <= max_bytes:
             best = candidate
             low = middle + 1
         else:
@@ -86,8 +87,14 @@ def fit_tool_result(
 class ResponseBudgetPolicy:
     """Apply one shared budget policy to neutral tool results."""
 
-    def __init__(self, budget: ResponseBudget) -> None:
+    def __init__(
+        self,
+        budget: ResponseBudget,
+        *,
+        measure: ResponseMeasurer = neutral_result_bytes,
+    ) -> None:
         self.budget = budget
+        self.measure = measure
 
     def fits(
         self,
@@ -96,7 +103,7 @@ class ResponseBudgetPolicy:
         compact_text: bool = False,
     ) -> bool:
         return (
-            call_tool_result_bytes(envelope, compact_text=compact_text)
+            self.measure(envelope, compact_text=compact_text)
             <= self.budget.effective_max_bytes
         )
 
@@ -110,6 +117,7 @@ class ResponseBudgetPolicy:
             envelope,
             self.budget.effective_max_bytes,
             compact_text=compact_text,
+            measure=self.measure,
         )
 
 

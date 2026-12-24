@@ -84,7 +84,7 @@ from .tool_response import (
 from .tool_response import (
     ToolResponseEnvelope as ToolResponseEnvelope,
 )
-from .tool_response import (
+from .mcp_response import (
     call_tool_result_bytes,
 )
 from .metrics import LocalMetrics

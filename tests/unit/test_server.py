@@ -30,6 +30,10 @@ import ephemeral_buffer_mcp.admission as admission
 import ephemeral_buffer_mcp.config as config
 import ephemeral_buffer_mcp.response_budgets as response_budgets
 import ephemeral_buffer_mcp.tool_response as tool_response
+from ephemeral_buffer_mcp.mcp_response import (
+    DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+    call_tool_result_bytes,
+)
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.metrics import LocalMetrics
@@ -102,6 +106,8 @@ from ephemeral_buffer_mcp.admission import (
     admission_snapshot,
 )
 from ephemeral_buffer_mcp.tool_response import _query_marker_line
+from ephemeral_buffer_mcp.tool_response import neutral_result_bytes
+from ephemeral_buffer_mcp.tools.payloads import PAYLOAD_SCHEMA_VERSIONS
 from ephemeral_buffer_mcp.tools.registry import (
     get_tool_categories,
     get_tool_names,
@@ -3136,7 +3142,7 @@ class TestServerTools(unittest.TestCase):
                 encoded_result = result.model_dump_json(by_alias=True).encode("utf-8")
                 self.assertEqual(result.is_error, envelope.status == "error")
                 self.assertEqual(
-                    tool_response.call_tool_result_bytes(envelope),
+                    call_tool_result_bytes(envelope),
                     len(encoded_result),
                 )
 
@@ -4340,7 +4346,7 @@ class TestServerTools(unittest.TestCase):
             ],
         )
         self.assertLessEqual(
-            tool_response.call_tool_result_bytes(envelope),
+            call_tool_result_bytes(envelope),
             server.MCP_TOOL_RESPONSE_MAX_BYTES
             - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
         )
@@ -4664,7 +4670,7 @@ class TestServerTools(unittest.TestCase):
             next_cursor="opaque-cursor",
         )
         summary = tool_response.compact_tool_text(envelope)
-        compact_result_size = tool_response.call_tool_result_bytes(
+        compact_result_size = call_tool_result_bytes(
             envelope,
             compact_text=True,
         )
@@ -5024,24 +5030,31 @@ class TestServerTools(unittest.TestCase):
         cursor = None
         pages = []
         page_count = 0
-        while True:
-            response = server.get_capture_slice_result(
-                1,
-                2,
-                capture_id=capture_id,
-                max_bytes=8192,
-                cursor=cursor,
+        with request_context(
+            RequestContext(
+                transport="mcp",
+                payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_capture_slice"],
+                response_budget_policy=DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
             )
-            self.assertEqual(response.status, "ok", response.text)
-            self.assertLessEqual(
-                server._call_tool_result_bytes(response),
-                8192 - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-            )
-            pages.append(response.data["content"])
-            page_count += 1
-            cursor = response.next_cursor
-            if cursor is None:
-                break
+        ):
+            while True:
+                response = server.get_capture_slice_result(
+                    1,
+                    2,
+                    capture_id=capture_id,
+                    max_bytes=8192,
+                    cursor=cursor,
+                )
+                self.assertEqual(response.status, "ok", response.text)
+                self.assertLessEqual(
+                    server._call_tool_result_bytes(response),
+                    8192 - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+                )
+                pages.append(response.data["content"])
+                page_count += 1
+                cursor = response.next_cursor
+                if cursor is None:
+                    break
         self.assertGreater(page_count, 2)
         self.assertEqual("".join(pages), content)
 
@@ -5053,23 +5066,30 @@ class TestServerTools(unittest.TestCase):
 
         pages = []
         cursor = None
-        while True:
-            response = server.get_capture_slice_result(
-                1,
-                2,
-                capture_id=capture_id,
-                max_bytes=4096,
-                cursor=cursor,
+        with request_context(
+            RequestContext(
+                transport="mcp",
+                payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["get_capture_slice"],
+                response_budget_policy=DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
             )
-            self.assertEqual(response.status, "ok", response.text)
-            self.assertLessEqual(
-                server._call_tool_result_bytes(response),
-                4096 - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
-            )
-            pages.append(response.data["content"])
-            cursor = response.next_cursor
-            if cursor is None:
-                break
+        ):
+            while True:
+                response = server.get_capture_slice_result(
+                    1,
+                    2,
+                    capture_id=capture_id,
+                    max_bytes=4096,
+                    cursor=cursor,
+                )
+                self.assertEqual(response.status, "ok", response.text)
+                self.assertLessEqual(
+                    server._call_tool_result_bytes(response),
+                    4096 - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+                )
+                pages.append(response.data["content"])
+                cursor = response.next_cursor
+                if cursor is None:
+                    break
 
         self.assertEqual("".join(pages), content)
 
@@ -5484,7 +5504,7 @@ class TestServerTools(unittest.TestCase):
                 "context_range": "1-1",
                 "snippet": "x" * (server.SEARCH_RESPONSE_MAX_BYTES // 4),
             }
-            for _ in range(20)
+            for _ in range(40)
         ]
         with patch.object(
             server.engine,
@@ -5563,9 +5583,8 @@ class TestServerTools(unittest.TestCase):
             )
             self.assertEqual(retrieved.status, "ok")
             self.assertLessEqual(
-                server._call_tool_result_bytes(retrieved),
-                server.MCP_TOOL_RESPONSE_MAX_BYTES
-                - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+                neutral_result_bytes(retrieved),
+                server.SEARCH_RESPONSE_MAX_BYTES,
             )
             retrieved_content.append(retrieved.data["content"])
             cursor = retrieved.next_cursor
@@ -5581,7 +5600,7 @@ class TestServerTools(unittest.TestCase):
         self.assertIn("needle", retrieved_text)
 
     def test_search_response_reports_final_match_omitted_at_budget_boundary(self):
-        first_snippet_size = 28 * 1024
+        first_snippet_size = 60 * 1024
         matches = [
             {
                 "score": 1.0,
@@ -5628,13 +5647,12 @@ class TestServerTools(unittest.TestCase):
         )
         self.assertNotIn("snippet truncated", result.text)
         self.assertLessEqual(
-            server._call_tool_result_bytes(result),
-            server.MCP_TOOL_RESPONSE_MAX_BYTES
-            - server.MCP_JSONRPC_ENVELOPE_RESERVE_BYTES,
+            neutral_result_bytes(result),
+            server.SEARCH_RESPONSE_MAX_BYTES,
         )
 
     def test_search_response_does_not_claim_snippet_truncated_when_it_fits(self):
-        first_snippet_size = 28 * 1024
+        first_snippet_size = 60 * 1024
         unique_suffix = "UNIQUE_END"
         first_snippet = "x" * (first_snippet_size - len(unique_suffix)) + unique_suffix
         matches = [
