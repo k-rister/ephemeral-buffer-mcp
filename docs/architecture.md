@@ -194,7 +194,7 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   result and text policies, payload contracts, and background-execution
   behavior. Categories remain descriptive metadata.
 - `tools/payloads.py` — defines strict, per-tool payload models for durable
-  execution, search, and retrieval results, including compact success and
+  execution, search, retrieval, capture, and lifecycle results, including compact success and
   malformed-record summaries used when responses are bounded. Their
   `payload_schema_version` is independent of the MCP envelope and any
   durable-record version.
@@ -209,6 +209,10 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 
 - `tools/capture.py` — implements text, file, and command capture, plus capture
   consolidation and the socket capture adapters.
+- `tools/capture_responses.py` — fits oversized capture and lifecycle MCP results
+  to budget-aware compact typed summaries or `response_too_large` errors,
+  preserving capture IDs, command outcomes, source-ID counts, missing-ID counts,
+  and cursors.
 - `tools/configuration.py` — implements runtime configuration tools, including
   lexical BM25 chunk-budget adjustment through the retained
   `set_semantic_index_budget` compatibility tool name. Semantic windows use

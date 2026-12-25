@@ -3401,7 +3401,7 @@ class TestServerTools(unittest.TestCase):
         ).encode("utf-8")
         description_characters = sum(len(tool.description or "") for tool in mcp_tools)
         # Payload-versioned tools publish their full structured output schemas.
-        self.assertLess(len(compact_catalog), 110000)
+        self.assertLess(len(compact_catalog), 130000)
         self.assertLess(description_characters, 7000)
         self.assertLess(len(mcp_transport._mcp_instructions()), 200)
 
@@ -4548,7 +4548,15 @@ class TestServerTools(unittest.TestCase):
         self.assertEqual(capture_response.structured_content["status"], "ok")
         self.assertEqual(
             set(capture_response.structured_content),
-            {"schema_version", "status", "data", "error", "truncated", "next_cursor"},
+            {
+                "schema_version",
+                "payload_schema_version",
+                "status",
+                "data",
+                "error",
+                "truncated",
+                "next_cursor",
+            },
         )
         self.assertEqual(
             set(capture_response.structured_content["data"]),

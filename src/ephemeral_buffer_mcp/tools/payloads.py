@@ -1,4 +1,4 @@
-"""Typed MCP payload contracts for execution, search, and retrieval tools."""
+"""Typed MCP payload contracts for durable execution, search, retrieval, capture, and lifecycle tools."""
 
 from __future__ import annotations
 
@@ -467,6 +467,80 @@ class CaptureSummaryPayload(PayloadModel):
     previews: Optional[CaptureSummaryPreviews] = None
 
 
+class CaptureIngestSummaryPayload(CaptureSummaryPayload):
+    """Successful capture summary with compact-response truncation metadata."""
+
+    response_truncated: bool = False
+
+
+class CaptureCommandPayload(CaptureSummaryPayload):
+    """Successful command capture summary with bounded command provenance."""
+
+    command: str
+    command_truncated: bool
+    command_cancelled: bool
+    command_status: Literal["completed", "cancelled", "timed_out"]
+    capture_status: Literal["captured"]
+    cleanup_confirmed: Optional[bool]
+    response_truncated: bool = False
+
+
+class CaptureConsolidationNextSteps(PayloadModel):
+    search: str
+    slice: str
+    source_detail: str
+
+
+class CaptureConsolidationPayload(CaptureSummaryPayload):
+    """Successful consolidated capture summary with source accounting."""
+
+    source_capture_ids: list[str]
+    requested_capture_count: int
+    selected_capture_count: int
+    source_count: int
+    record_count: int
+    omitted_record_count: int
+    missing_capture_ids: list[str]
+    source_capture_ids_omitted: int = 0
+    missing_capture_ids_omitted: int = 0
+    next_steps: CaptureConsolidationNextSteps
+    response_truncated: bool = False
+
+
+class CaptureClearPayload(PayloadModel):
+    """Successful capture-clear acknowledgement."""
+
+    message: str
+    response_truncated: bool = False
+
+
+class CaptureIngestFailure(PayloadModel):
+    """Bounded outcome returned when command output could not be retained."""
+
+    status: Literal["capture_failed"]
+    capture_status: Literal["failed"]
+    capture_error: str
+    command_status: Optional[str] = None
+    exit_code: Optional[int] = None
+    timed_out: Optional[bool] = None
+    command_cancelled: Optional[bool] = None
+    duration_ms: Optional[float] = None
+    cleanup_confirmed: Optional[bool] = None
+    command: Optional[str] = None
+    command_truncated: Optional[bool] = None
+
+
+class CaptureError(PayloadModel):
+    code: str
+    message: str
+    details: Optional[dict[str, Any]] = None
+
+
+class CaptureFailure(PayloadModel):
+    status: Literal["error"]
+    error: CaptureError
+
+
 class CaptureListEntry(PayloadModel):
     capture_id: str
     label: str
@@ -534,6 +608,19 @@ PAYLOAD_CONTRACTS: dict[str, TypeAdapter[Any]] = {
     "get_capture_slice": TypeAdapter(CaptureSlicePayload),
     "get_capture_summary": TypeAdapter(CaptureSummaryPayload),
     "list_captures": TypeAdapter(CaptureListPayload),
+    "capture_text": TypeAdapter(
+        Union[CaptureIngestSummaryPayload, CaptureIngestFailure, CaptureFailure]
+    ),
+    "capture_file": TypeAdapter(
+        Union[CaptureIngestSummaryPayload, CaptureIngestFailure, CaptureFailure]
+    ),
+    "execute_and_capture": TypeAdapter(
+        Union[CaptureCommandPayload, CaptureIngestFailure, CaptureFailure]
+    ),
+    "consolidate_captures": TypeAdapter(
+        Union[CaptureConsolidationPayload, CaptureIngestFailure, CaptureFailure]
+    ),
+    "clear_captures": TypeAdapter(Union[CaptureClearPayload, CaptureFailure]),
 }
 
 PAYLOAD_SCHEMA_VERSIONS = {

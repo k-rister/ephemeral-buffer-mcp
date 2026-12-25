@@ -750,6 +750,2110 @@
       ]
     }
   },
+  "capture_file": {
+    "payload_schema_version": 1,
+    "schema": {
+      "$defs": {
+        "CaptureError": {
+          "additionalProperties": true,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "details": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Details"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "CaptureError",
+          "type": "object"
+        },
+        "CaptureFailure": {
+          "additionalProperties": true,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CaptureError"
+            },
+            "status": {
+              "const": "error",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "error"
+          ],
+          "title": "CaptureFailure",
+          "type": "object"
+        },
+        "CaptureIngestFailure": {
+          "additionalProperties": true,
+          "description": "Bounded outcome returned when command output could not be retained.",
+          "properties": {
+            "capture_error": {
+              "title": "Capture Error",
+              "type": "string"
+            },
+            "capture_status": {
+              "const": "failed",
+              "title": "Capture Status",
+              "type": "string"
+            },
+            "cleanup_confirmed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cleanup Confirmed"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command"
+            },
+            "command_cancelled": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Cancelled"
+            },
+            "command_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Status"
+            },
+            "command_truncated": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Truncated"
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Duration Ms"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Exit Code"
+            },
+            "status": {
+              "const": "capture_failed",
+              "title": "Status",
+              "type": "string"
+            },
+            "timed_out": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Timed Out"
+            }
+          },
+          "required": [
+            "status",
+            "capture_status",
+            "capture_error"
+          ],
+          "title": "CaptureIngestFailure",
+          "type": "object"
+        },
+        "CaptureIngestSummaryPayload": {
+          "additionalProperties": true,
+          "description": "Successful capture summary with compact-response truncation metadata.",
+          "properties": {
+            "byte_size": {
+              "title": "Byte Size",
+              "type": "integer"
+            },
+            "capture_id": {
+              "title": "Capture Id",
+              "type": "string"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "type": "string"
+            },
+            "diff": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryDiff"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "errors": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Errors",
+              "type": "array"
+            },
+            "estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estimated Tokens"
+            },
+            "evicted_captures": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "title": "Evicted Captures",
+              "type": "array"
+            },
+            "evicted_captures_omitted": {
+              "title": "Evicted Captures Omitted",
+              "type": "integer"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exit Code"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "label_truncated": {
+              "title": "Label Truncated",
+              "type": "boolean"
+            },
+            "original_byte_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Byte Size"
+            },
+            "original_estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Estimated Tokens"
+            },
+            "partial": {
+              "title": "Partial",
+              "type": "boolean"
+            },
+            "previews": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryPreviews"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "response_truncated": {
+              "default": false,
+              "title": "Response Truncated",
+              "type": "boolean"
+            },
+            "retrieval": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Retrieval",
+              "type": "object"
+            },
+            "schema_version": {
+              "title": "Schema Version",
+              "type": "integer"
+            },
+            "signals": {
+              "additionalProperties": true,
+              "title": "Signals",
+              "type": "object"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "captured",
+                "success",
+                "failed",
+                "timed_out"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "structured_metrics": {
+              "additionalProperties": true,
+              "title": "Structured Metrics",
+              "type": "object"
+            },
+            "timed_out": {
+              "title": "Timed Out",
+              "type": "boolean"
+            },
+            "timestamp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            },
+            "total_lines": {
+              "title": "Total Lines",
+              "type": "integer"
+            },
+            "truncated": {
+              "title": "Truncated",
+              "type": "boolean"
+            },
+            "warnings": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_version",
+            "capture_id",
+            "label",
+            "label_truncated",
+            "source",
+            "status",
+            "partial",
+            "content_type",
+            "timestamp",
+            "duration_ms",
+            "exit_code",
+            "timed_out",
+            "total_lines",
+            "byte_size",
+            "original_byte_size",
+            "estimated_tokens",
+            "original_estimated_tokens",
+            "truncated",
+            "signals",
+            "errors",
+            "warnings",
+            "structured_metrics",
+            "evicted_captures",
+            "evicted_captures_omitted",
+            "retrieval"
+          ],
+          "title": "CaptureIngestSummaryPayload",
+          "type": "object"
+        },
+        "CaptureSummaryDiff": {
+          "additionalProperties": true,
+          "properties": {
+            "file_map": {
+              "title": "File Map",
+              "type": "string"
+            },
+            "file_map_truncated": {
+              "title": "File Map Truncated",
+              "type": "boolean"
+            },
+            "omitted_file_count": {
+              "title": "Omitted File Count",
+              "type": "integer"
+            },
+            "stats": {
+              "title": "Stats",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stats",
+            "file_map",
+            "file_map_truncated",
+            "omitted_file_count"
+          ],
+          "title": "CaptureSummaryDiff",
+          "type": "object"
+        },
+        "CaptureSummaryPreviews": {
+          "additionalProperties": true,
+          "properties": {
+            "head": {
+              "title": "Head",
+              "type": "string"
+            },
+            "tail": {
+              "title": "Tail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "head",
+            "tail"
+          ],
+          "title": "CaptureSummaryPreviews",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaptureIngestSummaryPayload"
+        },
+        {
+          "$ref": "#/$defs/CaptureIngestFailure"
+        },
+        {
+          "$ref": "#/$defs/CaptureFailure"
+        }
+      ]
+    }
+  },
+  "capture_text": {
+    "payload_schema_version": 1,
+    "schema": {
+      "$defs": {
+        "CaptureError": {
+          "additionalProperties": true,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "details": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Details"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "CaptureError",
+          "type": "object"
+        },
+        "CaptureFailure": {
+          "additionalProperties": true,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CaptureError"
+            },
+            "status": {
+              "const": "error",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "error"
+          ],
+          "title": "CaptureFailure",
+          "type": "object"
+        },
+        "CaptureIngestFailure": {
+          "additionalProperties": true,
+          "description": "Bounded outcome returned when command output could not be retained.",
+          "properties": {
+            "capture_error": {
+              "title": "Capture Error",
+              "type": "string"
+            },
+            "capture_status": {
+              "const": "failed",
+              "title": "Capture Status",
+              "type": "string"
+            },
+            "cleanup_confirmed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cleanup Confirmed"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command"
+            },
+            "command_cancelled": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Cancelled"
+            },
+            "command_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Status"
+            },
+            "command_truncated": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Truncated"
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Duration Ms"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Exit Code"
+            },
+            "status": {
+              "const": "capture_failed",
+              "title": "Status",
+              "type": "string"
+            },
+            "timed_out": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Timed Out"
+            }
+          },
+          "required": [
+            "status",
+            "capture_status",
+            "capture_error"
+          ],
+          "title": "CaptureIngestFailure",
+          "type": "object"
+        },
+        "CaptureIngestSummaryPayload": {
+          "additionalProperties": true,
+          "description": "Successful capture summary with compact-response truncation metadata.",
+          "properties": {
+            "byte_size": {
+              "title": "Byte Size",
+              "type": "integer"
+            },
+            "capture_id": {
+              "title": "Capture Id",
+              "type": "string"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "type": "string"
+            },
+            "diff": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryDiff"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "errors": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Errors",
+              "type": "array"
+            },
+            "estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estimated Tokens"
+            },
+            "evicted_captures": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "title": "Evicted Captures",
+              "type": "array"
+            },
+            "evicted_captures_omitted": {
+              "title": "Evicted Captures Omitted",
+              "type": "integer"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exit Code"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "label_truncated": {
+              "title": "Label Truncated",
+              "type": "boolean"
+            },
+            "original_byte_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Byte Size"
+            },
+            "original_estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Estimated Tokens"
+            },
+            "partial": {
+              "title": "Partial",
+              "type": "boolean"
+            },
+            "previews": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryPreviews"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "response_truncated": {
+              "default": false,
+              "title": "Response Truncated",
+              "type": "boolean"
+            },
+            "retrieval": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Retrieval",
+              "type": "object"
+            },
+            "schema_version": {
+              "title": "Schema Version",
+              "type": "integer"
+            },
+            "signals": {
+              "additionalProperties": true,
+              "title": "Signals",
+              "type": "object"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "captured",
+                "success",
+                "failed",
+                "timed_out"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "structured_metrics": {
+              "additionalProperties": true,
+              "title": "Structured Metrics",
+              "type": "object"
+            },
+            "timed_out": {
+              "title": "Timed Out",
+              "type": "boolean"
+            },
+            "timestamp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            },
+            "total_lines": {
+              "title": "Total Lines",
+              "type": "integer"
+            },
+            "truncated": {
+              "title": "Truncated",
+              "type": "boolean"
+            },
+            "warnings": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_version",
+            "capture_id",
+            "label",
+            "label_truncated",
+            "source",
+            "status",
+            "partial",
+            "content_type",
+            "timestamp",
+            "duration_ms",
+            "exit_code",
+            "timed_out",
+            "total_lines",
+            "byte_size",
+            "original_byte_size",
+            "estimated_tokens",
+            "original_estimated_tokens",
+            "truncated",
+            "signals",
+            "errors",
+            "warnings",
+            "structured_metrics",
+            "evicted_captures",
+            "evicted_captures_omitted",
+            "retrieval"
+          ],
+          "title": "CaptureIngestSummaryPayload",
+          "type": "object"
+        },
+        "CaptureSummaryDiff": {
+          "additionalProperties": true,
+          "properties": {
+            "file_map": {
+              "title": "File Map",
+              "type": "string"
+            },
+            "file_map_truncated": {
+              "title": "File Map Truncated",
+              "type": "boolean"
+            },
+            "omitted_file_count": {
+              "title": "Omitted File Count",
+              "type": "integer"
+            },
+            "stats": {
+              "title": "Stats",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stats",
+            "file_map",
+            "file_map_truncated",
+            "omitted_file_count"
+          ],
+          "title": "CaptureSummaryDiff",
+          "type": "object"
+        },
+        "CaptureSummaryPreviews": {
+          "additionalProperties": true,
+          "properties": {
+            "head": {
+              "title": "Head",
+              "type": "string"
+            },
+            "tail": {
+              "title": "Tail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "head",
+            "tail"
+          ],
+          "title": "CaptureSummaryPreviews",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaptureIngestSummaryPayload"
+        },
+        {
+          "$ref": "#/$defs/CaptureIngestFailure"
+        },
+        {
+          "$ref": "#/$defs/CaptureFailure"
+        }
+      ]
+    }
+  },
+  "clear_captures": {
+    "payload_schema_version": 1,
+    "schema": {
+      "$defs": {
+        "CaptureClearPayload": {
+          "additionalProperties": true,
+          "description": "Successful capture-clear acknowledgement.",
+          "properties": {
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "response_truncated": {
+              "default": false,
+              "title": "Response Truncated",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message"
+          ],
+          "title": "CaptureClearPayload",
+          "type": "object"
+        },
+        "CaptureError": {
+          "additionalProperties": true,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "details": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Details"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "CaptureError",
+          "type": "object"
+        },
+        "CaptureFailure": {
+          "additionalProperties": true,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CaptureError"
+            },
+            "status": {
+              "const": "error",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "error"
+          ],
+          "title": "CaptureFailure",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaptureClearPayload"
+        },
+        {
+          "$ref": "#/$defs/CaptureFailure"
+        }
+      ]
+    }
+  },
+  "consolidate_captures": {
+    "payload_schema_version": 1,
+    "schema": {
+      "$defs": {
+        "CaptureConsolidationNextSteps": {
+          "additionalProperties": true,
+          "properties": {
+            "search": {
+              "title": "Search",
+              "type": "string"
+            },
+            "slice": {
+              "title": "Slice",
+              "type": "string"
+            },
+            "source_detail": {
+              "title": "Source Detail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "search",
+            "slice",
+            "source_detail"
+          ],
+          "title": "CaptureConsolidationNextSteps",
+          "type": "object"
+        },
+        "CaptureConsolidationPayload": {
+          "additionalProperties": true,
+          "description": "Successful consolidated capture summary with source accounting.",
+          "properties": {
+            "byte_size": {
+              "title": "Byte Size",
+              "type": "integer"
+            },
+            "capture_id": {
+              "title": "Capture Id",
+              "type": "string"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "type": "string"
+            },
+            "diff": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryDiff"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "errors": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Errors",
+              "type": "array"
+            },
+            "estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estimated Tokens"
+            },
+            "evicted_captures": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "title": "Evicted Captures",
+              "type": "array"
+            },
+            "evicted_captures_omitted": {
+              "title": "Evicted Captures Omitted",
+              "type": "integer"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exit Code"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "label_truncated": {
+              "title": "Label Truncated",
+              "type": "boolean"
+            },
+            "missing_capture_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Missing Capture Ids",
+              "type": "array"
+            },
+            "missing_capture_ids_omitted": {
+              "default": 0,
+              "title": "Missing Capture Ids Omitted",
+              "type": "integer"
+            },
+            "next_steps": {
+              "$ref": "#/$defs/CaptureConsolidationNextSteps"
+            },
+            "omitted_record_count": {
+              "title": "Omitted Record Count",
+              "type": "integer"
+            },
+            "original_byte_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Byte Size"
+            },
+            "original_estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Estimated Tokens"
+            },
+            "partial": {
+              "title": "Partial",
+              "type": "boolean"
+            },
+            "previews": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryPreviews"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "record_count": {
+              "title": "Record Count",
+              "type": "integer"
+            },
+            "requested_capture_count": {
+              "title": "Requested Capture Count",
+              "type": "integer"
+            },
+            "response_truncated": {
+              "default": false,
+              "title": "Response Truncated",
+              "type": "boolean"
+            },
+            "retrieval": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Retrieval",
+              "type": "object"
+            },
+            "schema_version": {
+              "title": "Schema Version",
+              "type": "integer"
+            },
+            "selected_capture_count": {
+              "title": "Selected Capture Count",
+              "type": "integer"
+            },
+            "signals": {
+              "additionalProperties": true,
+              "title": "Signals",
+              "type": "object"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_capture_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Source Capture Ids",
+              "type": "array"
+            },
+            "source_capture_ids_omitted": {
+              "default": 0,
+              "title": "Source Capture Ids Omitted",
+              "type": "integer"
+            },
+            "source_count": {
+              "title": "Source Count",
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "captured",
+                "success",
+                "failed",
+                "timed_out"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "structured_metrics": {
+              "additionalProperties": true,
+              "title": "Structured Metrics",
+              "type": "object"
+            },
+            "timed_out": {
+              "title": "Timed Out",
+              "type": "boolean"
+            },
+            "timestamp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            },
+            "total_lines": {
+              "title": "Total Lines",
+              "type": "integer"
+            },
+            "truncated": {
+              "title": "Truncated",
+              "type": "boolean"
+            },
+            "warnings": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_version",
+            "capture_id",
+            "label",
+            "label_truncated",
+            "source",
+            "status",
+            "partial",
+            "content_type",
+            "timestamp",
+            "duration_ms",
+            "exit_code",
+            "timed_out",
+            "total_lines",
+            "byte_size",
+            "original_byte_size",
+            "estimated_tokens",
+            "original_estimated_tokens",
+            "truncated",
+            "signals",
+            "errors",
+            "warnings",
+            "structured_metrics",
+            "evicted_captures",
+            "evicted_captures_omitted",
+            "retrieval",
+            "source_capture_ids",
+            "requested_capture_count",
+            "selected_capture_count",
+            "source_count",
+            "record_count",
+            "omitted_record_count",
+            "missing_capture_ids",
+            "next_steps"
+          ],
+          "title": "CaptureConsolidationPayload",
+          "type": "object"
+        },
+        "CaptureError": {
+          "additionalProperties": true,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "details": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Details"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "CaptureError",
+          "type": "object"
+        },
+        "CaptureFailure": {
+          "additionalProperties": true,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CaptureError"
+            },
+            "status": {
+              "const": "error",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "error"
+          ],
+          "title": "CaptureFailure",
+          "type": "object"
+        },
+        "CaptureIngestFailure": {
+          "additionalProperties": true,
+          "description": "Bounded outcome returned when command output could not be retained.",
+          "properties": {
+            "capture_error": {
+              "title": "Capture Error",
+              "type": "string"
+            },
+            "capture_status": {
+              "const": "failed",
+              "title": "Capture Status",
+              "type": "string"
+            },
+            "cleanup_confirmed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cleanup Confirmed"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command"
+            },
+            "command_cancelled": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Cancelled"
+            },
+            "command_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Status"
+            },
+            "command_truncated": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Truncated"
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Duration Ms"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Exit Code"
+            },
+            "status": {
+              "const": "capture_failed",
+              "title": "Status",
+              "type": "string"
+            },
+            "timed_out": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Timed Out"
+            }
+          },
+          "required": [
+            "status",
+            "capture_status",
+            "capture_error"
+          ],
+          "title": "CaptureIngestFailure",
+          "type": "object"
+        },
+        "CaptureSummaryDiff": {
+          "additionalProperties": true,
+          "properties": {
+            "file_map": {
+              "title": "File Map",
+              "type": "string"
+            },
+            "file_map_truncated": {
+              "title": "File Map Truncated",
+              "type": "boolean"
+            },
+            "omitted_file_count": {
+              "title": "Omitted File Count",
+              "type": "integer"
+            },
+            "stats": {
+              "title": "Stats",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stats",
+            "file_map",
+            "file_map_truncated",
+            "omitted_file_count"
+          ],
+          "title": "CaptureSummaryDiff",
+          "type": "object"
+        },
+        "CaptureSummaryPreviews": {
+          "additionalProperties": true,
+          "properties": {
+            "head": {
+              "title": "Head",
+              "type": "string"
+            },
+            "tail": {
+              "title": "Tail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "head",
+            "tail"
+          ],
+          "title": "CaptureSummaryPreviews",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaptureConsolidationPayload"
+        },
+        {
+          "$ref": "#/$defs/CaptureIngestFailure"
+        },
+        {
+          "$ref": "#/$defs/CaptureFailure"
+        }
+      ]
+    }
+  },
+  "execute_and_capture": {
+    "payload_schema_version": 1,
+    "schema": {
+      "$defs": {
+        "CaptureCommandPayload": {
+          "additionalProperties": true,
+          "description": "Successful command capture summary with bounded command provenance.",
+          "properties": {
+            "byte_size": {
+              "title": "Byte Size",
+              "type": "integer"
+            },
+            "capture_id": {
+              "title": "Capture Id",
+              "type": "string"
+            },
+            "capture_status": {
+              "const": "captured",
+              "title": "Capture Status",
+              "type": "string"
+            },
+            "cleanup_confirmed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cleanup Confirmed"
+            },
+            "command": {
+              "title": "Command",
+              "type": "string"
+            },
+            "command_cancelled": {
+              "title": "Command Cancelled",
+              "type": "boolean"
+            },
+            "command_status": {
+              "enum": [
+                "completed",
+                "cancelled",
+                "timed_out"
+              ],
+              "title": "Command Status",
+              "type": "string"
+            },
+            "command_truncated": {
+              "title": "Command Truncated",
+              "type": "boolean"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "type": "string"
+            },
+            "diff": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryDiff"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Ms"
+            },
+            "errors": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Errors",
+              "type": "array"
+            },
+            "estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estimated Tokens"
+            },
+            "evicted_captures": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "title": "Evicted Captures",
+              "type": "array"
+            },
+            "evicted_captures_omitted": {
+              "title": "Evicted Captures Omitted",
+              "type": "integer"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exit Code"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "label_truncated": {
+              "title": "Label Truncated",
+              "type": "boolean"
+            },
+            "original_byte_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Byte Size"
+            },
+            "original_estimated_tokens": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Estimated Tokens"
+            },
+            "partial": {
+              "title": "Partial",
+              "type": "boolean"
+            },
+            "previews": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CaptureSummaryPreviews"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "response_truncated": {
+              "default": false,
+              "title": "Response Truncated",
+              "type": "boolean"
+            },
+            "retrieval": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Retrieval",
+              "type": "object"
+            },
+            "schema_version": {
+              "title": "Schema Version",
+              "type": "integer"
+            },
+            "signals": {
+              "additionalProperties": true,
+              "title": "Signals",
+              "type": "object"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "captured",
+                "success",
+                "failed",
+                "timed_out"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "structured_metrics": {
+              "additionalProperties": true,
+              "title": "Structured Metrics",
+              "type": "object"
+            },
+            "timed_out": {
+              "title": "Timed Out",
+              "type": "boolean"
+            },
+            "timestamp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            },
+            "total_lines": {
+              "title": "Total Lines",
+              "type": "integer"
+            },
+            "truncated": {
+              "title": "Truncated",
+              "type": "boolean"
+            },
+            "warnings": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_version",
+            "capture_id",
+            "label",
+            "label_truncated",
+            "source",
+            "status",
+            "partial",
+            "content_type",
+            "timestamp",
+            "duration_ms",
+            "exit_code",
+            "timed_out",
+            "total_lines",
+            "byte_size",
+            "original_byte_size",
+            "estimated_tokens",
+            "original_estimated_tokens",
+            "truncated",
+            "signals",
+            "errors",
+            "warnings",
+            "structured_metrics",
+            "evicted_captures",
+            "evicted_captures_omitted",
+            "retrieval",
+            "command",
+            "command_truncated",
+            "command_cancelled",
+            "command_status",
+            "capture_status",
+            "cleanup_confirmed"
+          ],
+          "title": "CaptureCommandPayload",
+          "type": "object"
+        },
+        "CaptureError": {
+          "additionalProperties": true,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "details": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Details"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "CaptureError",
+          "type": "object"
+        },
+        "CaptureFailure": {
+          "additionalProperties": true,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CaptureError"
+            },
+            "status": {
+              "const": "error",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "error"
+          ],
+          "title": "CaptureFailure",
+          "type": "object"
+        },
+        "CaptureIngestFailure": {
+          "additionalProperties": true,
+          "description": "Bounded outcome returned when command output could not be retained.",
+          "properties": {
+            "capture_error": {
+              "title": "Capture Error",
+              "type": "string"
+            },
+            "capture_status": {
+              "const": "failed",
+              "title": "Capture Status",
+              "type": "string"
+            },
+            "cleanup_confirmed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cleanup Confirmed"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command"
+            },
+            "command_cancelled": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Cancelled"
+            },
+            "command_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Status"
+            },
+            "command_truncated": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command Truncated"
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Duration Ms"
+            },
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Exit Code"
+            },
+            "status": {
+              "const": "capture_failed",
+              "title": "Status",
+              "type": "string"
+            },
+            "timed_out": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Timed Out"
+            }
+          },
+          "required": [
+            "status",
+            "capture_status",
+            "capture_error"
+          ],
+          "title": "CaptureIngestFailure",
+          "type": "object"
+        },
+        "CaptureSummaryDiff": {
+          "additionalProperties": true,
+          "properties": {
+            "file_map": {
+              "title": "File Map",
+              "type": "string"
+            },
+            "file_map_truncated": {
+              "title": "File Map Truncated",
+              "type": "boolean"
+            },
+            "omitted_file_count": {
+              "title": "Omitted File Count",
+              "type": "integer"
+            },
+            "stats": {
+              "title": "Stats",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stats",
+            "file_map",
+            "file_map_truncated",
+            "omitted_file_count"
+          ],
+          "title": "CaptureSummaryDiff",
+          "type": "object"
+        },
+        "CaptureSummaryPreviews": {
+          "additionalProperties": true,
+          "properties": {
+            "head": {
+              "title": "Head",
+              "type": "string"
+            },
+            "tail": {
+              "title": "Tail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "head",
+            "tail"
+          ],
+          "title": "CaptureSummaryPreviews",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaptureCommandPayload"
+        },
+        {
+          "$ref": "#/$defs/CaptureIngestFailure"
+        },
+        {
+          "$ref": "#/$defs/CaptureFailure"
+        }
+      ]
+    }
+  },
   "get_capture_slice": {
     "payload_schema_version": 1,
     "schema": {
@@ -4499,6 +6603,14 @@
           "additionalProperties": true,
           "description": "Bounded completed retirement retaining retired execution identities.",
           "properties": {
+            "archive_bytes": {
+              "title": "Archive Bytes",
+              "type": "integer"
+            },
+            "archive_is_durable": {
+              "title": "Archive Is Durable",
+              "type": "boolean"
+            },
             "archive_path": {
               "anyOf": [
                 {
@@ -4510,14 +6622,6 @@
               ],
               "default": null,
               "title": "Archive Path"
-            },
-            "archive_bytes": {
-              "title": "Archive Bytes",
-              "type": "integer"
-            },
-            "archive_is_durable": {
-              "title": "Archive Is Durable",
-              "type": "boolean"
             },
             "dry_run": {
               "const": false,

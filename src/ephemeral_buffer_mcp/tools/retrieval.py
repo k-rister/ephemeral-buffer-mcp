@@ -25,6 +25,7 @@ from ..tool_response import (
 from ._context import (
     active_engine as _active_engine,
 )
+from .capture_responses import fit_capture_response
 from .formatting import bounded_json_text
 from .instrumentation import _instrument_tool
 from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
@@ -36,6 +37,7 @@ from .summary import (
 from .summary import (
     summary_response as _summary_response,
 )
+from ..transport_bindings import bind_mcp_tool
 
 CAPTURE_LIST_LABEL_MAX_JSON_BYTES = 128
 
@@ -441,11 +443,14 @@ def _clear_captures_response(
     )
 
 
+@bind_mcp_tool("clear_captures", response_fitter=fit_capture_response)
 @register_tool(
     "clear_captures",
     "lifecycle",
     result_policy="structured_envelope",
     structured_result_factory=_clear_captures_response,
+    payload_model=PAYLOAD_CONTRACTS["clear_captures"],
+    payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["clear_captures"],
 )
 @_instrument_tool("clear_captures")
 def clear_captures(capture_id: str = "all") -> str:
