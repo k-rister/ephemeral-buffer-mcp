@@ -758,13 +758,23 @@ class TestPhaseExecutionManager(unittest.TestCase):
         compact = json.dumps(record, separators=(",", ":"))
         path.write_text(compact, encoding="utf-8")
 
-        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", len(compact) + 1):
+        with (
+            patch.object(
+                execution.records, "MAX_EXECUTION_STATE_BYTES", len(compact) + 1
+            ),
+            patch.object(
+                execution.storage, "MAX_EXECUTION_STATE_BYTES", len(compact) + 1
+            ),
+        ):
             with self.assertRaisesRegex(
                 execution.ExecutionRecordError, "record exceeds the size limit"
             ):
                 manager.store.load("size-limits", recover=False)
 
-        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 16):
+        with (
+            patch.object(execution.records, "MAX_EXECUTION_STATE_BYTES", 16),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 16),
+        ):
             with self.assertRaisesRegex(
                 execution.ExecutionRecordError, "record exceeds the size limit"
             ):
@@ -779,7 +789,8 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         path.write_bytes(b"{}")
         with (
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 32),
+            patch.object(execution.records, "MAX_EXECUTION_STATE_BYTES", 32),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 32),
             patch.object(Path, "open", new=overlong_open),
         ):
             with self.assertRaisesRegex(
@@ -2739,7 +2750,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         with (
             patch.object(
-                execution,
+                execution.recovery,
                 "run_command_bounded",
                 side_effect=interrupted_runner,
             ),
@@ -2749,7 +2760,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         ):
             manager = PhaseExecutionManager(
                 base.store.state_dir,
-                command_runner=execution.run_command_bounded,
+                command_runner=execution.recovery.run_command_bounded,
             )
             with self.assertRaises(KeyboardInterrupt):
                 manager.start(
@@ -2791,7 +2802,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         with (
             patch.object(
-                execution,
+                execution.recovery,
                 "run_command_bounded",
                 side_effect=failed_runner,
             ),
@@ -2801,7 +2812,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         ):
             manager = PhaseExecutionManager(
                 base.store.state_dir,
-                command_runner=execution.run_command_bounded,
+                command_runner=execution.recovery.run_command_bounded,
             )
             result = manager.start(
                 [self.phase("failed", "failed")], execution_id="default-error-fence"
@@ -2843,14 +2854,19 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         with (
             patch.object(
-                execution, "run_command_bounded", side_effect=failed_runner
+                execution.recovery,
+                "run_command_bounded",
+                side_effect=failed_runner,
             ) as runner,
             patch.object(
                 process_control, "_proc_identity", return_value=("start", "boot")
             ),
             patch.object(process_control, "_terminate_pidfd", return_value=False),
         ):
-            manager = PhaseExecutionManager(base.store.state_dir)
+            manager = PhaseExecutionManager(
+                base.store.state_dir,
+                command_runner=execution.recovery.run_command_bounded,
+            )
             first = manager.start(
                 [self.phase("failed", "failed")],
                 execution_id="default-non-timeout-fence",
@@ -3279,7 +3295,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
                 execution_id="too-many-phases",
             )
         with patch.object(
-            execution, "MAX_EXECUTION_STATE_BYTES", 1024 * 1024 + 6 * 1024
+            execution.records, "MAX_EXECUTION_STATE_BYTES", 1024 * 1024 + 6 * 1024
         ):
             with self.assertRaisesRegex(ValueError, "cannot exceed"):
                 manager.create(
@@ -3300,7 +3316,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Linux platform"):
                 with manager.store.lease("unsupported-platform"):
                     pass
-        with patch.object(execution, "fcntl", None):
+        with patch.object(execution.storage, "fcntl", None):
             with self.assertRaisesRegex(RuntimeError, "Linux file-locking"):
                 with manager.store.lease("unsupported"):
                     pass
@@ -3327,13 +3343,13 @@ class TestPhaseExecutionManager(unittest.TestCase):
         with patch.object(execution.fcntl, "flock", return_value=None):
             self.assertFalse(manager.store.is_locked("probe-error"))
 
-        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1):
+        with patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 1):
             with self.assertRaisesRegex(ValueError, "state exceeds"):
                 manager.store.save({"execution_id": "too-large"})
         manager.store.save({"execution_id": "record-one"})
-        with patch.object(execution, "MAX_EXECUTION_RECORDS", 3):
+        with patch.object(execution.storage, "MAX_EXECUTION_RECORDS", 3):
             manager.store.save({"execution_id": "record-two"})
-        with patch.object(execution, "MAX_EXECUTION_RECORDS", 3):
+        with patch.object(execution.storage, "MAX_EXECUTION_RECORDS", 3):
             with self.assertRaisesRegex(ValueError, "maximum"):
                 manager.store.save({"execution_id": "record-three"})
 
@@ -3409,7 +3425,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
             "short " + chr(92) + "ud800 error",
         )
         value = "long error message \ud800 after surrogate"
-        with patch.object(execution, "MAX_ERROR_BYTES", 8):
+        with patch.object(execution.records, "MAX_ERROR_BYTES", 8):
             bounded = execution._bounded_error(value)
         self.assertLessEqual(len(bounded.encode("utf-8")), 8)
 
@@ -3862,7 +3878,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_aggregate_quota_and_checkpoint_reservation_are_accounted(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 4096),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 4096),
         ):
             store = ExecutionStore(
                 directory,
@@ -3878,7 +3894,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             store = ExecutionStore(
                 directory,
@@ -3941,7 +3957,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_storage_limits_and_checkpoint_reservation_validate_inputs(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             with self.assertRaisesRegex(ValueError, "quota must be a positive integer"):
                 ExecutionStore(directory, quota_bytes=0, checkpoint_reserve_bytes=1024)
@@ -4279,7 +4295,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
     ):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             store = ExecutionStore(
                 directory,
@@ -4340,7 +4356,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
     def test_temporary_cleanup_failure_remains_in_quota_accounting(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 1024),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 1024),
         ):
             store = ExecutionStore(
                 directory,
@@ -5563,7 +5579,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
         journal_path.unlink()
 
         journal_path.write_text("x" * 32, encoding="utf-8")
-        with patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 16):
+        with patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 16):
             with self.assertRaisesRegex(ValueError, "invalid retirement journal"):
                 manager.retire([execution_id])
 
@@ -5606,7 +5622,7 @@ class TestPhaseExecutionManager(unittest.TestCase):
 
         journal_path.write_text("x" * 16, encoding="utf-8")
         with (
-            patch.object(execution, "MAX_EXECUTION_STATE_BYTES", 16),
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 16),
             patch.object(execution.os, "fdopen", OversizedStream),
         ):
             with self.assertRaisesRegex(ValueError, "invalid retirement journal"):

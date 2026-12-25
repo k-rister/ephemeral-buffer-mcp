@@ -135,8 +135,12 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
   synchronized.
 - `embedding_backend.py` — loads the BGE-small ONNX model and tokenizer and
   yields normalized text embeddings.
-- `execution.py` — runs durable, resumable command phases and manages their
-  persistent state, bounded output, quotas, and lifecycle.
+- `execution/` — runs durable, resumable command phases. `records.py` owns
+  schema migration, validation, and bounded record codecs; `storage.py` owns
+  atomic persistence, quotas, leases, and retirement; `recovery.py` owns
+  process fencing and phase retry logic; `scheduling.py` owns background
+  worker lifecycle; and `manager.py` composes those seams behind the public
+  manager API.
 - `process_control.py` — tracks process identity and safely cleans up or recovers
   command process groups for durable execution.
 - `process_tree.py` — reads procfs-based process ancestry and identity without
