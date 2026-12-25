@@ -27,11 +27,13 @@ from ..response_budgets import (
 from ..transport_bindings import bind_mcp_tool, bind_socket_tool
 from ._context import active_engine as _active_engine
 from ._context import current_request_cancel_event
+from .capture_responses import fit_capture_response
 from .formatting import (
     bounded_summary_text,
     summary_payload,
 )
 from .instrumentation import _instrument_tool
+from .payloads import PAYLOAD_CONTRACTS, PAYLOAD_SCHEMA_VERSIONS
 from .registry import register_tool
 from .summary import summary_json
 
@@ -325,7 +327,11 @@ def _socket_capture_text(
     return _with_socket_command_outcome(result, metadata)
 
 
-@bind_mcp_tool("capture_text", legacy_error_code="capture_failed")
+@bind_mcp_tool(
+    "capture_text",
+    legacy_error_code="capture_failed",
+    response_fitter=fit_capture_response,
+)
 @bind_socket_tool(
     "capture_text",
     request_adapter=_socket_capture_arguments,
@@ -336,6 +342,8 @@ def _socket_capture_text(
     "capture_text",
     "capture",
     result_policy="structured_envelope",
+    payload_model=PAYLOAD_CONTRACTS["capture_text"],
+    payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["capture_text"],
 )
 @_instrument_tool("capture_text")
 def capture_text(
@@ -372,11 +380,17 @@ capture_text.__signature__ = _capture_text_signature.replace(
 )
 
 
-@bind_mcp_tool("capture_file", legacy_error_code="capture_failed")
+@bind_mcp_tool(
+    "capture_file",
+    legacy_error_code="capture_failed",
+    response_fitter=fit_capture_response,
+)
 @register_tool(
     "capture_file",
     "capture",
     result_policy="structured_envelope",
+    payload_model=PAYLOAD_CONTRACTS["capture_file"],
+    payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["capture_file"],
 )
 @_instrument_tool("capture_file")
 def capture_file(
@@ -436,11 +450,17 @@ def capture_file(
         return f"Error reading file '{file_path}': {str(e)}"
 
 
-@bind_mcp_tool("execute_and_capture", legacy_error_code="capture_failed")
+@bind_mcp_tool(
+    "execute_and_capture",
+    legacy_error_code="capture_failed",
+    response_fitter=fit_capture_response,
+)
 @register_tool(
     "execute_and_capture",
     "capture",
     result_policy="structured_envelope",
+    payload_model=PAYLOAD_CONTRACTS["execute_and_capture"],
+    payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["execute_and_capture"],
 )
 @_instrument_tool("execute_and_capture")
 def execute_and_capture(
@@ -591,11 +611,17 @@ def _consolidated_jsonl(
     return _active_engine().consolidate(capture_ids, max_captures, max_bytes)
 
 
-@bind_mcp_tool("consolidate_captures", legacy_error_code="consolidate_captures_failed")
+@bind_mcp_tool(
+    "consolidate_captures",
+    legacy_error_code="consolidate_captures_failed",
+    response_fitter=fit_capture_response,
+)
 @register_tool(
     "consolidate_captures",
     "capture",
     result_policy="structured_envelope",
+    payload_model=PAYLOAD_CONTRACTS["consolidate_captures"],
+    payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["consolidate_captures"],
 )
 @_instrument_tool("consolidate_captures")
 def consolidate_captures(

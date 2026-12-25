@@ -4,6 +4,11 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Add typed MCP output contracts and version `1` payload schemas to
+  `capture_text`, `capture_file`, `execute_and_capture`,
+  `consolidate_captures`, and `clear_captures`. Their oversized MCP responses
+  now use budget-aware compact summaries or typed `response_too_large` errors
+  that preserve capture IDs, source-ID counts, command outcomes, and cursors.
 - Introduce transport-neutral tool-result and response-budget contracts. Domain
   handlers now use neutral contracts, a shared response-budget policy, and a
   request context; MCP and socket transport bindings are separate from neutral

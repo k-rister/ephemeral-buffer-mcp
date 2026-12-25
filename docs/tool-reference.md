@@ -152,10 +152,12 @@ Every registered tool declares its neutral result policy explicitly: either a
 `retrieval`, and `diagnostics` describe the tool domain and do not select its
 wire format. The MCP binding publishes schemas and validates those contracts at
 the adapter boundary. The eight durable-execution tools, `search_capture`,
-`get_capture_slice`, `get_capture_summary`, and `list_captures` also publish a
-per-tool `payload_schema_version` at the top level of `structuredContent`.
-Other tool families keep their existing response shapes in this change.
-`tools/list` publishes an `outputSchema` for those tools; it describes the
+`get_capture_slice`, `get_capture_summary`, `list_captures`, `capture_text`,
+`capture_file`, `execute_and_capture`, `consolidate_captures`, and
+`clear_captures` also publish a per-tool `payload_schema_version` at the top
+level of `structuredContent`. Legacy JSON and text tool families keep their
+existing response shapes. `tools/list` publishes an `outputSchema` for those
+tools; it describes the
 complete `structuredContent` envelope, including the selected tool's typed
 `data` contract and an empty `data` object for generic envelope errors.
 
@@ -194,6 +196,18 @@ complete neutral envelope before the generic text fitter runs. Oversized
 results use a typed compact summary or a valid JSON `response_too_large` error;
 summaries preserve execution IDs, and the text JSON matches
 `structuredContent.data`.
+
+The payload-versioned capture and lifecycle tools use the same MCP binding
+boundary. Oversized `capture_text`, `capture_file`, and `execute_and_capture`
+successes become `response_truncated` summaries that retain the capture ID,
+retrieval handles, size and token counts, and command outcome fields.
+`consolidate_captures` also retains source and missing-ID counts; when source
+IDs cannot all fit, `source_capture_ids_omitted` and
+`missing_capture_ids_omitted` report the dropped entries. Oversized
+`clear_captures` acknowledgements retain a bounded message. If no compact
+success fits, the fitter returns a valid JSON `response_too_large` error with
+available IDs, outcome fields, and cursors in `error.details`. Direct Python
+capture helpers continue returning their existing JSON or text strings.
 
 `payload_schema_version` versions one tool's `data` contract. It is independent
 of the envelope's `schema_version` and any `schema_version` inside `data`, such

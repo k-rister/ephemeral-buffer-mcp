@@ -32,6 +32,7 @@ from ephemeral_buffer_mcp import create_mcp_server, create_service_context
 from ephemeral_buffer_mcp.config import load_settings
 from ephemeral_buffer_mcp.mcp_response import (
     DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
+    ToolErrorEnvelope,
     ToolResponseEnvelope,
     call_tool_result_bytes,
     structured_tool_output_schema,
@@ -51,6 +52,7 @@ from ephemeral_buffer_mcp.tools.registry import (
     register_tool,
 )
 from ephemeral_buffer_mcp.response_budgets import ResponseBudget, ResponseBudgetPolicy
+from ephemeral_buffer_mcp.tools.capture_responses import fit_capture_response
 from ephemeral_buffer_mcp.tools.execution_responses import fit_execution_response
 from ephemeral_buffer_mcp.tools.request_context import RequestContext, request_context
 from ephemeral_buffer_mcp.transport_bindings import (
@@ -613,6 +615,11 @@ class TestTransportDecomposition(unittest.TestCase):
                 "list_executions",
                 "get_execution_capacity",
                 "retire_executions",
+                "capture_text",
+                "capture_file",
+                "execute_and_capture",
+                "consolidate_captures",
+                "clear_captures",
             },
         )
         socket_binding = get_socket_tool_binding()
@@ -858,6 +865,231 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertTrue(mcp_fitted.truncated)
         self.assertLessEqual(neutral_result_bytes(direct_fitted), 960)
         self.assertLessEqual(call_tool_result_bytes(mcp_fitted), 960)
+
+    def test_capture_response_fitter_compacts_typed_successes(self):
+        summary = {
+            "schema_version": 1,
+            "capture_id": "cap-contract",
+            "label": "capture label",
+            "label_truncated": False,
+            "source": "capture_text",
+            "status": "captured",
+            "partial": False,
+            "content_type": "text",
+            "timestamp": "2026-12-25T00:00:00Z",
+            "duration_ms": 1.5,
+            "exit_code": 0,
+            "timed_out": False,
+            "total_lines": 1,
+            "byte_size": 16,
+            "original_byte_size": None,
+            "estimated_tokens": 4,
+            "original_estimated_tokens": None,
+            "truncated": False,
+            "signals": {},
+            "errors": [],
+            "warnings": [],
+            "structured_metrics": {"blob": "x" * 4096},
+            "evicted_captures": ["evicted"],
+            "evicted_captures_omitted": 1,
+            "retrieval": {"search": "search_capture", "slice": "get_capture_slice"},
+        }
+        command_fields = {
+            "command": "echo contract",
+            "command_truncated": False,
+            "command_cancelled": False,
+            "command_status": "completed",
+            "capture_status": "captured",
+            "cleanup_confirmed": True,
+        }
+        consolidation_fields = {
+            "source_capture_ids": ["source-1", "source-2"],
+            "requested_capture_count": 2,
+            "selected_capture_count": 2,
+            "source_count": 2,
+            "record_count": 2,
+            "omitted_record_count": 0,
+            "missing_capture_ids": [],
+            "next_steps": {
+                "search": "search_capture(query='...')",
+                "slice": "get_capture_slice(start_line=1, end_line=1)",
+                "source_detail": "Use source capture IDs.",
+            },
+        }
+        cases = {
+            "capture_text": {},
+            "capture_file": {"source": "file"},
+            "execute_and_capture": command_fields,
+            "consolidate_captures": consolidation_fields,
+        }
+        policy = ResponseBudgetPolicy(ResponseBudget(2048, 64))
+        for tool_name, extra_fields in cases.items():
+            with self.subTest(tool=tool_name):
+                payload = {**summary, **extra_fields}
+                response = ToolResponseEnvelope(
+                    status="ok",
+                    data=payload,
+                    text="x" * 4096,
+                )
+                with request_context(RequestContext(response_budget_policy=policy)):
+                    fitted = fit_capture_response(tool_name, response)
+
+                self.assertTrue(fitted.truncated)
+                self.assertEqual(fitted.data["capture_id"], "cap-contract")
+                self.assertTrue(fitted.data["response_truncated"])
+                self.assertEqual(fitted.data["structured_metrics"], {})
+                self.assertEqual(json.loads(fitted.text), fitted.data)
+                PAYLOAD_CONTRACTS[tool_name].validate_python(fitted.data, strict=True)
+                self.assertLessEqual(neutral_result_bytes(fitted), 1984)
+
+    def test_capture_response_fitter_reduces_consolidation_source_ids(self):
+        summary = {
+            "schema_version": 1,
+            "capture_id": "cap-consolidated",
+            "label": "consolidated",
+            "label_truncated": False,
+            "source": "consolidated",
+            "status": "captured",
+            "partial": False,
+            "content_type": "text",
+            "timestamp": None,
+            "duration_ms": None,
+            "exit_code": None,
+            "timed_out": False,
+            "total_lines": 25,
+            "byte_size": 512,
+            "original_byte_size": None,
+            "estimated_tokens": 128,
+            "original_estimated_tokens": None,
+            "truncated": False,
+            "signals": {},
+            "errors": [],
+            "warnings": [],
+            "structured_metrics": {},
+            "evicted_captures": [],
+            "evicted_captures_omitted": 0,
+            "retrieval": {"search": "search_capture", "slice": "get_capture_slice"},
+            "source_capture_ids": [
+                f"source-{index}-" + "i" * 64 for index in range(25)
+            ],
+            "requested_capture_count": 25,
+            "selected_capture_count": 25,
+            "source_count": 25,
+            "record_count": 25,
+            "omitted_record_count": 0,
+            "missing_capture_ids": ["missing-1"],
+            "next_steps": {
+                "search": "search_capture(query='...')",
+                "slice": "get_capture_slice(start_line=1, end_line=1)",
+                "source_detail": "Use source capture IDs.",
+            },
+        }
+        response = ToolResponseEnvelope(
+            status="ok",
+            data=summary,
+            text="x" * 4096,
+        )
+        policy = ResponseBudgetPolicy(ResponseBudget(2048, 64))
+        with request_context(RequestContext(response_budget_policy=policy)):
+            fitted = fit_capture_response("consolidate_captures", response)
+
+        self.assertTrue(fitted.truncated)
+        self.assertLess(len(fitted.data["source_capture_ids"]), 25)
+        self.assertGreater(fitted.data["source_capture_ids_omitted"], 0)
+        self.assertEqual(fitted.data["missing_capture_ids"], [])
+        self.assertEqual(fitted.data["missing_capture_ids_omitted"], 1)
+        PAYLOAD_CONTRACTS["consolidate_captures"].validate_python(
+            fitted.data, strict=True
+        )
+        self.assertLessEqual(neutral_result_bytes(fitted), 1984)
+
+    def test_capture_response_fitter_handles_invalid_eviction_counts(self):
+        response = ToolResponseEnvelope(
+            status="ok",
+            data={
+                "evicted_captures": ["x" * 2048],
+                "evicted_captures_omitted": "invalid",
+            },
+            text="x" * 4096,
+        )
+        policy = ResponseBudgetPolicy(ResponseBudget(2048, 64))
+        with request_context(RequestContext(response_budget_policy=policy)):
+            fitted = fit_capture_response("capture_text", response)
+
+        self.assertTrue(fitted.truncated)
+        self.assertEqual(fitted.data["evicted_captures"], [])
+        self.assertEqual(fitted.data["evicted_captures_omitted"], 1)
+        self.assertTrue(fitted.data["response_truncated"])
+        PAYLOAD_CONTRACTS["capture_text"].validate_python(fitted.data, strict=True)
+
+    def test_capture_response_fitter_compacts_clear_and_error_results(self):
+        clear_response = ToolResponseEnvelope(
+            status="ok",
+            data={"message": "Cleared " + "x" * 4096},
+            text="Cleared " + "x" * 4096,
+        )
+        clear_policy = ResponseBudgetPolicy(ResponseBudget(1024, 64))
+        with request_context(RequestContext(response_budget_policy=clear_policy)):
+            fitted_clear = fit_capture_response("clear_captures", clear_response)
+
+        self.assertTrue(fitted_clear.truncated)
+        self.assertTrue(fitted_clear.data["response_truncated"])
+        self.assertLessEqual(
+            len(fitted_clear.data["message"].encode("utf-8")),
+            512 + len("... [message truncated]"),
+        )
+        PAYLOAD_CONTRACTS["clear_captures"].validate_python(
+            fitted_clear.data, strict=True
+        )
+
+        error_response = ToolResponseEnvelope(
+            status="error",
+            data={
+                "capture_id": "cap-error",
+                "command_status": "completed",
+                "exit_code": 7,
+                "timed_out": False,
+                "command_cancelled": False,
+                "cleanup_confirmed": True,
+            },
+            error=ToolErrorEnvelope(
+                code="capture_failed",
+                message="x" * 4096,
+            ),
+            next_cursor="cursor-1",
+            text="x" * 4096,
+        )
+        error_policy = ResponseBudgetPolicy(ResponseBudget(1024, 64))
+        with request_context(RequestContext(response_budget_policy=error_policy)):
+            fitted_error = fit_capture_response("capture_text", error_response)
+
+        self.assertEqual(fitted_error.error.code, "capture_failed")
+        self.assertEqual(fitted_error.error.details["capture_id"], "cap-error")
+        self.assertEqual(fitted_error.error.details["next_cursor"], "cursor-1")
+        self.assertEqual(json.loads(fitted_error.text), fitted_error.data)
+        PAYLOAD_CONTRACTS["capture_text"].validate_python(
+            fitted_error.data, strict=True
+        )
+        self.assertLessEqual(neutral_result_bytes(fitted_error), 960)
+
+    def test_capture_response_fitter_uses_typed_fallback_for_unknown_shapes(self):
+        response = ToolResponseEnvelope(
+            status="ok",
+            data={
+                "capture_id": "cap-unknown",
+                "source_capture_ids": [f"source-{index}" for index in range(100)],
+            },
+            text="x" * 4096,
+        )
+        policy = ResponseBudgetPolicy(ResponseBudget(512, 0))
+        with request_context(RequestContext(response_budget_policy=policy)):
+            fitted = fit_capture_response("unknown_capture_tool", response)
+
+        self.assertEqual(fitted.status, "error")
+        self.assertEqual(fitted.error.code, "response_too_large")
+        self.assertEqual(json.loads(fitted.text), fitted.data)
+        PAYLOAD_CONTRACTS["capture_text"].validate_python(fitted.data, strict=True)
+        self.assertLessEqual(neutral_result_bytes(fitted), 512)
 
     def test_response_budget_policy_uses_transport_specific_measurement(self):
         envelope = ToolResponseEnvelope(
@@ -1147,6 +1379,15 @@ class TestTransportDecomposition(unittest.TestCase):
             "get_execution_capacity",
             "retire_executions",
         }
+        execution_tool_names.update(
+            {
+                "capture_text",
+                "capture_file",
+                "execute_and_capture",
+                "consolidate_captures",
+                "clear_captures",
+            }
+        )
         self.assertEqual(
             {
                 registration.name
@@ -1167,6 +1408,12 @@ class TestTransportDecomposition(unittest.TestCase):
             }
             for name, adapter in sorted(PAYLOAD_CONTRACTS.items())
         }
+        for tool_name in ("capture_text", "capture_file"):
+            tool_schema = actual[tool_name]["schema"]
+            self.assertIn(
+                "response_truncated",
+                tool_schema["$defs"]["CaptureIngestSummaryPayload"]["properties"],
+            )
         self.assertEqual(fixture, actual)
         self.assertEqual(
             {
@@ -1309,7 +1556,15 @@ class TestTransportDecomposition(unittest.TestCase):
 
         self.assertEqual(
             set(success),
-            {"schema_version", "status", "data", "error", "truncated", "next_cursor"},
+            {
+                "schema_version",
+                "payload_schema_version",
+                "status",
+                "data",
+                "error",
+                "truncated",
+                "next_cursor",
+            },
         )
         self.assertEqual(success["status"], "ok")
         self.assertEqual(success["data"]["status"], "captured")
@@ -1332,6 +1587,9 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertIsNotNone(summary_output_schema)
         Draft202012Validator(summary_output_schema).validate(summary_success)
         Draft202012Validator(summary_output_schema).validate(failure)
+        capture_output_schema = tools["capture_text"].output_schema
+        self.assertIsNotNone(capture_output_schema)
+        Draft202012Validator(capture_output_schema).validate(success)
 
     def test_mcp_response_byte_metrics_measure_the_final_adapter_text_once(self):
         settings = load_settings({**os.environ, "EPHEMERAL_METRICS": "1"})
