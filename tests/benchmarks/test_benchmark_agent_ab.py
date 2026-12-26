@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import benchmarks.benchmark_agent_ab as benchmark_agent_ab
+import benchmarks.benchmark_agent_ab_design as benchmark_agent_ab_design
 import benchmarks.workload_results as wr
 from benchmarks.benchmark_agent_ab import (
     DATA_PATH_BYTE_FIELDS,
@@ -211,6 +212,20 @@ def _legacy_v5_records_payload():
 
 
 class TestAgentAbBenchmark(unittest.TestCase):
+    def test_help_preserves_legacy_description(self):
+        with (
+            patch("sys.argv", ["benchmark_agent_ab.py", "--help"]),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            self.assertRaises(SystemExit) as caught,
+        ):
+            benchmark_agent_ab.main()
+
+        self.assertEqual(caught.exception.code, 0)
+        self.assertIn(
+            "Plan and summarize privacy-safe agent-level MCP A/B evaluations.",
+            stdout.getvalue(),
+        )
+
     def test_current_protocol_requires_a_task_manifest_fingerprint(self):
         schedule, payload = _scored_records_payload(design={"selected_repetitions": 2})
         payload["protocol"].pop("task_manifest_sha256")
@@ -242,7 +257,7 @@ class TestAgentAbBenchmark(unittest.TestCase):
 
     def test_default_schedule_is_five_exploratory_repetitions_in_one_look(self):
         with patch(
-            "benchmarks.benchmark_agent_ab._default_power_design"
+            "benchmarks.benchmark_agent_ab_design._default_power_design"
         ) as default_design:
             schedule = build_schedule(seed=20261031)
         default_design.assert_not_called()
@@ -279,13 +294,30 @@ class TestAgentAbBenchmark(unittest.TestCase):
     def test_default_powered_schedule_computes_the_power_design(self):
         design = {"selected_repetitions": 9, "pilot_required": False}
         with patch(
-            "benchmarks.benchmark_agent_ab._default_power_design", return_value=design
+            "benchmarks.benchmark_agent_ab_design._default_power_design",
+            return_value=design,
         ) as default_design:
             schedule = build_schedule(seed=20261031, powered=True)
 
         default_design.assert_called_once_with()
         self.assertEqual(schedule["selected_design_repetitions"], 9)
         self.assertIs(schedule["statistical_design"], design)
+
+    def test_default_power_design_is_cached(self):
+        design = {"selected_repetitions": 9, "pilot_required": False}
+        default_power_design = benchmark_agent_ab_design._default_power_design
+        default_power_design.cache_clear()
+        self.addCleanup(default_power_design.cache_clear)
+
+        with patch.object(
+            benchmark_agent_ab_design,
+            "build_power_design",
+            return_value=design,
+        ) as build_design:
+            self.assertIs(default_power_design(), design)
+            self.assertIs(default_power_design(), design)
+
+        build_design.assert_called_once_with()
 
     def test_powered_schedule_uses_powered_design_and_three_looks(self):
         schedule = build_schedule(seed=20261031, powered=True)
@@ -2231,7 +2263,7 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             ]
             with (
                 patch(
-                    "benchmarks.benchmark_agent_ab.build_power_design",
+                    "benchmarks.benchmark_agent_ab_runner.build_power_design",
                     return_value={
                         "selected_repetitions": 12,
                         "pilot_required": False,
@@ -2263,7 +2295,7 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             ]
             with (
                 patch(
-                    "benchmarks.benchmark_agent_ab.build_power_design"
+                    "benchmarks.benchmark_agent_ab_runner.build_power_design"
                 ) as build_design,
                 patch("sys.argv", argv),
                 patch("sys.stdout", new_callable=io.StringIO),
@@ -2298,7 +2330,7 @@ class TestAgentAbWorkloadResults(unittest.TestCase):
             powered_path = root / "powered.json"
             design = {"selected_repetitions": 9, "pilot_required": False}
             with patch(
-                "benchmarks.benchmark_agent_ab._default_power_design",
+                "benchmarks.benchmark_agent_ab_runner._default_power_design",
                 return_value=design,
             ) as default_design:
                 with (

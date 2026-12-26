@@ -1,0 +1,1554 @@
+"""Split durable-execution contract tests."""
+
+import tempfile
+import threading
+import time
+from concurrent.futures import Future
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import ephemeral_buffer_mcp.execution as execution
+from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
+from ephemeral_buffer_mcp.execution import (
+    ExecutionBusyError,
+    PhaseExecutionManager,
+)
+
+from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
+
+
+class TestExecutionScheduling(ExecutionTestCase):
+    def test_start_releases_checkpoint_reservation_when_save_fails(self):
+        manager = self.manager(Runner())
+        initial_id = "initial-save-failure"
+        initial_reservation = manager.store._reservation_path(initial_id)
+        with patch.object(
+            manager.store, "save", side_effect=OSError("initial save failed")
+        ):
+            with self.assertRaisesRegex(OSError, "initial save failed"):
+                manager.start(
+                    [self.phase("initial", "initial")], execution_id=initial_id
+                )
+        self.assertFalse(initial_reservation.exists())
+
+        started_id = "started-save-failure"
+        started_reservation = manager.store._reservation_path(started_id)
+        original_save = manager.store.save
+        save_calls = 0
+
+        def fail_started_save(record, **kwargs):
+            nonlocal save_calls
+            save_calls += 1
+            if save_calls == 2:
+                raise OSError("started save failed")
+            return original_save(record, **kwargs)
+
+        with patch.object(manager.store, "save", side_effect=fail_started_save):
+            with self.assertRaisesRegex(OSError, "started save failed"):
+                manager.start(
+                    [self.phase("started", "started")], execution_id=started_id
+                )
+        self.assertFalse(started_reservation.exists())
+
+    def test_start_releases_checkpoint_reservation_when_second_reservation_fails(self):
+        manager = self.manager(Runner())
+        execution_id = "second-reservation-failure"
+        reservation = manager.store._reservation_path(execution_id)
+        original_reserve = manager.store.reserve_checkpoint
+        original_release = manager.store.release_checkpoint
+        reserve_calls = []
+        release_calls = []
+
+        def fail_second_reservation(execution_id, reserved_bytes):
+            reserve_calls.append(execution_id)
+            if len(reserve_calls) == 1:
+                return original_reserve(execution_id, reserved_bytes)
+            raise execution.ExecutionQuotaError("second reservation failed")
+
+        def record_release(execution_id):
+            release_calls.append(execution_id)
+            return original_release(execution_id)
+
+        with (
+            patch.object(
+                manager.store,
+                "reserve_checkpoint",
+                side_effect=fail_second_reservation,
+            ),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=record_release,
+            ),
+        ):
+            with self.assertRaisesRegex(
+                execution.ExecutionQuotaError, "second reservation failed"
+            ):
+                manager.start([self.phase("phase", "phase")], execution_id=execution_id)
+
+        self.assertEqual(reserve_calls, [execution_id, execution_id])
+        self.assertEqual(release_calls, [execution_id])
+        self.assertFalse(reservation.exists())
+
+    def test_cancellation_before_phase_start_releases_checkpoint_reservation(self):
+        manager = self.manager()
+        execution_id = "cancel-before-phase"
+        with manager._create_and_lease(
+            [self.phase("first", "first")],
+            execution_id,
+            "",
+            "safe",
+            None,
+            None,
+            None,
+            reserve_first_phase=True,
+        ):
+            pass
+
+        reservation = manager.store._reservation_path(execution_id)
+        self.assertTrue(reservation.exists())
+        cancellation_event = threading.Event()
+        cancellation_event.set()
+        with manager.store.lease(execution_id):
+            record = manager.store.load(execution_id, recover=False)
+            result = manager._run(
+                record,
+                retry_failed=False,
+                confirm_unsafe=False,
+                output_handler=None,
+                cancellation_event=cancellation_event,
+            )
+
+        self.assertEqual(result["execution_status"], "interrupted")
+        self.assertEqual(result["phases"][0]["status"], "interrupted")
+        self.assertFalse(reservation.exists())
+
+    def test_cancellation_during_failed_retry_preserves_retry_gate(self):
+        attempts = {"phase": 0}
+
+        def fail_then_succeed(*_args):
+            attempts["phase"] += 1
+            if attempts["phase"] == 1:
+                return "first attempt failed", 1, False, 19, False
+            return "retry succeeded", 0, False, 14, False
+
+        runner = Runner({"phase": fail_then_succeed})
+        manager = self.manager(runner)
+        initial = manager.start(
+            [self.phase("phase", "phase")], execution_id="cancelled-retry"
+        )
+        original_error = initial["phases"][0]["error"]
+        cancellation_event = threading.Event()
+        cancellation_event.set()
+
+        with manager.store.lease("cancelled-retry"):
+            record = manager.store.load("cancelled-retry", recover=False)
+            cancelled = manager._run(
+                record,
+                retry_failed=True,
+                confirm_unsafe=False,
+                output_handler=None,
+                cancellation_event=cancellation_event,
+            )
+
+        self.assertEqual(cancelled["phases"][0]["status"], "failed")
+        self.assertEqual(cancelled["phases"][0]["error"], original_error)
+        self.assertEqual(cancelled["phases"][0]["events"][-1]["status"], "interrupted")
+        self.assertEqual(attempts["phase"], 1)
+
+        ordinary_resume = manager.resume("cancelled-retry")
+        self.assertEqual(ordinary_resume["phases"][0]["attempts"], 1)
+        self.assertEqual(attempts["phase"], 1)
+        retried = manager.resume("cancelled-retry", retry_failed=True)
+        self.assertEqual(retried["execution_status"], "completed")
+        self.assertEqual(attempts["phase"], 2)
+
+    def test_cancelled_command_is_checkpointed_as_interrupted(self):
+        runner = Runner(
+            {
+                "cancelled": BoundedCommandResult(
+                    "partial output", 130, False, 14, False, cancelled=True
+                )
+            }
+        )
+        manager = self.manager(runner)
+
+        result = manager.start(
+            [self.phase("cancelled", "cancelled")],
+            execution_id="cancelled-command",
+        )
+
+        self.assertEqual(result["phases"][0]["status"], "interrupted")
+        self.assertTrue(result["phases"][0]["result"]["cancelled"])
+        self.assertEqual(result["phases"][0]["error"], "phase cancelled by request")
+
+    def test_background_failure_is_persisted_and_exposed_in_public_lists(self):
+        manager = self.manager(Runner({"explode": RuntimeError("runner exploded")}))
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "failed-background"
+        manager.create([self.phase("explode", "explode")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            "failed-background", RuntimeError("runner exploded"), "a" * 32
+        )
+
+        public = manager.public("failed-background")
+        listed = manager.list_public()[0]
+        self.assertIn("RuntimeError: runner exploded", public["background_error"])
+        self.assertEqual(public["execution_status"], "partial")
+        self.assertIn("RuntimeError: runner exploded", listed["background_error"])
+        self.assertEqual(
+            manager.store._compact_listing_record(
+                manager.store.load("failed-background", recover=False)
+            )["background_error"],
+            public["background_error"],
+        )
+
+    def test_unexpected_background_worker_exception_is_persisted(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+
+        worker_started = threading.Event()
+        release_worker = threading.Event()
+
+        def unexpected_worker_failure(*args, **kwargs):
+            worker_started.set()
+            release_worker.wait(timeout=30)
+            raise RuntimeError("unexpected worker failure")
+
+        with patch.object(manager, "_run", side_effect=unexpected_worker_failure):
+            started = manager.start_background(
+                [self.phase("phase", "phase")],
+                execution_id="unexpected-worker-failure",
+            )
+            self.assertTrue(worker_started.wait(timeout=30))
+            future = manager._background_futures[started["execution_id"]]
+            release_worker.set()
+            with self.assertRaisesRegex(RuntimeError, "unexpected worker failure"):
+                future.result(timeout=30)
+
+        deadline = time.monotonic() + 30
+        while (
+            started["execution_id"] in manager._background_futures
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        self.assertNotIn(started["execution_id"], manager._background_futures)
+        result = manager.public(started["execution_id"])
+        self.assertEqual(result["execution_status"], "partial")
+        self.assertIn(
+            "RuntimeError: unexpected worker failure", result["background_error"]
+        )
+
+    def test_start_background_releases_reservation_when_worker_reservation_fails(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-second-reservation-failure"
+        reservation = manager.store._reservation_path(execution_id)
+        original_reserve = manager.store.reserve_checkpoint
+        original_release = manager.store.release_checkpoint
+        reserve_calls = []
+        release_calls = []
+
+        def fail_second_reservation(active_id, reserved_bytes):
+            reserve_calls.append(active_id)
+            if len(reserve_calls) == 1:
+                return original_reserve(active_id, reserved_bytes)
+            raise execution.ExecutionQuotaError("second reservation failed")
+
+        def record_release(active_id):
+            release_calls.append(active_id)
+            return original_release(active_id)
+
+        with (
+            patch.object(
+                manager.store,
+                "reserve_checkpoint",
+                side_effect=fail_second_reservation,
+            ),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=record_release,
+            ),
+        ):
+            started = manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+            future = manager._background_futures[started["execution_id"]]
+            with self.assertRaisesRegex(
+                execution.ExecutionQuotaError, "second reservation failed"
+            ):
+                future.result(timeout=30)
+
+        self.assertEqual(reserve_calls, [execution_id, execution_id])
+        self.assertEqual(release_calls, [execution_id])
+        self.assertFalse(reservation.exists())
+        result = manager.public(execution_id)
+        self.assertIn(
+            "ExecutionQuotaError: second reservation failed", result["background_error"]
+        )
+
+    def test_start_background_worker_may_start_before_submit_returns(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-worker-starts-before-submit-returns"
+        reservation = manager.store._reservation_path(execution_id)
+        scheduled_on_submit = []
+
+        def submit_immediate(work, *args, **kwargs):
+            scheduled_on_submit.append(
+                manager.store._read_record(execution_id).get("worker_scheduled")
+            )
+            future = Future()
+            try:
+                future.set_result(work())
+            except BaseException as exc:
+                future.set_exception(exc)
+            return future
+
+        with patch.object(
+            manager._background_executor, "submit", side_effect=submit_immediate
+        ):
+            result = manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+
+        self.assertEqual(result["execution_status"], "completed")
+        self.assertEqual(result["phases"][0]["status"], "completed")
+        self.assertEqual(scheduled_on_submit, [True])
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertFalse(reservation.exists())
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertNotIn(execution_id, manager._active_cancellations)
+
+    def test_background_worker_persists_marker_removal_before_running(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-marker-before-run"
+
+        def fail_after_marker_removal(record, **kwargs):
+            self.assertNotIn(
+                "worker_scheduled", manager.store._read_record(execution_id)
+            )
+            raise RuntimeError("worker failed before phase execution")
+
+        with patch.object(manager, "_run", side_effect=fail_after_marker_removal):
+            started = manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+            future = manager._background_futures[started["execution_id"]]
+            with self.assertRaisesRegex(
+                RuntimeError, "worker failed before phase execution"
+            ):
+                future.result(timeout=30)
+
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_persists_marker_before_submission(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-marker-before-submit"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        scheduled_on_submit = []
+        retirement_previews = []
+
+        def submit_immediate(work, *args, **kwargs):
+            scheduled_on_submit.append(
+                manager.store._read_record(execution_id).get("worker_scheduled")
+            )
+            retirement_previews.append(
+                manager.retire(
+                    [execution_id], archive_path=str(archive_path), dry_run=False
+                )
+            )
+            future = Future()
+            try:
+                future.set_result(work())
+            except BaseException as exc:
+                future.set_exception(exc)
+            return future
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "resume-marker.tar"
+            with patch.object(
+                manager._background_executor, "submit", side_effect=submit_immediate
+            ):
+                result = manager.resume_background(execution_id)
+
+        self.assertEqual(result["execution_status"], "completed")
+        self.assertEqual(scheduled_on_submit, [True])
+        self.assertEqual(retirement_previews[0]["status"], "refused")
+        self.assertIn(
+            "started or fence-pending", retirement_previews[0]["items"][0]["reason"]
+        )
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_retirement_after_scheduling_slot(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        store = manager.store
+        execution_id = "background-resume-retirement-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_lease = store.lease
+        journal_created = False
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            archive_path = Path(archive_directory) / "retirement-race.tar"
+
+            @contextmanager
+            def lease_with_retirement_race(active_id):
+                nonlocal journal_created
+                if active_id == execution_id and not journal_created:
+                    journal_created = True
+                    archive_path.touch()
+                    store._write_retirement_journal(execution_id, archive_path)
+                with original_lease(active_id):
+                    yield
+
+            with (
+                patch.object(store, "lease", new=lease_with_retirement_race),
+                patch.object(
+                    manager._background_executor,
+                    "submit",
+                    side_effect=AssertionError("worker must not be submitted"),
+                ) as submit,
+            ):
+                with self.assertRaisesRegex(ValueError, "pending retirement"):
+                    manager.resume_background(execution_id)
+
+        submit.assert_not_called()
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_shutdown_after_marker_reservation(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-shutdown-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_save = manager.store.save
+
+        def save_then_close(record):
+            original_save(record)
+            if record.get("worker_scheduled") is True:
+                manager._closing = True
+
+        with patch.object(manager.store, "save", side_effect=save_then_close):
+            with self.assertRaisesRegex(RuntimeError, "shutting down"):
+                manager.resume_background(execution_id)
+
+        manager._closing = False
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_synchronous_resume_is_rejected_during_background_handoff(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-synchronous-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        run_calls = []
+
+        def fail_run(*args, **kwargs):
+            run_calls.append((args, kwargs))
+            raise AssertionError("synchronous resume executed during handoff")
+
+        def submit_then_resume(worker):
+            self.assertTrue(callable(worker))
+            with self.assertRaises(ExecutionBusyError):
+                manager.resume(execution_id)
+            raise RuntimeError("stop background submission")
+
+        with patch.object(manager, "_run", side_effect=fail_run):
+            with patch.object(
+                manager._background_executor, "submit", side_effect=submit_then_resume
+            ):
+                with self.assertRaisesRegex(RuntimeError, "stop background submission"):
+                    manager.resume_background(execution_id)
+
+        self.assertEqual(run_calls, [])
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_active_slot_after_marker_reservation(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-active-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_save = manager.store.save
+        replacement_event = threading.Event()
+
+        def save_then_replace(record):
+            original_save(record)
+            if record.get("worker_scheduled") is True:
+                with manager._active_lock:
+                    manager._active_cancellations[execution_id] = replacement_event
+
+        with patch.object(manager.store, "save", side_effect=save_then_replace):
+            with self.assertRaises(ExecutionBusyError):
+                manager.resume_background(execution_id)
+
+        self.assertIs(manager._active_cancellations[execution_id], replacement_event)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+        owner_token = manager.store._read_record(execution_id)["worker_owner"]
+        manager._release_unsubmitted_background(
+            execution_id,
+            replacement_event,
+            clear_marker=True,
+            owner_token=owner_token,
+        )
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_resume_rechecks_capacity_after_marker_reservation(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-capacity-race"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_save = manager.store.save
+
+        def save_then_fill(record):
+            original_save(record)
+            if record.get("worker_scheduled") is True:
+                manager._background_futures = {
+                    f"queued-{index}": object()
+                    for index in range(execution.MAX_BACKGROUND_EXECUTIONS)
+                }
+
+        with patch.object(manager.store, "save", side_effect=save_then_fill):
+            with self.assertRaisesRegex(ExecutionBusyError, "capacity is full"):
+                manager.resume_background(execution_id)
+
+        manager._background_futures.clear()
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_start_background_rechecks_slot_state_during_handoff(self):
+        cases = {
+            "closing": (
+                lambda manager, execution_id: setattr(manager, "_closing", True),
+                RuntimeError,
+                "shutting down",
+            ),
+            "active": (
+                lambda manager, execution_id: manager._active_cancellations.update(
+                    {execution_id: execution._BackgroundCancellation("a" * 32)}
+                ),
+                ExecutionBusyError,
+                "already active",
+            ),
+            "capacity": (
+                lambda manager, execution_id: manager._background_futures.update(
+                    {
+                        f"queued-{index}": Future()
+                        for index in range(execution.MAX_BACKGROUND_EXECUTIONS)
+                    }
+                ),
+                ExecutionBusyError,
+                "capacity is full",
+            ),
+        }
+
+        for label, (mutate, expected_error, expected_message) in cases.items():
+            with self.subTest(label=label):
+                manager = self.manager()
+                execution_id = f"start-background-{label}-race"
+                manager.create(
+                    [self.phase("phase", "phase")], execution_id=execution_id
+                )
+
+                def generate_owner(mutate=mutate):
+                    mutate(manager, execution_id)
+                    return SimpleNamespace(hex="a" * 32)
+
+                with patch.object(execution.uuid, "uuid4", side_effect=generate_owner):
+                    with self.assertRaisesRegex(expected_error, expected_message):
+                        manager._submit_background(
+                            execution_id,
+                            resume=False,
+                            options={},
+                        )
+
+                manager._closing = False
+                manager._active_cancellations.pop(execution_id, None)
+                manager._background_futures.clear()
+
+    def test_clear_worker_scheduled_is_a_noop_without_a_marker(self):
+        manager = self.manager()
+        execution_id = "clear-worker-scheduled-without-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager._clear_worker_scheduled(execution_id)
+
+        record = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", record)
+        self.assertNotIn("worker_owner", record)
+
+    def test_retirement_waits_for_background_resume_admission(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "retirement-background-resume-admission"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        original_reserve = manager._reserve_background_resume
+        reserve_entered = threading.Event()
+        reserve_release = threading.Event()
+        queued_future = Future()
+        resume_errors = []
+        retirement_errors = []
+        retirement_results = []
+
+        def reserve_then_block(active_id, cancellation_event, owner_token):
+            original_reserve(active_id, cancellation_event, owner_token)
+            reserve_entered.set()
+            self.assertTrue(reserve_release.wait(timeout=2))
+
+        def run_resume():
+            try:
+                manager.resume_background(execution_id)
+            except BaseException as exc:
+                resume_errors.append(exc)
+
+        def run_retirement():
+            try:
+                retirement_results.append(manager.retire([execution_id]))
+            except BaseException as exc:
+                retirement_errors.append(exc)
+
+        def queue_worker(worker):
+            self.assertTrue(callable(worker))
+            return queued_future
+
+        with (
+            patch.object(
+                manager,
+                "_reserve_background_resume",
+                side_effect=reserve_then_block,
+            ),
+            patch.object(
+                manager._background_executor, "submit", side_effect=queue_worker
+            ),
+        ):
+            resume_thread = threading.Thread(target=run_resume)
+            resume_thread.start()
+            self.assertTrue(reserve_entered.wait(timeout=2))
+
+            retirement_thread = threading.Thread(target=run_retirement)
+            retirement_thread.start()
+            retirement_thread.join(timeout=0.1)
+            self.assertTrue(retirement_thread.is_alive())
+
+            reserve_release.set()
+            resume_thread.join(timeout=2)
+            self.assertFalse(resume_thread.is_alive())
+            retirement_thread.join(timeout=2)
+            self.assertFalse(retirement_thread.is_alive())
+
+        self.assertEqual(resume_errors, [])
+        self.assertEqual(retirement_errors, [])
+        self.assertEqual(len(retirement_results), 1)
+        item = retirement_results[0]["items"][0]
+        self.assertFalse(item["eligible"])
+        self.assertEqual(item["reason"], "execution is started or fence-pending")
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+
+        queued_future.set_result(None)
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        manager._clear_worker_scheduled(execution_id)
+
+    def test_background_failure_persistence_clears_worker_scheduling_marker(self):
+        manager = self.manager()
+        execution_id = "background-failure-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("background failed"), "a" * 32
+        )
+
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertNotIn("worker_owner", manager.store._read_record(execution_id))
+        self.assertIn(
+            "background failed",
+            manager.store._read_record(execution_id)["background_error"],
+        )
+
+    def test_background_failure_requires_worker_owner_match(self):
+        manager = self.manager()
+        execution_id = "background-failure-owner-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("other manager"), "b" * 32
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertNotIn("background_error", persisted)
+
+    def test_background_failure_accepts_legacy_empty_owner_without_marker(self):
+        manager = self.manager()
+        execution_id = "background-failure-legacy-owner"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("legacy callback failed"), ""
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertIn("legacy callback failed", persisted["background_error"])
+
+    def test_cancelled_before_start_requires_worker_owner_match(self):
+        manager = self.manager()
+        execution_id = "cancelled-worker-owner-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        reservation = manager.store._reservation_path(execution_id)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+
+        manager._finish_background(
+            execution_id,
+            cancelled_future,
+            execution._BackgroundCancellation("b" * 32),
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertEqual(persisted["execution_status"], "pending")
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertTrue(reservation.exists())
+
+    def test_cancelled_before_start_clears_worker_scheduling_marker(self):
+        manager = self.manager()
+        execution_id = "cancelled-worker-scheduled"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+
+        manager._finish_background(
+            execution_id,
+            cancelled_future,
+            execution._BackgroundCancellation("a" * 32),
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        preview = manager.retire([execution_id])
+        self.assertEqual(preview["items"][0]["eligible"], True)
+
+    def test_synchronous_resume_preserves_queued_worker_marker(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "synchronous-resume-queued-worker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        queued_future = Future()
+
+        with patch.object(
+            manager._background_executor, "submit", return_value=queued_future
+        ):
+            manager.resume_background(execution_id)
+
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        with self.assertRaisesRegex(ExecutionBusyError, "active or queued"):
+            manager.resume(execution_id)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+
+        self.assertTrue(queued_future.cancel())
+        self.assertNotIn(execution_id, manager._background_futures)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_synchronous_resume_clears_worker_scheduling_marker(self):
+        manager = self.manager()
+        execution_id = "synchronous-resume-worker-scheduled"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        completed = manager.resume(execution_id)
+
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertNotIn("worker_owner", manager.store._read_record(execution_id))
+        preview = manager.retire([execution_id])
+        self.assertEqual(preview["items"][0]["eligible"], True)
+
+    def test_resume_background_lease_conflict_clears_slot_and_allows_retry(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "resume-background-lease-conflict"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        with manager.store.lease(execution_id):
+            with self.assertRaisesRegex(ExecutionBusyError, "already running"):
+                manager.resume_background(execution_id)
+            self.assertNotIn(execution_id, manager._active_cancellations)
+            self.assertNotIn(
+                "worker_scheduled", manager.store._read_record(execution_id)
+            )
+
+        manager.resume_background(execution_id)
+        manager._background_futures[execution_id].result(timeout=2)
+        manager.shutdown(1)
+        self.assertEqual(manager.public(execution_id)["execution_status"], "completed")
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_unsubmitted_background_cleanup_is_cancellation_slot_owned(self):
+        manager = self.manager()
+        execution_id = "unsubmitted-background-slot-owner"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        old_cancellation = execution._BackgroundCancellation("a" * 32)
+        replacement_cancellation = execution._BackgroundCancellation("a" * 32)
+        queued_future = Future()
+        manager._active_cancellations[execution_id] = old_cancellation
+
+        manager._active_cancellations[execution_id] = replacement_cancellation
+        manager._background_futures[execution_id] = queued_future
+        manager._release_unsubmitted_background(
+            execution_id,
+            old_cancellation,
+            clear_marker=True,
+            owner_token="a" * 32,
+        )
+
+        self.assertIs(
+            manager._active_cancellations[execution_id], replacement_cancellation
+        )
+        self.assertIs(manager._background_futures[execution_id], queued_future)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+
+        del manager._background_futures[execution_id]
+        manager._release_unsubmitted_background(
+            execution_id,
+            replacement_cancellation,
+            clear_marker=True,
+            owner_token="a" * 32,
+        )
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_worker_marker_cleanup_is_owner_owned_across_managers(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        manager_a = PhaseExecutionManager(directory.name, command_runner=Runner())
+        manager_b = PhaseExecutionManager(directory.name, command_runner=Runner())
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        execution_id = "cross-manager-worker-owner"
+        queued_future_a = Future()
+        queued_future_b = Future()
+
+        with patch.object(
+            manager_a._background_executor, "submit", return_value=queued_future_a
+        ):
+            manager_a.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+        owner_a = manager_a.store._read_record(execution_id)["worker_owner"]
+
+        with patch.object(
+            manager_b._background_executor, "submit", return_value=queued_future_b
+        ):
+            manager_b.resume_background(execution_id)
+        owner_b = manager_b.store._read_record(execution_id)["worker_owner"]
+        self.assertNotEqual(owner_a, owner_b)
+
+        manager_a._release_unsubmitted_background(
+            execution_id,
+            manager_a._active_cancellations[execution_id],
+            clear_marker=True,
+            owner_token=owner_a,
+        )
+
+        persisted = manager_b.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], owner_b)
+        self.assertFalse(manager_b.retire([execution_id])["items"][0]["eligible"])
+
+        queued_future_a.set_result(None)
+        queued_future_b.set_result(None)
+
+    def test_stale_background_worker_exits_when_owner_changes(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "stale-background-worker-owner"
+        captured = {}
+        queued_future = Future()
+
+        def capture_submit(work, *args, **kwargs):
+            captured["work"] = work
+            return queued_future
+
+        with patch.object(
+            manager._background_executor, "submit", side_effect=capture_submit
+        ):
+            manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+
+        record = manager.get(execution_id)
+        record["worker_owner"] = "b" * 32
+        manager.store.save(record)
+        with patch.object(
+            manager, "_run", side_effect=AssertionError("stale worker ran")
+        ):
+            result = captured["work"]()
+
+        self.assertEqual(result["execution_status"], "pending")
+        persisted = manager.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "b" * 32)
+        queued_future.set_result(None)
+
+    def test_background_worker_owner_remains_durable_during_run(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-worker-owner-lifetime"
+        captured = {}
+        queued_future = Future()
+
+        def capture_submit(work, *args, **kwargs):
+            captured["work"] = work
+            return queued_future
+
+        with patch.object(
+            manager._background_executor, "submit", side_effect=capture_submit
+        ):
+            manager.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+
+        owner_token = manager.store._read_record(execution_id)["worker_owner"]
+
+        def run_while_owner_is_durable(record, **kwargs):
+            persisted = manager.store._read_record(execution_id)
+            self.assertNotIn("worker_scheduled", persisted)
+            self.assertEqual(persisted["worker_owner"], owner_token)
+            self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
+            record["phases"][0]["status"] = "completed"
+            record["execution_status"] = "completed"
+            record["partial"] = False
+            return record
+
+        with patch.object(manager, "_run", side_effect=run_while_owner_is_durable):
+            result = captured["work"]()
+
+        self.assertEqual(result["execution_status"], "completed")
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+        queued_future.set_result(None)
+
+    def test_delayed_background_failure_requires_durable_owner_match(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "delayed-background-failure-owner"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        failed_future = Future()
+        failed_future.set_exception(RuntimeError("stale worker failed"))
+
+        manager._finish_background(
+            execution_id,
+            failed_future,
+            execution._BackgroundCancellation("a" * 32),
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("background_error", persisted)
+        self.assertNotIn(execution_id, manager._background_failures)
+
+    def test_clear_worker_scheduled_if_unclaimed_without_marker(self):
+        manager = self.manager()
+        execution_id = "unclaimed-worker-without-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager._clear_worker_scheduled_if_unclaimed(execution_id, "a" * 32)
+
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_clear_worker_scheduled_if_unclaimed_requires_owner_match(self):
+        manager = self.manager()
+        execution_id = "unclaimed-worker-owner-mismatch"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._clear_worker_scheduled_if_unclaimed(execution_id, "b" * 32)
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertTrue(persisted["worker_scheduled"])
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+
+    def test_unsubmitted_background_cleanup_without_marker_removes_slot(self):
+        manager = self.manager()
+        execution_id = "unsubmitted-background-without-marker-cleanup"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
+        manager._active_cancellations[execution_id] = cancellation_event
+
+        manager._release_unsubmitted_background(
+            execution_id,
+            cancellation_event,
+            clear_marker=False,
+            owner_token="a" * 32,
+        )
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+
+    def test_unsubmitted_background_cleanup_stops_if_slot_replaced_during_lease(self):
+        manager = self.manager()
+        execution_id = "unsubmitted-background-slot-replaced-during-lease"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        old_cancellation = execution._BackgroundCancellation("a" * 32)
+        replacement_cancellation = execution._BackgroundCancellation("a" * 32)
+        manager._active_cancellations[execution_id] = old_cancellation
+        original_lease = manager.store.lease
+
+        @contextmanager
+        def replace_slot_during_lease(*args, **kwargs):
+            manager._active_cancellations[execution_id] = replacement_cancellation
+            with original_lease(*args, **kwargs):
+                yield
+
+        with patch.object(manager.store, "lease", replace_slot_during_lease):
+            manager._release_unsubmitted_background(
+                execution_id,
+                old_cancellation,
+                clear_marker=True,
+                owner_token="a" * 32,
+            )
+
+        self.assertIs(
+            manager._active_cancellations[execution_id], replacement_cancellation
+        )
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+
+    def test_unsubmitted_background_cleanup_failure_preserves_original_error(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "unsubmitted-background-cleanup-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        with (
+            patch.object(
+                manager._background_executor,
+                "submit",
+                side_effect=RuntimeError("executor rejected work"),
+            ),
+            patch.object(
+                manager,
+                "_release_unsubmitted_background",
+                side_effect=OSError("cleanup lease conflict"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "executor rejected work"):
+                manager.resume_background(execution_id)
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        manager._clear_worker_scheduled(execution_id)
+
+    def test_start_background_releases_reservation_when_submission_fails(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-submission-failure"
+        reservation = manager.store._reservation_path(execution_id)
+
+        with patch.object(
+            manager._background_executor,
+            "submit",
+            side_effect=RuntimeError("executor rejected work"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "executor rejected work"):
+                manager.start_background(
+                    [self.phase("phase", "phase")], execution_id=execution_id
+                )
+
+        self.assertFalse(reservation.exists())
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_callback_registration_failure_removes_active_slot(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-callback-registration-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        queued_future = Future()
+
+        with (
+            patch.object(
+                manager._background_executor, "submit", return_value=queued_future
+            ),
+            patch.object(
+                queued_future,
+                "add_done_callback",
+                side_effect=RuntimeError("callback registration failed"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "callback registration failed"):
+                manager.resume_background(execution_id)
+
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertIs(manager._background_futures[execution_id], queued_future)
+        self.assertTrue(
+            manager.store._read_record(execution_id).get("worker_scheduled")
+        )
+        del manager._background_futures[execution_id]
+        manager._clear_worker_scheduled(execution_id)
+        self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
+
+    def test_background_failure_falls_back_to_memory_when_persistence_fails(self):
+        manager = self.manager()
+        execution_id = "unpersisted-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("disk unavailable")
+        ):
+            manager._record_background_failure(
+                "unpersisted-error", RuntimeError("background failed"), "a" * 32
+            )
+
+        self.assertIn(
+            "RuntimeError: background failed",
+            manager._background_failures["unpersisted-error"],
+        )
+
+    def test_background_manager_guards_capacity_and_submission_failures(self):
+        manager = self.manager()
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="guarded-background"
+        )
+
+        manager._closing = True
+        with self.assertRaisesRegex(RuntimeError, "shutting down"):
+            manager._submit_background("guarded-background", resume=True, options={})
+        with self.assertRaisesRegex(RuntimeError, "shutting down"):
+            manager.resume_background("guarded-background")
+        manager._closing = False
+
+        manager._active_cancellations["guarded-background"] = threading.Event()
+        with self.assertRaises(ExecutionBusyError):
+            manager._submit_background("guarded-background", resume=True, options={})
+        manager._active_cancellations.clear()
+
+        manager._background_futures = {
+            f"queued-{index}": object()
+            for index in range(execution.MAX_BACKGROUND_EXECUTIONS)
+        }
+        with self.assertRaises(ExecutionBusyError):
+            manager._submit_background("guarded-background", resume=True, options={})
+        manager._background_futures.clear()
+
+        with patch.object(
+            manager._background_executor,
+            "submit",
+            side_effect=RuntimeError("executor rejected work"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "rejected work"):
+                manager._submit_background(
+                    "guarded-background", resume=True, options={}
+                )
+        self.assertNotIn("guarded-background", manager._active_cancellations)
+
+        manager._closing = True
+        with self.assertRaisesRegex(RuntimeError, "shutting down"):
+            manager.start_background([self.phase("phase", "phase")])
+        manager._closing = False
+        manager._background_futures = {
+            f"queued-{index}": object()
+            for index in range(execution.MAX_BACKGROUND_EXECUTIONS)
+        }
+        with self.assertRaises(ExecutionBusyError):
+            manager.start_background([self.phase("phase", "phase")])
+        manager._background_futures.clear()
+
+        manager.shutdown(0)
+
+    def test_background_worker_clears_old_error_recovers_and_resumes(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        manager.create([self.phase("phase", "phase")], execution_id="resume-background")
+        record = manager.store.load("resume-background", recover=False)
+        record["background_error"] = "old worker failure"
+        record["execution_status"] = "partial"
+        record["partial"] = True
+        manager.store.save(record)
+
+        with patch.object(
+            manager.store, "_recover_started", return_value=True
+        ) as recover:
+            manager.resume_background("resume-background")
+            deadline = time.monotonic() + 30
+            while (
+                "resume-background" in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+
+        recover.assert_called_once()
+        self.assertNotIn("resume-background", manager._background_futures)
+        self.assertEqual(
+            manager.public("resume-background")["execution_status"], "completed"
+        )
+        self.assertNotIn("background_error", manager.get("resume-background"))
+
+    def test_background_resume_restores_phase_status_when_clearing_error(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        manager.create(
+            [self.phase("phase", "phase")],
+            execution_id="clear-background-error",
+        )
+        record = manager.store.load("clear-background-error", recover=False)
+        record["background_error"] = "old worker failure"
+        record["execution_status"] = "partial"
+        record["partial"] = True
+        manager.store.save(record)
+        observed = []
+
+        def capture_record(record, **kwargs):
+            observed.append(dict(record))
+            return record
+
+        with patch.object(manager, "_run", side_effect=capture_record):
+            started = manager.resume_background("clear-background-error")
+            deadline = time.monotonic() + 30
+            while (
+                started["execution_id"] in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0]["execution_status"], "pending")
+        self.assertTrue(observed[0]["partial"])
+        self.assertNotIn("background_error", observed[0])
+        persisted = manager.store.load("clear-background-error", recover=False)
+        self.assertEqual(persisted["execution_status"], "pending")
+        self.assertTrue(persisted["partial"])
+        self.assertNotIn("background_error", persisted)
+
+    def test_synchronous_resume_clears_background_error_before_running(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "sync-clear-background-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.store.load(execution_id, recover=False)
+        record["background_error"] = "old worker failure"
+        record["execution_status"] = "partial"
+        record["partial"] = True
+        manager.store.save(record)
+        manager._background_failures[execution_id] = "old worker failure"
+        self.assertEqual(
+            manager.public(execution_id)["background_error"], "old worker failure"
+        )
+        observed = []
+
+        def run_and_validate_running(resumed, **kwargs):
+            observed.append(dict(resumed))
+            self.assertNotIn("background_error", resumed)
+            phase = resumed["phases"][0]
+            phase["status"] = "started"
+            phase["attempts"] = 1
+            manager._refresh_overall_status(resumed)
+            manager.store.save(resumed)
+            running = manager.store.load(execution_id, recover=False)
+            self.assertEqual(running["execution_status"], "running")
+            self.assertTrue(running["partial"])
+            self.assertNotIn("background_error", running)
+            phase["status"] = "completed"
+            manager._refresh_overall_status(resumed)
+            manager.store.save(resumed)
+            return resumed
+
+        with patch.object(manager, "_run", side_effect=run_and_validate_running):
+            completed = manager.resume(execution_id)
+
+        self.assertEqual(observed[0]["execution_status"], "pending")
+        self.assertTrue(observed[0]["partial"])
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertFalse(completed["partial"])
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["execution_status"], "completed")
+        self.assertFalse(persisted["partial"])
+        self.assertNotIn("background_error", persisted)
+        self.assertNotIn(execution_id, manager._background_failures)
+        self.assertNotIn("background_error", manager.public(execution_id))
+        listed = next(
+            item
+            for item in manager.list_public()
+            if item.get("execution_id") == execution_id
+        )
+        self.assertNotIn("background_error", listed)
+
+    def test_background_done_callback_records_unexpected_and_cancelled_failures(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "unexpected-background"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        failed_future = Future()
+        failed_future.set_exception(RuntimeError("callback-only failure"))
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
+        manager._background_futures["unexpected-background"] = failed_future
+        manager._active_cancellations["unexpected-background"] = cancellation_event
+
+        manager._finish_background(
+            "unexpected-background", failed_future, cancellation_event
+        )
+
+        self.assertIn(
+            "RuntimeError: callback-only failure",
+            manager.public("unexpected-background")["background_error"],
+        )
+        self.assertNotIn("unexpected-background", manager._background_futures)
+
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="cancelled-background"
+        )
+        record = manager.get("cancelled-background")
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        with manager.store.lease("cancelled-background"):
+            manager.store.reserve_checkpoint("cancelled-background", 1024)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
+        manager._background_futures["cancelled-background"] = cancelled_future
+        manager._active_cancellations["cancelled-background"] = cancellation_event
+        manager._finish_background(
+            "cancelled-background", cancelled_future, cancellation_event
+        )
+
+        cancelled = manager.public("cancelled-background")
+        self.assertEqual(cancelled["execution_status"], "interrupted")
+        self.assertFalse(
+            manager.store._reservation_path("cancelled-background").exists()
+        )
+
+        manager.create(
+            [self.phase("phase", "phase")], execution_id="cancel-save-failure"
+        )
+        record = manager.get("cancel-save-failure")
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+        with patch.object(
+            manager.store, "save", side_effect=OSError("cannot checkpoint cancellation")
+        ):
+            manager._finish_background(
+                "cancel-save-failure",
+                cancelled_future,
+                execution._BackgroundCancellation("a" * 32),
+            )
+        self.assertIn(
+            "could not be saved", manager._background_failures["cancel-save-failure"]
+        )
+
+    def test_background_shutdown_cancels_active_work_and_reports_unfinished_ids(self):
+        manager = self.manager()
+        cancellation_event = threading.Event()
+        future = Future()
+        manager._active_cancellations["unfinished"] = cancellation_event
+        manager._background_futures["unfinished"] = future
+
+        with patch.object(
+            manager._background_executor, "shutdown"
+        ) as executor_shutdown:
+            report = manager.shutdown(0)
+
+        self.assertTrue(cancellation_event.is_set())
+        self.assertEqual(report["unfinished_execution_ids"], ["unfinished"])
+        executor_shutdown.assert_called_once_with(wait=False, cancel_futures=True)
+
+    def test_shutdown_waits_for_background_resume_submission(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "background-resume-shutdown-submission"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        slow_future = Future()
+        manager._active_cancellations["slow-background"] = threading.Event()
+        manager._background_futures["slow-background"] = slow_future
+
+        worker_entered = threading.Event()
+        worker_release = threading.Event()
+        shutdown_waiting = threading.Event()
+        shutdown_reports = []
+        shutdown_errors = []
+
+        class ObservableRetirementLock:
+            def __init__(self):
+                self._lock = threading.RLock()
+                self._owner = None
+
+            def __enter__(self):
+                current_thread = threading.current_thread()
+                if self._owner is not None and self._owner is not current_thread:
+                    shutdown_waiting.set()
+                self._lock.acquire()
+                if self._owner is None:
+                    self._owner = current_thread
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                self._lock.release()
+                if not self._lock._is_owned():
+                    self._owner = None
+
+        original_lock = manager._retirement_lock
+        original_reserve = manager._reserve_background_resume
+        original_submit = manager._background_executor.submit
+        manager._retirement_lock = ObservableRetirementLock()
+        shutdown_thread = None
+
+        def run_shutdown():
+            try:
+                shutdown_reports.append(manager.shutdown(0))
+            except BaseException as exc:
+                shutdown_errors.append(exc)
+
+        def reserve_then_start_shutdown(*args, **kwargs):
+            nonlocal shutdown_thread
+            original_reserve(*args, **kwargs)
+            shutdown_thread = threading.Thread(
+                target=run_shutdown, name="shutdown-race"
+            )
+            shutdown_thread.start()
+            self.assertTrue(shutdown_waiting.wait(timeout=5))
+
+        def blocked_run(record, **kwargs):
+            worker_entered.set()
+            self.assertTrue(worker_release.wait(timeout=5))
+            return record
+
+        def submit_and_wait_for_worker(worker):
+            future = original_submit(worker)
+            self.assertTrue(worker_entered.wait(timeout=5))
+            return future
+
+        try:
+            with (
+                patch.object(manager, "_run", side_effect=blocked_run),
+                patch.object(
+                    manager,
+                    "_reserve_background_resume",
+                    side_effect=reserve_then_start_shutdown,
+                ),
+                patch.object(
+                    manager._background_executor,
+                    "submit",
+                    side_effect=submit_and_wait_for_worker,
+                ),
+            ):
+                manager.resume_background(execution_id)
+
+            deadline = time.monotonic() + 5
+            while not shutdown_reports and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertFalse(shutdown_errors)
+            self.assertEqual(len(shutdown_reports), 1)
+            report = shutdown_reports[0]
+            self.assertEqual(
+                set(report["unfinished_execution_ids"]),
+                {"slow-background", execution_id},
+            )
+
+            resumed_future = manager._background_futures[execution_id]
+            worker_release.set()
+            resumed_future.result(timeout=5)
+            deadline = time.monotonic() + 5
+            while execution_id in manager._background_futures and (
+                time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            self.assertNotIn(execution_id, manager._background_futures)
+        finally:
+            worker_release.set()
+            if shutdown_thread is not None:
+                shutdown_thread.join(timeout=5)
+            manager._retirement_lock = original_lock
+
+    def test_cancel_request_reports_active_and_inactive_executions(self):
+        manager = self.manager()
+        manager.create([self.phase("phase", "phase")], execution_id="cancel-request")
+        cancellation_event = threading.Event()
+        manager._active_cancellations["cancel-request"] = cancellation_event
+
+        active = manager.request_cancel("cancel-request")
+        self.assertTrue(cancellation_event.is_set())
+        self.assertTrue(active["execution_in_progress"])
+        self.assertTrue(active["cancellation_requested"])
+
+        manager._active_cancellations.clear()
+        inactive = manager.request_cancel("cancel-request")
+        self.assertFalse(inactive["cancellation_requested"])

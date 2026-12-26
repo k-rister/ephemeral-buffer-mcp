@@ -4,6 +4,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Split the oversized server and execution test suites into focused modules,
+  decompose the capture engine and agent A/B benchmark into cohesive modules,
+  and expand strict mypy coverage to seven protocol and payload contract
+  modules, including `response_formatting.py`.
 - Add typed MCP output contracts and version `1` payload schemas to
   `capture_text`, `capture_file`, `execute_and_capture`,
   `consolidate_captures`, and `clear_captures`. Their oversized MCP responses

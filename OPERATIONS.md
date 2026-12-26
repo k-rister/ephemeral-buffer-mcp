@@ -8,7 +8,8 @@ running `ephemeral-buffer` outside of a local development session.
 Run tests from an active EB shell through `scripts/with-test-env.sh`:
 
 ```bash
-EPHEMERAL_TEST_EMBEDDINGS=1 ./scripts/with-test-env.sh .venv/bin/python -m unittest tests.unit.test_server
+EPHEMERAL_TEST_EMBEDDINGS=1 ./scripts/with-test-env.sh .venv/bin/python -m unittest \
+  tests.unit.test_server_socket tests.unit.test_server_startup tests.unit.test_server_tools
 ```
 
 The wrapper replaces inherited session, socket, execution-state, metrics, and

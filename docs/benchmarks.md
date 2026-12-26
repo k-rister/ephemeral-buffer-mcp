@@ -360,6 +360,13 @@ unavailable. Treat the recommendations as synthetic benchmark guidance and
 repeat the evaluation with representative agent tasks before generalizing the
 results.
 
+Internally, `benchmarks/benchmark_agent_ab.py` is the compatibility facade and
+CLI entry point. Schedule schemas and record validation live in
+`benchmark_agent_ab_schema.py`; schedule generation and powered-design logic
+live in `benchmark_agent_ab_design.py`; summary statistics live in
+`benchmark_agent_ab_summary.py`; and `benchmark_agent_ab_runner.py` composes
+the operations behind the CLI.
+
 For an end-to-end coding-agent evaluation, generate a counterbalanced,
 privacy-safe schedule. By default, it uses five repetitions per task and mode,
 runs in one shot, and is labeled exploratory. Exploratory results do not carry

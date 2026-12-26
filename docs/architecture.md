@@ -123,10 +123,12 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 - `config.py` — resolves environment-backed settings, session identity, and
   durable execution state paths.
 - `admission.py` — bounds active and queued MCP tool and socket work.
-- `engine.py` — ingests and retains captures, classifies content, and supports
-  lexical and optional semantic search and indexing. It resolves semantic
-  settings into an immutable configuration and implements the typed capture
-  store used by the coordinator while retaining ownership of capture lifetimes.
+- `engine/` — ingests and retains captures, classifies content, and supports
+  lexical and optional semantic search and indexing. `common.py` owns shared
+  constants and helpers; `captures.py` owns the bounded capture store;
+  `lexical.py`, `semantic.py`, and `hybrid.py` implement search seams;
+  `manager.py` composes them behind `EphemeralEngine`; and `__init__.py`
+  preserves the public engine import surface.
 - `semantic_index.py` — coordinates embedding inference, semantic indexing,
   prefetch, and bounded indexing jobs for retained captures. It owns semantic
   configuration and scheduler state behind `SemanticIndexConfig` and the
@@ -235,8 +237,8 @@ The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
 
 ## Static type checking
 
-CI runs mypy 2.4.1 on the six protocol and payload contract modules selected
-for the initial pilot:
+CI runs mypy 2.4.1 on the seven protocol and payload contract modules in the
+current allowlist:
 
 - `tools/payloads.py`
 - `mcp_response.py` (compatibility aliases)
@@ -244,6 +246,10 @@ for the initial pilot:
 - `socket_protocol.py`
 - `tools/registry.py`
 - `tools/execution.py`
+- `response_formatting.py`
+
+The next candidates are `response_limits.py`, `response_budgets.py`, and
+`schema_versions.py`.
 
 The checker uses the Pydantic plugin and strict contract checks. Calls to and
 decoration by still-untyped orchestration glue outside the allowlist are
@@ -252,8 +258,6 @@ remain authoritative at trust boundaries.
 
 Expand the allowlist one module at a time, preferring low annotation debt and
 direct contract adjacency, and require the current entries to remain clean.
-The next candidates are `response_formatting.py`, `response_budgets.py`, and
-`schema_versions.py`.
 
 ## Admission and storage bounds
 

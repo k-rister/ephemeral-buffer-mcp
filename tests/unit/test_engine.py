@@ -63,6 +63,114 @@ from ephemeral_buffer_mcp.engine import (
 from ephemeral_buffer_mcp.schema_versions import CAPTURE_SUMMARY_SCHEMA_VERSION
 
 
+LEGACY_ENGINE_EXPORTS = frozenset(
+    {
+        "Any",
+        "BENIGN_SIGNAL_RE",
+        "CAPTURE_REJECTION_REASONS",
+        "CAPTURE_REMOVAL_REASONS",
+        "CAPTURE_SLICE_SEGMENT_MAX_BYTES",
+        "CAPTURE_SUMMARY_SCHEMA_VERSION",
+        "CONFLICT_END_RE",
+        "CONFLICT_SEPARATOR_RE",
+        "CONFLICT_START_RE",
+        "CONSOLIDATED_CAPTURE_SCHEMA_VERSION",
+        "Callable",
+        "Capture",
+        "CaptureDiagnostics",
+        "CaptureView",
+        "Chunk",
+        "ContextManager",
+        "Counter",
+        "DIFF_GIT_RE",
+        "DIFF_PATH_TOKEN_RE",
+        "Dict",
+        "EphemeralEngine",
+        "GitPathDecodeError",
+        "HUNK_RE",
+        "HYBRID_LEXICAL_WEIGHT",
+        "LOGGER",
+        "LOG_SIGNAL_PATTERNS",
+        "List",
+        "LocalMetrics",
+        "MAX_CAPTURE_EVICTION_DETAILS",
+        "MAX_CAPTURE_LIST_LIMIT",
+        "MAX_CAPTURE_SLICE_CONTENT_BYTES",
+        "MAX_SEARCH_CONTEXT_LINES",
+        "MAX_SEARCH_TOP_K",
+        "MAX_STRUCTURED_METRICS_BYTES",
+        "Mapping",
+        "MappingProxyType",
+        "NONZERO_TEST_FAILURE_RE",
+        "Optional",
+        "OrderedDict",
+        "PREVIEW_MAX_BYTES",
+        "PREVIEW_TRUNCATION_MARKER",
+        "SEARCH_MATCH_CONTEXT_MAX_BYTES",
+        "SEARCH_MATCH_SNIPPET_MAX_BYTES",
+        "SEARCH_MODES",
+        "SEARCH_SNIPPET_MAX_BYTES",
+        "SEARCH_SNIPPET_TRUNCATION_MARKER",
+        "SUCCESS_TEST_RE",
+        "SemanticBackendUnavailableError",
+        "SemanticCaptureLease",
+        "SemanticIndexBudgetExceededError",
+        "SemanticIndexConfig",
+        "SemanticIndexCoordinator",
+        "SettingsSnapshot",
+        "TOKEN_ESTIMATE_BYTES_PER_TOKEN",
+        "Tuple",
+        "admission_snapshot",
+        "base64",
+        "binascii",
+        "cast",
+        "copy",
+        "dataclass",
+        "detect_content_type",
+        "detect_signals",
+        "estimate_tokens",
+        "estimate_tokens_from_bytes",
+        "field",
+        "get_logger",
+        "hashlib",
+        "hmac",
+        "json",
+        "load_settings",
+        "log_event",
+        "logging",
+        "math",
+        "normalize_structured_metrics",
+        "os",
+        "parse_unified_diff",
+        "process_peak_rss_bytes",
+        "process_rss_bytes",
+        "re",
+        "secrets",
+        "semantic_index",
+        "sqlite3",
+        "sqlite_fts5_available",
+        "synchronized",
+        "sys",
+        "threading",
+        "time",
+        "unicodedata",
+        "uuid",
+        "wraps",
+    }
+)
+
+PRIVATE_ENGINE_HELPERS = frozenset(
+    {
+        "_CaptureState",
+        "_bounded_join_lines",
+        "_bounded_preview",
+        "_decode_git_path",
+        "_parse_git_diff_paths",
+        "_parse_unified_file_path",
+    }
+)
+
+
 def _semantic_index_threads():
     """Return the live on-demand semantic index pool threads, by their public names."""
     return {
@@ -70,6 +178,23 @@ def _semantic_index_threads():
         for thread in threading.enumerate()
         if thread.name.startswith("semantic-index")
     }
+
+
+class TestEngineCompatibility(unittest.TestCase):
+    def test_all_matches_legacy_surface(self):
+        self.assertEqual(set(engine_module.__all__), LEGACY_ENGINE_EXPORTS)
+
+    def test_wildcard_import_matches_legacy_surface(self):
+        namespace = {}
+        exec("from ephemeral_buffer_mcp.engine import *", namespace)
+        self.assertEqual(set(namespace) - {"__builtins__"}, LEGACY_ENGINE_EXPORTS)
+
+    def test_private_helpers_remain_directly_importable(self):
+        for name in PRIVATE_ENGINE_HELPERS:
+            with self.subTest(name=name):
+                self.assertTrue(hasattr(engine_module, name))
+
+        self.assertFalse(PRIVATE_ENGINE_HELPERS & set(engine_module.__all__))
 
 
 class TestEngineClassification(unittest.TestCase):
@@ -166,7 +291,9 @@ class TestEngineClassification(unittest.TestCase):
     def test_auto_detection_does_not_parse_large_non_diff_content(self):
         lines = ["ordinary command output without diff markers"] * 1000
 
-        with patch("ephemeral_buffer_mcp.engine.parse_unified_diff") as parse_diff:
+        with patch(
+            "ephemeral_buffer_mcp.engine.common.parse_unified_diff"
+        ) as parse_diff:
             content_type, diff_meta = detect_content_type(lines)
 
         parse_diff.assert_not_called()
@@ -176,7 +303,9 @@ class TestEngineClassification(unittest.TestCase):
     def test_auto_detection_uses_diff_like_label_without_full_parse(self):
         lines = ["ordinary command output"] * 1000
 
-        with patch("ephemeral_buffer_mcp.engine.parse_unified_diff") as parse_diff:
+        with patch(
+            "ephemeral_buffer_mcp.engine.common.parse_unified_diff"
+        ) as parse_diff:
             content_type, diff_meta = detect_content_type(lines, label="git diff")
 
         parse_diff.assert_not_called()
@@ -1205,7 +1334,10 @@ STEP 3: Summary
 
         with (
             patch.object(engine, "search_bm25", return_value=[(0, 1.0)]),
-            patch("ephemeral_buffer_mcp.engine.SEARCH_MATCH_CONTEXT_MAX_BYTES", 10),
+            patch(
+                "ephemeral_buffer_mcp.engine.hybrid.SEARCH_MATCH_CONTEXT_MAX_BYTES",
+                10,
+            ),
         ):
             too_small = engine.search(
                 "needle",
@@ -1317,7 +1449,8 @@ STEP 3: Summary
         summary_thread = threading.Thread(target=summarize)
         list_thread = threading.Thread(target=list_captures)
         with patch(
-            "ephemeral_buffer_mcp.engine.detect_signals", side_effect=blocked_detector
+            "ephemeral_buffer_mcp.engine.captures.detect_signals",
+            side_effect=blocked_detector,
         ):
             summary_thread.start()
             self.assertTrue(scan_started.wait(timeout=1))
@@ -1826,7 +1959,7 @@ STEP 3: Summary
 
         # Refresh Run 1 so Run 2 becomes the least recently used capture.
         self.engine.get_summary(initial_captures[0].capture_id)
-        with patch("ephemeral_buffer_mcp.engine.log_event") as logged_events:
+        with patch("ephemeral_buffer_mcp.engine.captures.log_event") as logged_events:
             self.engine._ingest_state("Content for run 4\nDone 4", label="Run 4")
             self.engine._ingest_state("Content for run 5\nDone 5", label="Run 5")
 
@@ -2304,7 +2437,7 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
             embedding_warmup=False,
         )
         first = engine._ingest_state("a" * 30, label="first")
-        with patch("ephemeral_buffer_mcp.engine.log_event") as logged_events:
+        with patch("ephemeral_buffer_mcp.engine.captures.log_event") as logged_events:
             second, summary = engine.ingest_with_summary("b" * 30, label="second")
 
         self.assertNotIn(first.capture_id, engine._captures)
@@ -3982,7 +4115,7 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
                 return BrokenCursor()
 
         capture.fts_conn = BrokenConnection()
-        with patch.object(engine_module, "log_event") as log_event:
+        with patch.object(engine_module.lexical, "log_event") as log_event:
             results = engine.search_bm25(capture, "searchable")
 
         self.assertEqual(results[0][0], 0)
@@ -3997,7 +4130,8 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
     def test_python_lexical_fallback_preserves_token_matches(self):
         with patch(
-            "ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False
+            "ephemeral_buffer_mcp.engine.captures.sqlite_fts5_available",
+            return_value=False,
         ):
             engine = self._new_engine(max_captures=1)
             capture = engine._ingest_state(
@@ -4016,7 +4150,8 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
     def test_python_lexical_fallback_ignores_diacritics(self):
         with patch(
-            "ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False
+            "ephemeral_buffer_mcp.engine.captures.sqlite_fts5_available",
+            return_value=False,
         ):
             engine = self._new_engine(max_captures=1)
             capture = engine._ingest_state("café connection failed", label="diacritics")
@@ -4031,7 +4166,7 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         for fts5_available in backend_modes:
             with self.subTest(fts5_available=fts5_available):
                 with patch(
-                    "ephemeral_buffer_mcp.engine.sqlite_fts5_available",
+                    "ephemeral_buffer_mcp.engine.captures.sqlite_fts5_available",
                     return_value=fts5_available,
                 ):
                     engine = self._new_engine(max_captures=1)
@@ -4056,7 +4191,7 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         for fts5_available in backend_modes:
             with self.subTest(fts5_available=fts5_available):
                 with patch(
-                    "ephemeral_buffer_mcp.engine.sqlite_fts5_available",
+                    "ephemeral_buffer_mcp.engine.captures.sqlite_fts5_available",
                     return_value=fts5_available,
                 ):
                     engine = self._new_engine(max_captures=1)
@@ -4145,7 +4280,8 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
 
     def test_fallback_query_syntax_remains_tokenized_as_text(self):
         with patch(
-            "ephemeral_buffer_mcp.engine.sqlite_fts5_available", return_value=False
+            "ephemeral_buffer_mcp.engine.captures.sqlite_fts5_available",
+            return_value=False,
         ):
             engine = self._new_engine(max_captures=1)
             capture = engine._ingest_state("database_connection", label="query-syntax")
