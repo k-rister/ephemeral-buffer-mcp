@@ -11,6 +11,7 @@ from unittest.mock import Mock, call, patch
 from scripts.dependency_audit import (
     DEFAULT_EXCEPTIONS,
     EDITABLE_SKIP_REASON,
+    check_runtime_imports,
     exceptions_for_python,
     load_exceptions,
     main,
@@ -20,6 +21,180 @@ from scripts.dependency_audit import (
 
 
 class TestDependencyAudit(unittest.TestCase):
+    def test_runtime_imports_map_to_declared_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "pyproject.toml"
+            package = root / "src" / "example_package"
+            package.mkdir(parents=True)
+            project.write_text(
+                "\n".join(
+                    [
+                        "[project]",
+                        'name = "example-package"',
+                        'dependencies = ["anyio>=4.9,<5"]',
+                        "[project.optional-dependencies]",
+                        'semantic = ["huggingface-hub>=0.20,<3"]',
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (package / "__init__.py").write_text(
+                "\n".join(
+                    [
+                        "from __future__ import annotations",
+                        "import anyio",
+                        "from huggingface_hub import snapshot_download",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(check_runtime_imports(project, package), [])
+
+    def test_runtime_import_audit_ignores_audited_package_imports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "pyproject.toml"
+            package = root / "src" / "example_package"
+            package.mkdir(parents=True)
+            project.write_text(
+                '[project]\nname = "example-package"\ndependencies = ["anyio>=4.9,<5"]\n',
+                encoding="utf-8",
+            )
+            (package / "__init__.py").write_text(
+                "import anyio\nimport example_package\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(check_runtime_imports(project, package), [])
+
+    def test_runtime_import_audit_rejects_undeclared_imports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "pyproject.toml"
+            package = root / "src" / "example_package"
+            package.mkdir(parents=True)
+            project.write_text(
+                '[project]\nname = "example-package"\ndependencies = []\n',
+                encoding="utf-8",
+            )
+            (package / "__init__.py").write_text(
+                "import anyio\n",
+                encoding="utf-8",
+            )
+
+            errors = check_runtime_imports(project, package)
+
+            self.assertEqual(
+                errors,
+                ["Runtime import 'anyio' is not declared in pyproject.toml"],
+            )
+
+    def test_runtime_import_audit_maps_overridden_import_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "pyproject.toml"
+            package = root / "src" / "example_package"
+            package.mkdir(parents=True)
+            project.write_text(
+                "\n".join(
+                    [
+                        "[project]",
+                        'name = "example-package"',
+                        "dependencies = [",
+                        '    "pillow>=11,<12",',
+                        '    "python-dateutil>=2.9,<3",',
+                        '    "pyyaml>=6,<7",',
+                        "]",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (package / "__init__.py").write_text(
+                "\n".join(
+                    [
+                        "from dateutil import parser",
+                        "from PIL import Image",
+                        "import yaml",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(check_runtime_imports(project, package), [])
+
+    def test_runtime_import_audit_still_requires_overridden_distribution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "pyproject.toml"
+            package = root / "src" / "example_package"
+            package.mkdir(parents=True)
+            project.write_text(
+                '[project]\nname = "example-package"\ndependencies = []\n',
+                encoding="utf-8",
+            )
+            (package / "__init__.py").write_text(
+                "import yaml\n",
+                encoding="utf-8",
+            )
+
+            errors = check_runtime_imports(project, package)
+
+            self.assertEqual(
+                errors,
+                ["Runtime import 'yaml' is not declared in pyproject.toml"],
+            )
+
+    def test_runtime_import_audit_fails_closed_for_invalid_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "pyproject.toml"
+            file_package = root / "src" / "example_package.py"
+            empty_package = root / "src" / "empty_package"
+            project.write_text(
+                '[project]\nname = "example-package"\ndependencies = []\n',
+                encoding="utf-8",
+            )
+            file_package.parent.mkdir(parents=True)
+            file_package.write_text("", encoding="utf-8")
+            empty_package.mkdir(parents=True)
+            cases = {
+                "missing": (
+                    root / "src" / "missing_package",
+                    "Runtime package directory is missing or not a directory: "
+                    f"{root / 'src' / 'missing_package'}",
+                ),
+                "file": (
+                    file_package,
+                    "Runtime package directory is missing or not a directory: "
+                    f"{file_package}",
+                ),
+                "empty": (
+                    empty_package,
+                    f"Runtime package contains no Python source files: {empty_package}",
+                ),
+            }
+
+            for label, (package, expected_error) in cases.items():
+                with self.subTest(case=label):
+                    self.assertEqual(
+                        check_runtime_imports(project, package),
+                        [expected_error],
+                    )
+
+    def test_metadata_only_mode_skips_pip_audit(self):
+        argv = ["dependency_audit.py", "--metadata-only"]
+        with (
+            patch("scripts.dependency_audit.run_audit") as audit,
+            patch("scripts.dependency_audit.check_runtime_imports", return_value=[]),
+            patch("sys.argv", argv),
+        ):
+            result = main()
+
+        self.assertEqual(result, 0)
+        audit.assert_not_called()
+
     def test_exception_policy_is_empty_for_supported_python_versions(self):
         exceptions = load_exceptions(DEFAULT_EXCEPTIONS)
 

@@ -1252,6 +1252,23 @@ diagnostics report.
 Releases are distributed as GitHub Actions artifacts and, once the trusted
 publishers are configured, PyPI distributions.
 
+### Dependency and SDK compatibility audit
+
+Before a release, run the metadata-only dependency audit:
+
+```bash
+python scripts/dependency_audit.py --metadata-only
+```
+
+This check parses runtime imports, maps them to declared dependencies in
+`pyproject.toml`, and fails on an undeclared direct import. It does not
+validate package versions. `scripts/release_checks.py` enforces the exact base
+runtime dependency list, including the intentional `urllib3>=2.8.0`
+transitive security floor. The
+`mcp-sdk-compatibility` workflow tests both the pinned runtime SDK and the
+newest supported `2.x` release on Python 3.11 and 3.12; do not relax the runtime
+pin until all four matrix lanes pass.
+
 Before cutting a release, collect the benchmark and agent A/B bundle against
 the previous release from a clean candidate checkout:
 

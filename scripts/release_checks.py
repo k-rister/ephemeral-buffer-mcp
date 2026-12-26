@@ -148,6 +148,7 @@ def validate_distribution_metadata(
     if core.get("dependencies") != [
         "anyio>=4.9,<5",
         "mcp==2.3.0",
+        "pydantic>=2.11,<3",
         "urllib3>=2.8.0",
     ]:
         raise ReleaseCheckError(

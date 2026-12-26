@@ -7,14 +7,12 @@
         "execution_id": {
           "maxUtf8Bytes": 256,
           "minLength": 1,
-          "title": "Execution Id",
           "type": "string"
         }
       },
       "required": [
         "execution_id"
       ],
-      "title": "cancel_executionArguments",
       "type": "object"
     }
   },
@@ -24,12 +22,10 @@
     "inputSchema": {
       "properties": {
         "file_path": {
-          "title": "File Path",
           "type": "string"
         },
         "label": {
           "default": "",
-          "title": "Label",
           "type": "string"
         },
         "content_type": {
@@ -40,7 +36,6 @@
             "log",
             "text"
           ],
-          "title": "Content Type",
           "type": "string"
         },
         "max_bytes": {
@@ -52,8 +47,7 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Max Bytes"
+          "default": null
         },
         "structured_metrics": {
           "anyOf": [
@@ -65,14 +59,12 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Structured Metrics"
+          "default": null
         }
       },
       "required": [
         "file_path"
       ],
-      "title": "capture_fileArguments",
       "type": "object"
     }
   },
@@ -82,12 +74,10 @@
     "inputSchema": {
       "properties": {
         "content": {
-          "title": "Content",
           "type": "string"
         },
         "label": {
           "default": "",
-          "title": "Label",
           "type": "string"
         },
         "content_type": {
@@ -98,7 +88,6 @@
             "log",
             "text"
           ],
-          "title": "Content Type",
           "type": "string"
         },
         "structured_metrics": {
@@ -111,14 +100,12 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Structured Metrics"
+          "default": null
         }
       },
       "required": [
         "content"
       ],
-      "title": "capture_textArguments",
       "type": "object"
     }
   },
@@ -129,11 +116,9 @@
       "properties": {
         "capture_id": {
           "default": "all",
-          "title": "Capture Id",
           "type": "string"
         }
       },
-      "title": "clear_capturesArguments",
       "type": "object"
     }
   },
@@ -154,17 +139,14 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Capture Ids"
+          "default": null
         },
         "label": {
           "default": "consolidated captures",
-          "title": "Label",
           "type": "string"
         },
         "max_captures": {
           "default": 25,
-          "title": "Max Captures",
           "type": "integer"
         },
         "max_bytes": {
@@ -176,11 +158,9 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Max Bytes"
+          "default": null
         }
       },
-      "title": "consolidate_capturesArguments",
       "type": "object"
     }
   },
@@ -190,7 +170,6 @@
     "inputSchema": {
       "properties": {
         "command": {
-          "title": "Command",
           "type": "string"
         },
         "cwd": {
@@ -202,12 +181,10 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Cwd"
+          "default": null
         },
         "label": {
           "default": "",
-          "title": "Label",
           "type": "string"
         },
         "content_type": {
@@ -218,7 +195,6 @@
             "log",
             "text"
           ],
-          "title": "Content Type",
           "type": "string"
         },
         "max_output_bytes": {
@@ -230,8 +206,7 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Max Output Bytes"
+          "default": null
         },
         "timeout_seconds": {
           "anyOf": [
@@ -242,8 +217,7 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Timeout Seconds"
+          "default": null
         },
         "structured_metrics": {
           "anyOf": [
@@ -255,14 +229,12 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Structured Metrics"
+          "default": null
         }
       },
       "required": [
         "command"
       ],
-      "title": "execute_and_captureArguments",
       "type": "object"
     }
   },
@@ -271,7 +243,6 @@
     "description": "Return aggregate capture, admission, accounting, and process RSS metrics.",
     "inputSchema": {
       "properties": {},
-      "title": "get_buffer_statsArguments",
       "type": "object"
     }
   },
@@ -283,18 +254,15 @@
         "start_line": {
           "description": "First 1-indexed line to include.",
           "minimum": 1,
-          "title": "Start Line",
           "type": "integer"
         },
         "end_line": {
           "description": "Last 1-indexed line to include; use a narrow range for a small excerpt.",
           "minimum": 1,
-          "title": "End Line",
           "type": "integer"
         },
         "capture_id": {
           "default": "latest",
-          "title": "Capture Id",
           "type": "string"
         },
         "max_bytes": {
@@ -302,7 +270,6 @@
           "description": "Total JSON response byte budget; an integer from 4096 through 65536. Use a narrower line range, not a small byte budget, to request a short excerpt.",
           "maximum": 65536,
           "minimum": 4096,
-          "title": "Max Bytes",
           "type": "integer"
         },
         "cursor": {
@@ -315,15 +282,13 @@
             }
           ],
           "default": null,
-          "description": "Opaque next_cursor from the previous response for the same capture and line range; omit on the first page.",
-          "title": "Cursor"
+          "description": "Opaque next_cursor from the previous response for the same capture and line range; omit on the first page."
         }
       },
       "required": [
         "start_line",
         "end_line"
       ],
-      "title": "get_capture_sliceArguments",
       "type": "object"
     }
   },
@@ -334,16 +299,13 @@
       "properties": {
         "capture_id": {
           "default": "latest",
-          "title": "Capture Id",
           "type": "string"
         },
         "include_previews": {
           "default": false,
-          "title": "Include Previews",
           "type": "boolean"
         }
       },
-      "title": "get_capture_summaryArguments",
       "type": "object"
     }
   },
@@ -355,19 +317,16 @@
         "execution_id": {
           "maxUtf8Bytes": 256,
           "minLength": 1,
-          "title": "Execution Id",
           "type": "string"
         },
         "include_output": {
           "default": false,
-          "title": "Include Output",
           "type": "boolean"
         }
       },
       "required": [
         "execution_id"
       ],
-      "title": "get_executionArguments",
       "type": "object"
     }
   },
@@ -376,7 +335,6 @@
     "description": "Report durable storage diagnostics and active/queued background execution counts.",
     "inputSchema": {
       "properties": {},
-      "title": "get_execution_capacityArguments",
       "type": "object"
     }
   },
@@ -388,7 +346,6 @@
         "execution_id": {
           "maxUtf8Bytes": 256,
           "minLength": 1,
-          "title": "Execution Id",
           "type": "string"
         },
         "phase_name": {
@@ -402,28 +359,24 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Phase Name"
+          "default": null
         },
         "offset": {
           "default": 0,
           "description": "UTF-8 byte offset when paging one phase",
           "minimum": 0,
-          "title": "Offset",
           "type": "integer"
         },
         "max_bytes": {
           "default": 8192,
           "maximum": 8192,
           "minimum": 512,
-          "title": "Max Bytes",
           "type": "integer"
         }
       },
       "required": [
         "execution_id"
       ],
-      "title": "get_execution_outputArguments",
       "type": "object"
     }
   },
@@ -432,7 +385,6 @@
     "description": "Returns opt-in runtime metadata without exposing captured content.",
     "inputSchema": {
       "properties": {},
-      "title": "get_runtime_diagnosticsArguments",
       "type": "object"
     }
   },
@@ -450,11 +402,9 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Since"
+          "default": null
         }
       },
-      "title": "get_usage_metricsArguments",
       "type": "object"
     }
   },
@@ -467,7 +417,6 @@
           "default": 25,
           "maximum": 25,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "cursor": {
@@ -479,11 +428,9 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Cursor"
+          "default": null
         }
       },
-      "title": "list_capturesArguments",
       "type": "object"
     }
   },
@@ -496,17 +443,14 @@
           "default": 20,
           "maximum": 100,
           "minimum": 1,
-          "title": "Limit",
           "type": "integer"
         },
         "offset": {
           "default": 0,
           "minimum": 0,
-          "title": "Offset",
           "type": "integer"
         }
       },
-      "title": "list_executionsArguments",
       "type": "object"
     }
   },
@@ -516,7 +460,6 @@
     "inputSchema": {
       "properties": {
         "command": {
-          "title": "Command",
           "type": "string"
         },
         "cwd": {
@@ -528,14 +471,12 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Cwd"
+          "default": null
         }
       },
       "required": [
         "command"
       ],
-      "title": "preflight_commandArguments",
       "type": "object"
     }
   },
@@ -547,24 +488,20 @@
         "execution_id": {
           "maxUtf8Bytes": 256,
           "minLength": 1,
-          "title": "Execution Id",
           "type": "string"
         },
         "retry_failed": {
           "default": false,
-          "title": "Retry Failed",
           "type": "boolean"
         },
         "confirm_unsafe": {
           "default": false,
-          "title": "Confirm Unsafe",
           "type": "boolean"
         }
       },
       "required": [
         "execution_id"
       ],
-      "title": "resume_executionArguments",
       "type": "object"
     }
   },
@@ -579,7 +516,6 @@
           },
           "maxItems": 20,
           "minItems": 1,
-          "title": "Execution Ids",
           "type": "array"
         },
         "archive_path": {
@@ -592,19 +528,16 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Archive Path"
+          "default": null
         },
         "dry_run": {
           "default": true,
-          "title": "Dry Run",
           "type": "boolean"
         }
       },
       "required": [
         "execution_ids"
       ],
-      "title": "retire_executionsArguments",
       "type": "object"
     }
   },
@@ -615,7 +548,6 @@
       "properties": {
         "query": {
           "description": "Search text; at most 1,024 UTF-8 bytes.",
-          "title": "Query",
           "type": "string"
         },
         "mode": {
@@ -625,34 +557,29 @@
             "bm25",
             "semantic"
           ],
-          "title": "Mode",
           "type": "string"
         },
         "capture_id": {
           "default": "latest",
           "description": "Capture ID from the current in-memory buffer; defaults to latest. Use list_captures for current IDs.",
-          "title": "Capture Id",
           "type": "string"
         },
         "top_k": {
           "default": 5,
           "maximum": 20,
           "minimum": 1,
-          "title": "Top K",
           "type": "integer"
         },
         "context_lines": {
           "default": 3,
           "maximum": 100,
           "minimum": 0,
-          "title": "Context Lines",
           "type": "integer"
         }
       },
       "required": [
         "query"
       ],
-      "title": "search_captureArguments",
       "type": "object"
     }
   },
@@ -662,14 +589,12 @@
     "inputSchema": {
       "properties": {
         "max_indexed_chunks": {
-          "title": "Max Indexed Chunks",
           "type": "integer"
         }
       },
       "required": [
         "max_indexed_chunks"
       ],
-      "title": "set_semantic_index_budgetArguments",
       "type": "object"
     }
   },
@@ -685,13 +610,11 @@
             "name": {
               "maxUtf8Bytes": 256,
               "minLength": 1,
-              "title": "Name",
               "type": "string"
             },
             "command": {
               "maxUtf8Bytes": 16384,
               "minLength": 1,
-              "title": "Command",
               "type": "string"
             },
             "cwd": {
@@ -705,8 +628,7 @@
                 }
               ],
               "default": null,
-              "maxUtf8Bytes": 4096,
-              "title": "Cwd"
+              "maxUtf8Bytes": 4096
             },
             "timeout_seconds": {
               "anyOf": [
@@ -718,8 +640,7 @@
                   "type": "null"
                 }
               ],
-              "default": null,
-              "title": "Timeout Seconds"
+              "default": null
             },
             "max_output_bytes": {
               "anyOf": [
@@ -731,13 +652,11 @@
                   "type": "null"
                 }
               ],
-              "default": null,
-              "title": "Max Output Bytes"
+              "default": null
             },
             "structured_metrics": {
               "additionalProperties": true,
               "maxJsonBytes": 16384,
-              "title": "Structured Metrics",
               "type": "object"
             },
             "side_effects": {
@@ -746,7 +665,6 @@
                 "none",
                 "unsafe"
               ],
-              "title": "Side Effects",
               "type": "string"
             },
             "unsafe_side_effects": {
@@ -758,8 +676,7 @@
                   "type": "null"
                 }
               ],
-              "default": null,
-              "title": "Unsafe Side Effects"
+              "default": null
             },
             "idempotency_key": {
               "anyOf": [
@@ -772,15 +689,13 @@
                 }
               ],
               "default": null,
-              "maxUtf8Bytes": 256,
-              "title": "Idempotency Key"
+              "maxUtf8Bytes": 256
             }
           },
           "required": [
             "name",
             "command"
           ],
-          "title": "ExecutionPhaseInput",
           "type": "object"
         }
       },
@@ -791,7 +706,6 @@
           },
           "maxItems": 64,
           "minItems": 1,
-          "title": "Phases",
           "type": "array"
         },
         "execution_id": {
@@ -805,13 +719,11 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Execution Id"
+          "default": null
         },
         "label": {
           "default": "",
           "maxUtf8Bytes": 1024,
-          "title": "Label",
           "type": "string"
         },
         "resume_policy": {
@@ -820,7 +732,6 @@
             "safe",
             "allow-unsafe"
           ],
-          "title": "Resume Policy",
           "type": "string"
         },
         "cwd": {
@@ -833,8 +744,7 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Cwd"
+          "default": null
         },
         "timeout_seconds": {
           "anyOf": [
@@ -846,8 +756,7 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Timeout Seconds"
+          "default": null
         },
         "max_output_bytes": {
           "anyOf": [
@@ -859,14 +768,12 @@
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Max Output Bytes"
+          "default": null
         }
       },
       "required": [
         "phases"
       ],
-      "title": "start_executionArguments",
       "type": "object"
     }
   }

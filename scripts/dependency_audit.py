@@ -1,17 +1,111 @@
-"""Run pip-audit with the repository's narrowly scoped temporary exception."""
+"""Run pip-audit and runtime import/dependency consistency checks."""
 
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EXCEPTIONS = REPOSITORY_ROOT / ".github" / "dependency-audit-exceptions.json"
 EDITABLE_SKIP_REASON = "distribution marked as editable"
+DEFAULT_PROJECT = REPOSITORY_ROOT / "pyproject.toml"
+DEFAULT_RUNTIME_PACKAGE = REPOSITORY_ROOT / "src" / "ephemeral_buffer_mcp"
+IMPORT_DISTRIBUTION_OVERRIDES = {
+    "dateutil": "python-dateutil",
+    "pil": "pillow",
+    "yaml": "pyyaml",
+}
+
+
+def _requirement_name(requirement: str) -> str:
+    """Return the canonical distribution name from a requirement string."""
+    match = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
+    if match is None:
+        raise ValueError(f"Invalid requirement: {requirement!r}")
+    return match.group(1).replace("_", "-").casefold()
+
+
+def _distribution_for_import(module: str) -> str:
+    """Map an import name to its distribution metadata name."""
+    top_level = module.split(".", 1)[0].casefold()
+    return IMPORT_DISTRIBUTION_OVERRIDES.get(top_level, top_level.replace("_", "-"))
+
+
+def _declared_dependencies(project: Path) -> set[str]:
+    """Return core and optional runtime dependencies declared in ``project``."""
+    metadata = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
+    requirements = list(metadata.get("dependencies", []))
+    requirements.extend(
+        dependency
+        for optional in metadata.get("optional-dependencies", {}).values()
+        for dependency in optional
+    )
+    return {_requirement_name(requirement) for requirement in requirements}
+
+
+def _external_imports(package: Path) -> tuple[set[str], list[str]]:
+    """Return external top-level imports and parse errors for ``package``."""
+    imports: set[str] = set()
+    errors: list[str] = []
+    if not package.is_dir():
+        return imports, [
+            f"Runtime package directory is missing or not a directory: {package}"
+        ]
+    paths = sorted(package.rglob("*.py"))
+    if not paths:
+        return imports, [f"Runtime package contains no Python source files: {package}"]
+    for path in paths:
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except SyntaxError as exc:
+            errors.append(f"Could not parse {path}: {exc}")
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                top_level = name.split(".", 1)[0]
+                if (
+                    top_level in sys.stdlib_module_names
+                    or top_level == "__future__"
+                    or top_level == package.name
+                ):
+                    continue
+                imports.add(top_level)
+    return imports, errors
+
+
+def check_runtime_imports(
+    project: Path = DEFAULT_PROJECT,
+    package: Path = DEFAULT_RUNTIME_PACKAGE,
+) -> list[str]:
+    """Check that every runtime import maps to a declared dependency."""
+    errors: list[str] = []
+    try:
+        declared = _declared_dependencies(project)
+    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as exc:
+        return [f"Could not read project metadata {project}: {exc}"]
+
+    imports, parse_errors = _external_imports(package)
+    errors.extend(parse_errors)
+    for module in sorted(imports):
+        distribution = _distribution_for_import(module)
+        if distribution not in declared:
+            errors.append(
+                f"Runtime import {module!r} is not declared in {project.name}"
+            )
+    return errors
 
 
 def _normalize_python_version(python_version: str) -> str:
@@ -280,8 +374,19 @@ def main() -> int:
     audit_source = parser.add_mutually_exclusive_group(required=True)
     audit_source.add_argument("--requirements", type=Path)
     audit_source.add_argument("--installed", action="store_true")
+    audit_source.add_argument("--metadata-only", action="store_true")
     parser.add_argument("--exceptions", type=Path, default=DEFAULT_EXCEPTIONS)
     args = parser.parse_args()
+
+    metadata_errors = check_runtime_imports()
+    if metadata_errors:
+        print("Runtime dependency audit failed:", file=sys.stderr)
+        for error in metadata_errors:
+            print(f"- {error}", file=sys.stderr)
+        return 2
+    if args.metadata_only:
+        return 0
+
     return run_audit(args.requirements, args.exceptions, installed=args.installed)
 
 

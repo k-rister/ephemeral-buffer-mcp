@@ -22,6 +22,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import JSONRPCRequest
 
 import ephemeral_buffer_mcp.mcp_transport as mcp_transport
+import ephemeral_buffer_mcp.mcpserver_adapter as mcpserver_adapter
 import ephemeral_buffer_mcp.response_budgets as response_budgets
 import ephemeral_buffer_mcp.transport_bindings as transport_bindings
 import ephemeral_buffer_mcp.server as server
@@ -64,7 +65,100 @@ from ephemeral_buffer_mcp.transport_bindings import (
 )
 
 
+SDK_RECEIVER_NAMES = frozenset({"cls", "self", "super"})
+
+
 class TestTransportDecomposition(unittest.TestCase):
+    @staticmethod
+    def _mcp_aliases(tree: ast.AST) -> set[str]:
+        aliases: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "mcp" or alias.name.startswith("mcp."):
+                        aliases.add(alias.asname or alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                module_parts = node.module.split(".")
+                if module_parts[0] == "mcp":
+                    for alias in node.names:
+                        if alias.name != "*":
+                            aliases.add(alias.asname or alias.name)
+        return aliases
+
+    @staticmethod
+    def _attribute_root_name(node: ast.AST) -> str | None:
+        while isinstance(node, ast.Attribute):
+            node = node.value
+        if isinstance(node, ast.Call):
+            node = node.func
+        while isinstance(node, ast.Attribute):
+            node = node.value
+        return node.id if isinstance(node, ast.Name) else None
+
+    def _mcp_derived_class_names(self, tree: ast.AST, aliases: set[str]) -> set[str]:
+        derived: set[str] = set()
+        changed = True
+        while changed:
+            changed = False
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ClassDef) or node.name in derived:
+                    continue
+                for base in node.bases:
+                    root_name = self._attribute_root_name(base)
+                    if root_name in aliases or root_name in derived:
+                        derived.add(node.name)
+                        changed = True
+                        break
+        return derived
+
+    def _assert_mcp_sdk_boundary(self, tree: ast.AST, label: str) -> None:
+        aliases = self._mcp_aliases(tree)
+        mcp_derived_classes = self._mcp_derived_class_names(tree, aliases)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                mcp_import_names = [
+                    alias.name
+                    for alias in node.names
+                    if alias.name == "mcp" or alias.name.startswith("mcp.")
+                ]
+                self.assertFalse(
+                    any(
+                        part.startswith("_")
+                        for name in mcp_import_names
+                        for part in name.split(".")[1:]
+                    ),
+                    f"{label} imports MCP SDK internals",
+                )
+                continue
+            if isinstance(node, ast.ImportFrom) and node.module:
+                module_parts = node.module.split(".")
+                if module_parts[0] != "mcp":
+                    continue
+                private_module = any(part.startswith("_") for part in module_parts[1:])
+                private_names = [
+                    alias.name for alias in node.names if alias.name.startswith("_")
+                ]
+                self.assertFalse(
+                    private_module or private_names,
+                    f"{label} imports MCP SDK internals",
+                )
+                continue
+            if isinstance(node, ast.ClassDef) and node.name in mcp_derived_classes:
+                for attribute in ast.walk(node):
+                    if (
+                        isinstance(attribute, ast.Attribute)
+                        and attribute.attr.startswith("_")
+                        and self._attribute_root_name(attribute) in SDK_RECEIVER_NAMES
+                    ):
+                        self.fail(f"{label} accesses MCP SDK internals")
+                continue
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr.startswith("_")
+                and self._attribute_root_name(node) in aliases
+            ):
+                self.fail(f"{label} accesses MCP SDK internals")
+
     def test_transports_use_explicit_imports(self):
         package_root = Path(__file__).parents[2] / "src" / "ephemeral_buffer_mcp"
         for name in ("mcp_transport.py", "socket_transport.py"):
@@ -73,6 +167,90 @@ class TestTransportDecomposition(unittest.TestCase):
                 for node in ast.walk(tree):
                     if isinstance(node, ast.ImportFrom):
                         self.assertNotIn("*", [alias.name for alias in node.names])
+
+    def test_mcp_sdk_private_imports_are_confined_to_adapter(self):
+        package_root = Path(__file__).parents[2] / "src" / "ephemeral_buffer_mcp"
+        for path in package_root.rglob("*.py"):
+            if path.relative_to(package_root).as_posix() == "mcpserver_adapter.py":
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            self._assert_mcp_sdk_boundary(
+                tree, path.relative_to(package_root).as_posix()
+            )
+
+    def test_mcp_sdk_boundary_scopes_private_import_checks_to_mcp_modules(self):
+        self._assert_mcp_sdk_boundary(ast.parse("import foo._bar\n"), "local-import")
+        with self.assertRaisesRegex(AssertionError, "imports MCP SDK internals"):
+            self._assert_mcp_sdk_boundary(
+                ast.parse("import mcp.server._private\n"), "mcp-import"
+            )
+
+    def test_mcp_sdk_private_attribute_guard_detects_mcp_aliases(self):
+        cases = {
+            "plain-import": "import mcp.server.stdio as stdio\nvalue = stdio._claim_fd\n",
+            "from-import": (
+                "from mcp.server.context import ServerRequestContext\n"
+                "value = ServerRequestContext()._connection\n"
+            ),
+            "inherited-self": (
+                "from mcp.server import MCPServer\n"
+                "class Transport(MCPServer):\n"
+                "    def run(self):\n"
+                "        return self._lowlevel_server\n"
+            ),
+            "inherited-self-chain": (
+                "from mcp.server import MCPServer\n"
+                "class Base(MCPServer):\n"
+                "    pass\n"
+                "class Transport(Base):\n"
+                "    def run(self):\n"
+                "        return self._lowlevel_server\n"
+            ),
+            "inherited-super": (
+                "from mcp.server import MCPServer\n"
+                "class Transport(MCPServer):\n"
+                "    def run(self):\n"
+                "        return super()._lowlevel_server\n"
+            ),
+            "inherited-cls": (
+                "from mcp.server import MCPServer\n"
+                "class Transport(MCPServer):\n"
+                "    @classmethod\n"
+                "    def run(cls):\n"
+                "        return cls._lowlevel_server\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(
+                    AssertionError, "accesses MCP SDK internals"
+                ):
+                    self._assert_mcp_sdk_boundary(ast.parse(source), label)
+
+    def test_mcp_sdk_boundary_allows_private_receiver_access_in_local_classes(self):
+        cases = {
+            "local-self": (
+                "class Local:\n    def run(self):\n        return self._value\n"
+            ),
+            "local-super": (
+                "class Local:\n    def run(self):\n        return super()._value\n"
+            ),
+            "local-cls": (
+                "class Local:\n"
+                "    @classmethod\n"
+                "    def run(cls):\n"
+                "        return cls._value\n"
+            ),
+            "derived-public": (
+                "from mcp.server import MCPServer\n"
+                "class Transport(MCPServer):\n"
+                "    def run(self):\n"
+                "        return self.lowlevel_server\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self._assert_mcp_sdk_boundary(ast.parse(source), label)
 
     def test_stdio_transport_rejects_oversized_request_ids(self):
         oversized_id = "x" * 300
@@ -210,10 +388,10 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertIn("result", response)
 
     def test_bounded_read_stream_forwards_last_context(self):
-        send_stream, receive_stream = mcp_transport.create_context_streams[
-            mcp_transport.SessionMessage | Exception
+        send_stream, receive_stream = mcpserver_adapter.create_context_streams[
+            mcpserver_adapter.SessionMessage | Exception
         ](1)
-        bounded_stream = mcp_transport._BoundedReadStream(
+        bounded_stream = mcpserver_adapter._BoundedReadStream(
             receive_stream,
             send_stream,
         )
@@ -228,7 +406,9 @@ class TestTransportDecomposition(unittest.TestCase):
         async def run():
             async with send_stream:
                 token = marker.set("sender")
-                await send_stream.send(mcp_transport.SessionMessage(message=message))
+                await send_stream.send(
+                    mcpserver_adapter.SessionMessage(message=message)
+                )
                 marker.reset(token)
 
             received = await bounded_stream.receive()
@@ -252,14 +432,14 @@ class TestTransportDecomposition(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(
                 patch.object(
-                    mcp_transport.sys,
+                    mcpserver_adapter.sys,
                     "stdin",
                     SimpleNamespace(buffer=input_buffer),
                 )
             )
             stack.enter_context(
                 patch.object(
-                    mcp_transport.sys,
+                    mcpserver_adapter.sys,
                     "stdout",
                     SimpleNamespace(buffer=output_buffer),
                 )
@@ -267,7 +447,7 @@ class TestTransportDecomposition(unittest.TestCase):
             if max_line_bytes is not None:
                 stack.enter_context(
                     patch.object(
-                        mcp_transport,
+                        mcpserver_adapter,
                         "startup_settings",
                         return_value=SimpleNamespace(
                             max_mcp_request_bytes=SimpleNamespace(value=max_line_bytes)
@@ -295,7 +475,9 @@ class TestTransportDecomposition(unittest.TestCase):
         async def collect(stream):
             return [
                 line
-                async for line in mcp_transport._iter_bounded_stdin_lines(stream, 16)
+                async for line in mcpserver_adapter._iter_bounded_stdin_lines(
+                    stream, 16
+                )
             ]
 
         stream = FakeAsyncStream([b"part", b"ial\nsec", b"ond\nfinal"])
@@ -306,7 +488,7 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertEqual(stream.read_sizes, [64 * 1024] * 4)
 
         async def reject_invalid_limit(stream):
-            async for _line in mcp_transport._iter_bounded_stdin_lines(stream, 0):
+            async for _line in mcpserver_adapter._iter_bounded_stdin_lines(stream, 0):
                 pass
 
         with self.assertRaisesRegex(ValueError, "MCP request line limit"):
@@ -369,10 +551,10 @@ class TestTransportDecomposition(unittest.TestCase):
         stream = FakeAsyncStream([b"x" * 8, b"\n", b"valid\n"])
 
         async def collect(stream):
-            async for _line in mcp_transport._iter_bounded_stdin_lines(stream, 8):
+            async for _line in mcpserver_adapter._iter_bounded_stdin_lines(stream, 8):
                 pass
 
-        with self.assertRaises(mcp_transport._OversizedMcpRequest):
+        with self.assertRaises(mcpserver_adapter._OversizedMcpRequest):
             anyio.run(collect, stream)
         self.assertEqual(stream.read1_calls, 1)
 
@@ -398,12 +580,14 @@ class TestTransportDecomposition(unittest.TestCase):
         async def collect(stream):
             return [
                 line
-                async for line in mcp_transport._iter_bounded_stdin_lines(stream, 64)
+                async for line in mcpserver_adapter._iter_bounded_stdin_lines(
+                    stream, 64
+                )
             ]
 
         stream = FakeAsyncStream([b"abc", b"def", b"\n"])
         with patch.object(
-            mcp_transport,
+            mcpserver_adapter,
             "bytearray",
             TrackingBuffer,
             create=True,
@@ -1527,6 +1711,34 @@ class TestTransportDecomposition(unittest.TestCase):
             for tool in expected
         ]
         self.assertEqual(actual, expected_inputs)
+
+    def test_mcp_input_schemas_omit_generated_titles(self):
+        context = create_service_context(
+            metrics_file=None,
+            engine_options={"semantic_prefetch": False, "embedding_warmup": False},
+        )
+        try:
+            app = create_mcp_server(context)
+            tools = asyncio.run(app.list_tools())
+        finally:
+            context.close()
+
+        def title_paths(value, path=()):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key == "title":
+                        yield path + (key,)
+                    yield from title_paths(item, path + (key,))
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    yield from title_paths(item, path + (index,))
+
+        for tool in tools:
+            with self.subTest(tool=tool.name):
+                schema = tool.model_dump(mode="json", by_alias=True, exclude_none=True)[
+                    "inputSchema"
+                ]
+                self.assertEqual(list(title_paths(schema)), [])
 
     def test_mcp_success_and_error_response_envelopes_keep_their_shape(self):
         context = create_service_context(

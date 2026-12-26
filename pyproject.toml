@@ -25,6 +25,8 @@ classifiers = [
 dependencies = [
     "anyio>=4.9,<5",
     "mcp==2.3.0",
+    "pydantic>=2.11,<3",
+    # Transitive security floor; runtime code does not import urllib3 directly.
     "urllib3>=2.8.0"
 ]
 

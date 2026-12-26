@@ -35,6 +35,18 @@ class TestOperationsDocs(unittest.TestCase):
             source,
         )
 
+    def test_dependency_audit_and_release_check_responsibilities_are_documented(self):
+        source = (REPOSITORY_ROOT / "OPERATIONS.md").read_text(encoding="utf-8")
+        section = source.split(
+            "### Dependency and SDK compatibility audit",
+            1,
+        )[1].split("\n### ", 1)[0]
+        normalized_section = " ".join(section.split())
+
+        self.assertIn("does not validate package versions", normalized_section)
+        self.assertIn("`scripts/release_checks.py`", normalized_section)
+        self.assertIn("`urllib3>=2.8.0`", normalized_section)
+
     def test_manual_recovery_identity_gates_every_removal(self):
         source = (REPOSITORY_ROOT / "OPERATIONS.md").read_text(encoding="utf-8")
         section = source.split(
