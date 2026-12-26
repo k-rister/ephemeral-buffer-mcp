@@ -76,7 +76,8 @@ class TestReleaseChecks(unittest.TestCase):
                 'version="1.2.3"\nrequires-python=">=3.11"\n'
                 'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
-                'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
+                'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", '
+                '"pydantic>=2.11,<3", "urllib3>=2.8.0"]\n'
                 "[project.optional-dependencies]\n"
                 'semantic=["filelock>=4.3,<5", "huggingface-hub>=0.20,<3", '
                 '"numpy>=1.24.0", "onnxruntime>=1.17,<2", "tokenizers>=0.15,<2"]\n',
@@ -141,6 +142,7 @@ class TestReleaseChecks(unittest.TestCase):
 
         self.assertIn("anyio>=4.9,<5", dependencies)
         self.assertIn("mcp==2.3.0", dependencies)
+        self.assertIn("pydantic>=2.11,<3", dependencies)
 
     def test_distribution_set_uses_aligned_versions_and_dependency_boundaries(self):
         validate_distribution_metadata(
@@ -184,7 +186,8 @@ class TestReleaseChecks(unittest.TestCase):
                 '[project]\nname="ephemeral-buffer-mcp-core"\nversion="1.2.3"\nrequires-python=">=3.11"\n'
                 'license="Apache-2.0"\nlicense-files=["LICENSE"]\n'
                 'classifiers=["Operating System :: MacOS", "Operating System :: POSIX :: Linux"]\n'
-                'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", "urllib3>=2.8.0"]\n'
+                'dependencies=["anyio>=4.9,<5", "mcp==2.3.0", '
+                '"pydantic>=2.11,<3", "urllib3>=2.8.0"]\n'
                 '[project.optional-dependencies]\nsemantic=["filelock>=4.3,<5", '
                 '"huggingface-hub>=0.20,<3", "numpy>=1.24.0", '
                 '"onnxruntime>=1.17,<2", '
@@ -236,6 +239,7 @@ class TestReleaseChecks(unittest.TestCase):
                 "core_dependencies": [
                     "anyio>=4.9,<5",
                     "mcp==2.3.0",
+                    "pydantic>=2.11,<3",
                     "urllib3>=2.8.0",
                 ],
                 "semantic_extra": [

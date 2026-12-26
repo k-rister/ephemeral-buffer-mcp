@@ -78,10 +78,27 @@ registration uses MCPServer's public `add_tool` API. Optional validation-failure
 metrics use a narrowly contained SDK-internal validation hook because the SDK
 does not expose a registration hook for them. Instruction refresh first tries
 the public property and falls back to the low-level server only when the SDK
-does not allow setting it. If either optional integration is incompatible or
-fails, the tool remains registered and dispatchable; validation metrics may be
+does not allow setting it. The same adapter owns the bounded stdio transport
+and its private SDK helpers, so `mcp_transport.py` remains focused on
+registration, middleware, dispatch orchestration, and public response
+conversion. Registration also removes generated `title` annotations from each
+advertised input schema, keeping the tool contract identical across supported
+MCP SDK versions. If either optional integration is incompatible or fails,
+the tool remains registered and dispatchable; validation metrics may be
 unavailable or partial, or instruction refresh may be unavailable. Runtime
 diagnostics report these limitations.
+
+Runtime dependency metadata is intentionally explicit. The package declares
+`anyio`, `mcp`, `pydantic`, and `urllib3`; the first three are directly
+imported by runtime code, while `urllib3>=2.8.0` is a transitive security floor
+that upgrades older installations to a patched release even though EB does not
+import it directly. `scripts/dependency_audit.py` maps every runtime import to
+a declared dependency before running pip-audit, with an explicit override
+table for imports whose distribution names differ (`dateutil` maps to
+`python-dateutil`, `PIL` to `pillow`, and `yaml` to `pyyaml`), so an
+undeclared direct import still fails CI. The MCP compatibility workflow checks
+both the pinned runtime SDK and the newest supported `2.x` release on Python
+3.11 and 3.12 before the runtime pin is relaxed.
 
 BM25 indexes case-folded compatibility-normalized tokens with diacritics
 removed. Query parsing and the Python fallback use the same token rules, while

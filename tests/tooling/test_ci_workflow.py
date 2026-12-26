@@ -211,12 +211,26 @@ class TestCiWorkflow(unittest.TestCase):
 
         self.assertIn("tests.tooling.test_installed_package_smoke", source)
 
-    def test_mcp_sdk_compatibility_matrix_checks_verified_release(self):
+    def test_mcp_sdk_compatibility_matrix_checks_all_supported_combinations(self):
         source = CI_WORKFLOW.read_text()
+        job = source.split("  mcp-sdk-compatibility:\n", 1)[1].split(
+            "\n  real-model-compatibility:", 1
+        )[0]
 
         self.assertIn("mcp-sdk-compatibility:", source)
-        self.assertIn('mcp-spec: ["mcp==2.3.0"]', source)
-        self.assertIn("tests.unit.test_mcpserver_adapter", source)
+        self.assertIn(
+            'mcp-spec: ["mcp==2.3.0", "mcp>=2.3,<3"]',
+            job,
+        )
+        self.assertIn(
+            'python-version: ["3.11", "3.12"]',
+            job,
+        )
+        self.assertIn("python-version: ${{ matrix.python-version }}", job)
+        self.assertNotIn('python-version: "3.12"', job)
+        self.assertIn('python -m pip install --upgrade "${{ matrix.mcp-spec }}"', job)
+        self.assertIn("tests.unit.test_mcpserver_adapter", job)
+        self.assertIn("tests.unit.test_transport_decomposition", job)
 
     def test_ci_compiles_and_executes_workload_result_tooling(self):
         source = CI_WORKFLOW.read_text()

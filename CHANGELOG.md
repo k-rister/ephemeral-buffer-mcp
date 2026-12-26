@@ -4,6 +4,15 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Consolidate all MCP SDK-private compatibility logic into
+  `mcpserver_adapter.py`, declare Pydantic as a direct runtime dependency,
+  document the intentional `urllib3` security floor enforced by release
+  checks, fail closed when metadata auditing cannot find runtime source, map
+  import names that differ from their distribution names in the dependency
+  audit, and test both the pinned and newest supported MCP SDK on Python 3.11
+  and 3.12 in CI.
+- Advertise tool input schemas without SDK-generated `title` annotations so
+  the MCP tool contract stays stable across supported SDK versions.
 - Split the oversized server and execution test suites into focused modules,
   decompose the capture engine and agent A/B benchmark into cohesive modules,
   and expand strict mypy coverage to seven protocol and payload contract

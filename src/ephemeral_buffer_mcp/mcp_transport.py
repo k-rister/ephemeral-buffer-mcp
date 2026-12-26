@@ -6,7 +6,6 @@ import importlib
 import inspect
 import json
 import logging
-import sys
 import threading
 import time
 import uuid
@@ -16,23 +15,10 @@ from contextlib import contextmanager
 from functools import wraps
 from typing import Any
 
-import anyio
-from mcp.server import CacheHint, MCPServer
-from mcp.server.context import ServerRequestContext
-from mcp.server.stdio import (
-    _UnownedTextWrapper,
-    _claim_fd,
-    _open_stdin_diversion,
-    _open_stdout_diversion,
-)
-from mcp.shared._context_streams import create_context_streams
-from mcp.shared.exceptions import INVALID_REQUEST
-from mcp.shared.message import SessionMessage
-from mcp.types import CallToolResult, ErrorData, JSONRPCError, TextContent
-from mcp.types import JSONRPCRequest, jsonrpc_message_adapter
+from mcp.server import CacheHint
+from mcp.types import CallToolResult, TextContent
 
 from .admission import admission_gate
-from .config import startup_settings
 from .logging_utils import get_logger, log_event
 from .mcp_response import (
     DEFAULT_MCP_RESPONSE_BUDGET_POLICY,
@@ -45,6 +31,8 @@ from .tool_response import (
     structured_content as _structured_content,
 )
 from .mcpserver_adapter import (
+    _BoundedMCPServer,
+    _mcp_metrics_scope_key,
     refresh_instructions as _refresh_mcpserver_instructions,
 )
 from .mcpserver_adapter import (
@@ -53,7 +41,6 @@ from .mcpserver_adapter import (
 from .response_budgets import (
     ResponseBudget,
     ResponseBudgetPolicy,
-    TOOL_REQUEST_ID_MAX_BYTES,
 )
 from .server import (
     DEFAULT_SERVICES,
@@ -142,14 +129,6 @@ def _bind_mcp_metrics_scope(
         yield
 
 
-def _mcp_metrics_scope_key(request_context: ServerRequestContext) -> Any:
-    """Return the stable connection identity used for request-scoped metrics."""
-    session = getattr(request_context, "session", None)
-    # MCPServer 2.3.0 creates one ServerSession proxy per request; its
-    # connection is the lifetime-stable identity on stateful transports.
-    return getattr(session, "_connection", session)
-
-
 class _MCPRequestMetricsMiddleware:
     """Bind MCP tool calls to their isolated metrics scope."""
 
@@ -164,260 +143,6 @@ class _MCPRequestMetricsMiddleware:
                 _mcp_metrics_scope_key(request_context), self._service_context
             ):
                 return await call_next(request_context)
-
-
-def _request_id_limit_error(request_id: Any) -> JSONRPCError | None:
-    """Return a bounded JSON-RPC error for an invalid request ID."""
-    try:
-        encoded = json.dumps(
-            request_id,
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    except UnicodeEncodeError:
-        return JSONRPCError(
-            jsonrpc="2.0",
-            id=None,
-            error=ErrorData(
-                code=INVALID_REQUEST,
-                message="request id must be valid UTF-8",
-            ),
-        )
-    if len(encoded) > TOOL_REQUEST_ID_MAX_BYTES:
-        return JSONRPCError(
-            jsonrpc="2.0",
-            id=None,
-            error=ErrorData(
-                code=INVALID_REQUEST,
-                message=f"request id exceeds {TOOL_REQUEST_ID_MAX_BYTES} bytes",
-            ),
-        )
-    return None
-
-
-def _invalid_utf8_request_error() -> JSONRPCError:
-    return JSONRPCError(
-        jsonrpc="2.0",
-        id=None,
-        error=ErrorData(
-            code=INVALID_REQUEST,
-            message="request line must be valid UTF-8",
-        ),
-    )
-
-
-def _oversized_mcp_request_error(max_bytes: int) -> JSONRPCError:
-    return JSONRPCError(
-        jsonrpc="2.0",
-        id=None,
-        error=ErrorData(
-            code=INVALID_REQUEST,
-            message=f"request line exceeds {max_bytes} bytes",
-        ),
-    )
-
-
-async def _iter_bounded_stdin_lines(stdin, max_line_bytes: int):
-    """Yield newline-delimited stdio lines without buffering past the bound."""
-    if max_line_bytes < 1:
-        raise ValueError("MCP request line limit must be positive")
-    buffer = bytearray()
-    scan_offset = 0
-    while True:
-        chunk = await stdin.read1(64 * 1024)
-        if not chunk:
-            if buffer:
-                yield bytes(buffer)
-            return
-        buffer.extend(chunk)
-        while True:
-            newline = buffer.find(b"\n", scan_offset)
-            if newline < 0:
-                scan_offset = len(buffer)
-                if len(buffer) >= max_line_bytes:
-                    raise _OversizedMcpRequest(
-                        _oversized_mcp_request_error(max_line_bytes)
-                    )
-                break
-            line = bytes(buffer[: newline + 1])
-            del buffer[: newline + 1]
-            scan_offset = 0
-            if len(line) > max_line_bytes:
-                raise _OversizedMcpRequest(_oversized_mcp_request_error(max_line_bytes))
-            yield line
-
-
-class _InvalidRequestLine(Exception):
-    """Signal that a raw stdio line could not be decoded as UTF-8."""
-
-
-class _OversizedMcpRequest(Exception):
-    """Signal that an MCP stdio line exceeded the configured bound."""
-
-    def __init__(self, error: JSONRPCError) -> None:
-        super().__init__("oversized MCP request")
-        self.error = error
-
-
-class _InvalidRequestId(Exception):
-    """Signal that a JSON-RPC request ID needs a bounded rejection."""
-
-    def __init__(self, error: JSONRPCError) -> None:
-        super().__init__("invalid request id")
-        self.error = error
-
-
-class _BoundedReadStream:
-    """Filter invalid request IDs before the SDK dispatches a request."""
-
-    def __init__(self, read_stream, write_stream) -> None:
-        self._read_stream = read_stream
-        self._write_stream = write_stream
-
-    @property
-    def last_context(self):
-        return self._read_stream.last_context
-
-    async def receive(self):
-        while True:
-            item = await self._read_stream.receive()
-            if isinstance(item, _InvalidRequestLine):
-                error = _invalid_utf8_request_error()
-                await self._write_stream.send(SessionMessage(message=error))
-                continue
-            if isinstance(item, _OversizedMcpRequest):
-                await self._write_stream.send(SessionMessage(message=item.error))
-                continue
-            if isinstance(item, _InvalidRequestId):
-                await self._write_stream.send(SessionMessage(message=item.error))
-                continue
-            if isinstance(item, BaseException):
-                return item
-            message = getattr(item, "message", None)
-            if isinstance(message, JSONRPCRequest):
-                error = _request_id_limit_error(message.id)
-                if error is not None:
-                    await self._write_stream.send(SessionMessage(message=error))
-                    continue
-            return item
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        try:
-            return await self.receive()
-        except anyio.EndOfStream:
-            raise StopAsyncIteration
-
-    async def aclose(self) -> None:
-        await self._read_stream.aclose()
-
-
-class _BoundedMCPServer(MCPServer):
-    """MCP server whose stdio transport rejects invalid request IDs directly."""
-
-    async def run_stdio_async(self) -> None:
-        def no_restore() -> None:
-            return None
-
-        restore_stdin = no_restore
-        restore_stdout = no_restore
-        try:
-            stdin_buffer, restore_stdin = _claim_fd(
-                0,
-                sys.stdin,
-                "rb",
-                _open_stdin_diversion,
-            )
-            restore_stdin = restore_stdin or no_restore
-            stdin = anyio.wrap_file(stdin_buffer)
-            stdout_buffer, restore_stdout = _claim_fd(
-                1,
-                sys.stdout,
-                "wb",
-                _open_stdout_diversion,
-            )
-            restore_stdout = restore_stdout or no_restore
-            stdout = anyio.wrap_file(
-                _UnownedTextWrapper(stdout_buffer, encoding="utf-8")
-            )
-            read_stream_writer, read_stream = create_context_streams[
-                SessionMessage | Exception
-            ](0)
-            write_stream, write_stream_reader = create_context_streams[SessionMessage](
-                0
-            )
-
-            async def stdin_reader() -> None:
-                try:
-                    async with read_stream_writer:
-                        max_mcp_request_bytes = (
-                            startup_settings().max_mcp_request_bytes.value
-                        )
-                        try:
-                            async for line in _iter_bounded_stdin_lines(
-                                stdin, max_mcp_request_bytes
-                            ):
-                                try:
-                                    line.decode("utf-8")
-                                except UnicodeDecodeError:
-                                    await read_stream_writer.send(_InvalidRequestLine())
-                                    continue
-                                try:
-                                    message = jsonrpc_message_adapter.validate_json(
-                                        line,
-                                        by_name=False,
-                                    )
-                                except Exception as exc:
-                                    try:
-                                        payload = json.loads(line)
-                                    except Exception:
-                                        payload = None
-                                    if isinstance(payload, dict):
-                                        error = _request_id_limit_error(
-                                            payload.get("id")
-                                        )
-                                        if error is not None:
-                                            await read_stream_writer.send(
-                                                _InvalidRequestId(error)
-                                            )
-                                            continue
-                                    await read_stream_writer.send(exc)
-                                    continue
-                                await read_stream_writer.send(
-                                    SessionMessage(message=message)
-                                )
-                        except _OversizedMcpRequest as error:
-                            await read_stream_writer.send(error)
-                except anyio.ClosedResourceError:  # pragma: no cover
-                    await anyio.lowlevel.checkpoint()
-
-            async def stdout_writer() -> None:
-                try:
-                    async with write_stream_reader:
-                        async for session_message in write_stream_reader:
-                            serialized = session_message.message.model_dump_json(
-                                by_alias=True,
-                                exclude_unset=True,
-                            )
-                            await stdout.write(serialized + "\n")
-                            await stdout.flush()
-                except anyio.ClosedResourceError:  # pragma: no cover
-                    await anyio.lowlevel.checkpoint()
-
-            async with anyio.create_task_group() as task_group:
-                task_group.start_soon(stdin_reader)
-                task_group.start_soon(stdout_writer)
-                bounded_read_stream = _BoundedReadStream(read_stream, write_stream)
-                await self._lowlevel_server.run(
-                    bounded_read_stream,
-                    write_stream,
-                    self._lowlevel_server.create_initialization_options(),
-                )
-        finally:
-            restore_stdout()
-            restore_stdin()
 
 
 def _call_tool_result(envelope: ToolResponseEnvelope) -> CallToolResult:
