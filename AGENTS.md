@@ -47,10 +47,10 @@ Run the lint, scoped type-checking, formatting, and shell syntax checks:
 find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
 ```
 
-Mypy is scoped to the protocol and payload contract modules in
-`pyproject.toml`. Expand it one module at a time only after the current
-allowlist passes; `response_formatting.py`, `response_budgets.py`, and
-`schema_versions.py` are the next candidates.
+Mypy is scoped to the seven protocol and payload contract modules in
+`pyproject.toml`. `response_limits.py`, `response_budgets.py`, and
+`schema_versions.py` are the next candidates; expand one module at a time only
+after the current allowlist passes.
 
 Run the focused suite and application coverage with deterministic test
 embeddings in an isolated per-command namespace:
@@ -62,7 +62,8 @@ EPHEMERAL_TEST_EMBEDDINGS=1 ./scripts/with-test-env.sh .venv/bin/python -m cover
   tests.benchmarks.test_benchmark_latency tests.benchmarks.test_benchmark_routing tests.benchmarks.test_benchmark_prefetch \
   tests.benchmarks.test_benchmark_semantic_index tests.benchmarks.test_benchmark_semantic_memory tests.benchmarks.test_benchmark_warmup \
   tests.benchmarks.test_codex_profile \
-  tests.benchmarks.test_benchmark_relevance tests.benchmarks.test_benchmark_agent_ab tests.benchmarks.test_benchmark_agent_ab_fixtures \
+  tests.benchmarks.test_benchmark_relevance tests.benchmarks.test_benchmark_agent_ab tests.benchmarks.test_benchmark_agent_ab_exports \
+  tests.benchmarks.test_benchmark_agent_ab_fixtures \
   tests.benchmarks.test_benchmark_agent_ab_repository_fixture tests.benchmarks.test_benchmark_agent_ab_baseline \
   tests.benchmarks.test_run_codex_agent_ab tests.benchmarks.test_analyze_agent_failures tests.benchmarks.test_agent_ab_statistics \
   tests.tooling.test_dependabot_config tests.tooling.test_release_checks tests.tooling.test_dependency_audit \
@@ -70,8 +71,11 @@ EPHEMERAL_TEST_EMBEDDINGS=1 ./scripts/with-test-env.sh .venv/bin/python -m cover
   tests.benchmarks.test_benchmark_admission tests.benchmarks.test_workload_results \
   tests.benchmarks.test_compare_workload_results tests.benchmarks.test_list_workload_results tests.tooling.test_ci_workflow tests.tooling.test_static_typing tests.tooling.test_operations_docs \
   tests.unit.test_mcpserver_adapter tests.unit.test_semantic_index tests.unit.test_engine tests.unit.test_embedding_backend tests.unit.test_capture_utils tests.unit.test_config \
-  tests.unit.test_cli tests.unit.test_socket_protocol tests.unit.test_server tests.unit.test_metrics \
-  tests.unit.test_logging_utils tests.unit.test_execution tests.unit.test_execution_exports tests.unit.test_execution_server \
+  tests.unit.test_cli tests.unit.test_socket_protocol tests.unit.test_server_socket tests.unit.test_server_startup \
+  tests.unit.test_server_tools tests.unit.test_metrics \
+  tests.unit.test_logging_utils tests.unit.test_execution_manager tests.unit.test_execution_records \
+  tests.unit.test_execution_recovery tests.unit.test_execution_scheduling tests.unit.test_execution_storage \
+  tests.unit.test_execution_exports tests.unit.test_execution_server \
   tests.unit.test_transport_decomposition tests.unit.test_tool_instrumentation
 .venv/bin/python -m coverage report -m --fail-under=100
 EPHEMERAL_TEST_EMBEDDINGS=1 ./scripts/with-test-env.sh .venv/bin/python -m unittest tests.integration.test_e2e_pipe

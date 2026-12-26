@@ -13,6 +13,7 @@ EXPECTED_MYPY_FILES = [
     "src/ephemeral_buffer_mcp/socket_protocol.py",
     "src/ephemeral_buffer_mcp/tools/registry.py",
     "src/ephemeral_buffer_mcp/tools/execution.py",
+    "src/ephemeral_buffer_mcp/response_formatting.py",
 ]
 
 CROSS_PLATFORM_LOCK_ARTIFACTS = {

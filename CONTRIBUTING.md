@@ -33,10 +33,10 @@ checks with:
 find . -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
 ```
 
-Mypy is intentionally limited to the protocol and payload contract modules
-listed in `pyproject.toml`. Expand the allowlist one module at a time only
-after the current entries pass; `response_formatting.py`,
+Mypy is intentionally limited to the seven protocol and payload contract
+modules listed in `pyproject.toml`; `response_limits.py`,
 `response_budgets.py`, and `schema_versions.py` are the next candidates.
+Expand the allowlist one module at a time only after the current entries pass.
 
 Runtime code lives in `src/ephemeral_buffer_mcp/`. The supported Python
 embedding API is the package-level `create_mcp_server` and

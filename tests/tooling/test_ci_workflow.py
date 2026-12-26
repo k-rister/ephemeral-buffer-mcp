@@ -189,7 +189,11 @@ class TestCiWorkflow(unittest.TestCase):
         source = CI_WORKFLOW.read_text()
 
         self.assertIn("compileall -q src benchmarks scripts", source)
-        self.assertIn("tests.unit.test_execution", source)
+        self.assertIn("tests.unit.test_execution_manager", source)
+        self.assertIn("tests.unit.test_execution_records", source)
+        self.assertIn("tests.unit.test_execution_recovery", source)
+        self.assertIn("tests.unit.test_execution_scheduling", source)
+        self.assertIn("tests.unit.test_execution_storage", source)
         self.assertIn("tests.unit.test_execution_server", source)
 
     def test_ci_coverage_suite_includes_transport_decomposition(self):
@@ -197,6 +201,10 @@ class TestCiWorkflow(unittest.TestCase):
 
         self.assertIn("tests.unit.test_transport_decomposition", source)
         self.assertIn("tests.unit.test_semantic_index", source)
+        self.assertIn("tests.unit.test_server_socket", source)
+        self.assertIn("tests.unit.test_server_startup", source)
+        self.assertIn("tests.unit.test_server_tools", source)
+        self.assertIn("tests.benchmarks.test_benchmark_agent_ab_exports", source)
 
     def test_mcp_sdk_compatibility_matrix_checks_verified_release(self):
         source = CI_WORKFLOW.read_text()

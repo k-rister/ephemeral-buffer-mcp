@@ -63,7 +63,6 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/ephemeral_buffer_mcp/server.py" = ["E402"]
-"tests/unit/test_server.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -75,6 +74,7 @@ files = [
     "src/ephemeral_buffer_mcp/socket_protocol.py",
     "src/ephemeral_buffer_mcp/tools/registry.py",
     "src/ephemeral_buffer_mcp/tools/execution.py",
+    "src/ephemeral_buffer_mcp/response_formatting.py",
 ]
 plugins = ["pydantic.mypy"]
 follow_imports = "silent"
