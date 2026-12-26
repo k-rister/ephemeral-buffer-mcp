@@ -41,6 +41,87 @@ sections for full workflows.
 `latest` is safe when one capture is active; after eviction, clearing, or
 uncertainty, use `list_captures` to refresh the ID before searching.
 
+## Canonical limits and errors
+
+Tool schemas are static, but effective storage, semantic, admission, and
+execution limits are resolved when a service context starts and remain fixed for
+that engine instance. `tools/list` describes argument shapes, not the active
+instance values. Use this section as the canonical contract map and
+`get_buffer_stats` for the active content-free snapshot.
+
+### Bound and error matrix
+
+| Area | Bound | Default or fixed value | Errors and continuation |
+| :--- | :--- | :--- | :--- |
+| Capture storage | `EPHEMERAL_MAX_CAPTURES`, `EPHEMERAL_MAX_BUFFER_BYTES`, `EPHEMERAL_MAX_INDEXED_CHUNKS` | 256 captures; 50 MiB of captured UTF-8 content; 32,768 indexed chunks | Admission evicts least-recently-used captures when possible. A single capture that cannot fit is rejected. Use `capture_failed` and `consolidate_captures_failed` for operation failures. |
+| Consolidation | `max_captures`, `max_bytes`, source IDs | 25 source captures; active engine byte limit when `max_bytes` is omitted; 256 UTF-8 bytes per source ID | Missing or unknown IDs remain in the result and response fitting can omit ID arrays while preserving counts. Failures use `consolidate_captures_failed`. |
+| Capture files | `max_bytes` | Active engine byte limit when omitted | Regular files only; symlinks are followed, pipes and devices are rejected. Failures use `capture_failed`. |
+| Search | Query, `top_k`, `context_lines`, response budget | 1,024 UTF-8 bytes; `top_k` 1–20; context 0–100 lines; 63 KiB effective neutral result budget from a 64 KiB result limit and 1 KiB JSON-RPC reserve | Query truncation is reported. Failures include `invalid_query`, `query_too_large`, `unsupported_search_mode`, `invalid_top_k`, `top_k_limit_exceeded`, `invalid_context_lines`, `context_limit_exceeded`, and `invalid_response_budget`. |
+| Capture retrieval | `max_bytes`, cursor | 4–64 KiB; opaque continuation cursor | Errors include `capture_not_found`, `retrieval_failed`, `invalid_range`, `invalid_cursor`, `invalid_byte_budget`, and `response_budget_too_small`. Repeat the original range with `next_cursor`. |
+| Execution input | `max_output_bytes`, execution and phase IDs, `structured_metrics` | 50 MiB default; minimum 512 bytes; 256 UTF-8 bytes per ID/name; 16,384 JSON bytes for metrics | Output above the request limit is omitted and reported. Argument validation is transport-level; operation failures use `execution_failed` or the specific execution error code. |
+| Execution output paging | `offset`, `max_bytes` | UTF-8 byte offsets; page size 512–8,192 bytes; 64 KiB response cap | Continue with returned `next_offset`. If the complete result cannot fit, the response uses `response_truncated` or `response_too_large`. |
+| Durable execution storage | State quota and checkpoint reserve | 4 GiB aggregate quota; 128 MiB reserve; eight combined active and queued executions | Stable errors include `execution_busy`, `execution_not_found`, `phase_not_found`, `malformed_record`, `unsupported_schema_version`, `quota_exceeded`, `disk_full`, and `execution_storage_error`. |
+| Admission | Active and queue lanes | 8 MCP workers; 4 socket clients; 1 diagnostics worker; 16 MCP and 8 socket queue slots per event loop | A full MCP queue returns `server_busy`; a closing server returns `server_shutting_down`. Other tools are retried only after the caller receives an admission result. |
+| Preflight | Input size | 8,192 UTF-8 bytes | Oversized input returns `preflight_input_too_large`; unexpected failures use `preflight_failed`. |
+| Runtime index budget | `max_indexed_chunks` and permission gate | Runtime adjustment disabled unless `EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1`; permission is re-read for each request | Disabled or invalid adjustments use `index_budget_disabled` or `invalid_index_budget`. Decreases report evicted capture IDs and reasons. |
+
+`get_buffer_stats` is the only MCP tool in the `diagnostics` admission lane.
+Every other registered MCP tool uses the `mcp` lane. This mapping keeps buffer
+statistics available while the MCP and socket lanes are saturated. The socket
+transport uses its own `socket` lane.
+
+### Configuration inventory
+
+This inventory mirrors `CODEX_MCP_ENV_NAMES`. Startup values are immutable for the
+service context that resolved them; request-specific bounds may be smaller but
+never exceed the active engine limit.
+
+| Environment variable | Default when unset | Effect |
+| :--- | :--- | :--- |
+| `EPHEMERAL_SESSION_ID` | unset | Selects the namespace when no explicit socket or state directory is configured. |
+| `EPHEMERAL_SOCKET_PATH` | platform temporary directory / `ephemeral_buffer.sock` | Selects the private Unix socket and default namespace. |
+| `EPHEMERAL_EXECUTION_STATE_DIR` | unique process-private temporary directory | Stores durable execution records across normal shutdowns until retired. |
+| `EPHEMERAL_LEGACY_STATE_DIR` | unset | Identifies an older execution-state directory only for migration reporting. |
+| `EPHEMERAL_REQUIRE_ISOLATION` | `false` | Requires socket ownership and isolation checks. |
+| `EPHEMERAL_ALLOW_STDIO_WITHOUT_SOCKET` | `false` | Allows stdio MCP operation without the private socket. |
+| `EPHEMERAL_DISABLE_SOCKET_SERVER` | `false` | Disables the private socket server. |
+| `EPHEMERAL_METRICS` | `false` | Enables local content-free usage metrics. |
+| `EPHEMERAL_COMPACT_TOOL_RESULTS` | `true` | Compacts oversized tool text while retaining structured results. |
+| `EPHEMERAL_METRICS_FILE` | unset | Persists metrics snapshots to a private file; unset keeps them in memory. |
+| `EPHEMERAL_LOG_LEVEL` | `WARNING` | Sets the structured log level. |
+| `EPHEMERAL_LOG_FILE` | unset | Adds a private JSON log file; unset logs to stderr only. |
+| `EPHEMERAL_LOG_DIAGNOSTICS` | unset | `traceback` adds protected traceback details to the file log. |
+| `EPHEMERAL_SHUTDOWN_GRACE_SECONDS` | `10.0` | Bounds graceful service shutdown. |
+| `EPHEMERAL_MAX_CAPTURES` | `256` | Maximum retained captures. |
+| `EPHEMERAL_MAX_BUFFER_BYTES` | `52428800` (50 MiB) | Maximum retained UTF-8 capture bytes. |
+| `EPHEMERAL_MAX_MCP_REQUEST_BYTES` | derived: six times the capture limit plus 64 KiB | Bounds a raw MCP request frame. |
+| `EPHEMERAL_MAX_SOCKET_RESPONSE_BYTES` | derived: six times the capture limit plus 64 KiB | Bounds a private-socket response frame. |
+| `EPHEMERAL_SOCKET_TIMEOUT_SECONDS` | `10.0` | Bounds a private-socket request. |
+| `EPHEMERAL_SOCKET_STARTUP_TIMEOUT_SECONDS` | `5` | Bounds socket server startup. |
+| `EPHEMERAL_MAX_ACTIVE_TOOL_WORK` | `8` | Process-wide active MCP tool workers. |
+| `EPHEMERAL_MAX_QUEUED_TOOL_WORK` | `16` | Queued MCP work per event loop. |
+| `EPHEMERAL_MAX_ACTIVE_SOCKET_CLIENTS` | `4` | Process-wide active socket clients. |
+| `EPHEMERAL_MAX_QUEUED_SOCKET_CLIENTS` | `8` | Queued socket clients per event loop. |
+| `EPHEMERAL_EXECUTION_STATE_QUOTA_BYTES` | `4294967296` (4 GiB) | Aggregate durable execution storage quota. |
+| `EPHEMERAL_EXECUTION_CHECKPOINT_RESERVE_BYTES` | `134217728` (128 MiB) | Reserved space for atomic execution records. |
+| `EPHEMERAL_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5-fp32` | Selects the semantic embedding model. |
+| `EPHEMERAL_EMBEDDING_CACHE_DIR` | backend default | Selects the backend-neutral embedding cache directory. |
+| `EPHEMERAL_FASTEMBED_CACHE_DIR` | backend default | Legacy alias for the embedding cache directory. |
+| `EPHEMERAL_EMBEDDING_THREADS` | backend default | Overrides semantic inference thread count. |
+| `EPHEMERAL_EMBEDDING_BATCH_SIZE` | `16` | Semantic embedding batch size. |
+| `EPHEMERAL_EMBEDDING_MAX_BATCH_TOKENS` | `4096` | Maximum tokens per semantic batch. |
+| `EPHEMERAL_EMBEDDING_CPU_MEM_ARENA` | `false` | Enables the ONNX Runtime CPU memory arena. |
+| `EPHEMERAL_EMBEDDING_WARMUP` | `true` | Warms the embedding model in the background after startup. |
+| `EPHEMERAL_SEMANTIC_MAX_INDEX_INPUT_BYTES` | `4194304` (4 MiB) | Maximum semantic input per capture. |
+| `EPHEMERAL_SEMANTIC_PREFETCH` | `true` | Starts semantic indexing after capture ingestion. |
+| `EPHEMERAL_SEMANTIC_PREFETCH_WORKERS` | `1` | Number of semantic prefetch workers. |
+| `EPHEMERAL_SEMANTIC_WAIT_SECONDS` | `10.0`; `inf` is accepted | Maximum hybrid-search wait before answering with lexical results. |
+| `EPHEMERAL_SEMANTIC_CHUNK_LINES` | `8` | Maximum lines per semantic chunk. |
+| `EPHEMERAL_SEMANTIC_CHUNK_BYTES` | `1024` | Maximum UTF-8 bytes per semantic chunk. |
+| `EPHEMERAL_SEMANTIC_CHUNK_OVERLAP` | `0` | UTF-8-byte overlap between semantic chunks. |
+| `EPHEMERAL_MAX_INDEXED_CHUNKS` | `32768` | Maximum retained lexical index chunks. |
+| `EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET` | `false` | Permits runtime lexical-index budget adjustment requests. |
+
 ## Private CLI socket payload
 
 The `ephbuf` CLI and MCP server exchange length-prefixed JSON frames over a
