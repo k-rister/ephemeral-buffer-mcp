@@ -35,6 +35,98 @@ class TestOperationsDocs(unittest.TestCase):
             source,
         )
 
+    def test_tool_reference_limits_matrix_tracks_runtime_contract(self):
+        source = (REPOSITORY_ROOT / "docs" / "tool-reference.md").read_text(
+            encoding="utf-8"
+        )
+        section = source.split("## Canonical limits and errors", 1)[1].split(
+            "\n## ",
+            1,
+        )[0]
+        normalized = " ".join(section.split())
+
+        from ephemeral_buffer_mcp.config import (
+            CODEX_MCP_ENV_NAMES,
+            DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS,
+            DEFAULT_MAX_ACTIVE_TOOL_WORK,
+            DEFAULT_MAX_BUFFER_BYTES,
+            DEFAULT_MAX_CAPTURES,
+            DEFAULT_MAX_INDEXED_CHUNKS,
+            DEFAULT_MAX_QUEUED_SOCKET_CLIENTS,
+            DEFAULT_MAX_QUEUED_TOOL_WORK,
+        )
+        from ephemeral_buffer_mcp.response_budgets import (
+            CONSOLIDATION_MAX_CAPTURES,
+            TOOL_RESULT_EFFECTIVE_MAX_BYTES,
+            TOOL_RESULT_MAX_BYTES,
+            TOOL_RESULT_OVERHEAD_BYTES,
+        )
+        from ephemeral_buffer_mcp.execution.records import (
+            MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
+            MAX_STRUCTURED_METRICS_BYTES,
+        )
+        from ephemeral_buffer_mcp.tools import load_tool_handlers
+        from ephemeral_buffer_mcp.tools.registry import get_tool_names
+        from ephemeral_buffer_mcp.transport_bindings import get_mcp_tool_binding
+
+        for name in CODEX_MCP_ENV_NAMES:
+            self.assertIn(f"`{name}`", normalized)
+
+        expected_values = (
+            f"{DEFAULT_MAX_CAPTURES} captures",
+            f"{DEFAULT_MAX_BUFFER_BYTES // 1024 // 1024} MiB",
+            f"{DEFAULT_MAX_INDEXED_CHUNKS:,} indexed chunks",
+            f"{CONSOLIDATION_MAX_CAPTURES} source captures",
+            f"{TOOL_RESULT_EFFECTIVE_MAX_BYTES // 1024} KiB",
+            f"{TOOL_RESULT_MAX_BYTES // 1024} KiB response cap",
+            f"{TOOL_RESULT_OVERHEAD_BYTES // 1024} KiB",
+            f"{MAX_EXECUTION_OUTPUT_CHUNK_BYTES // 1024},",
+            f"{MAX_STRUCTURED_METRICS_BYTES:,} JSON bytes",
+            f"{DEFAULT_MAX_ACTIVE_TOOL_WORK} MCP workers",
+            f"{DEFAULT_MAX_QUEUED_TOOL_WORK} MCP",
+            f"{DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS} socket clients",
+            f"{DEFAULT_MAX_QUEUED_SOCKET_CLIENTS} socket queue slots",
+        )
+        for value in expected_values:
+            self.assertIn(value, normalized)
+
+        load_tool_handlers()
+        diagnostics_tools = [
+            name
+            for name in get_tool_names()
+            if get_mcp_tool_binding(name).admission_lane == "diagnostics"
+        ]
+        self.assertEqual(diagnostics_tools, ["get_buffer_stats"])
+        self.assertIn(
+            "`get_buffer_stats` is the only MCP tool in the `diagnostics` "
+            "admission lane",
+            normalized,
+        )
+
+    def test_architecture_documents_semantic_data_lifecycle(self):
+        source = (REPOSITORY_ROOT / "docs" / "architecture.md").read_text(
+            encoding="utf-8"
+        )
+        section = source.split("## Semantic data lifecycle", 1)[1].split(
+            "\n## ",
+            1,
+        )[0]
+        normalized = " ".join(section.split())
+
+        expected_phrases = (
+            "Each service context owns one engine and semantic coordinator",
+            "capture-scoped semantic windows",
+            "vectors are stored in memory on the capture state",
+            "never written to durable execution state",
+            "cancels its queued semantic work",
+            "cleanup is deferred until that reader releases it",
+            "no new semantic result is published after removal",
+            "discards the in-memory capture, lexical index, and semantic state",
+            "semantic vectors are recomputed on demand or through prefetch",
+        )
+        for phrase in expected_phrases:
+            self.assertIn(phrase, normalized)
+
     def test_dependency_audit_and_release_check_responsibilities_are_documented(self):
         source = (REPOSITORY_ROOT / "OPERATIONS.md").read_text(encoding="utf-8")
         section = source.split(
