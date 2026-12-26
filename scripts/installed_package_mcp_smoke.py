@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import uuid
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
@@ -34,6 +35,13 @@ def _is_within(path: Path, parent: Path) -> bool:
     return True
 
 
+def _expected_relative_path(module_name: str, spec: ModuleSpec) -> Path:
+    module_parts = module_name.split(".")
+    if spec.submodule_search_locations is not None:
+        return Path(*module_parts) / "__init__.py"
+    return Path(*module_parts[:-1]) / f"{module_parts[-1]}.py"
+
+
 def _assert_installed_modules() -> None:
     """Fail if Python would resolve application modules from the checkout."""
     prefix = Path(sys.prefix).resolve()
@@ -45,12 +53,7 @@ def _assert_installed_modules() -> None:
             raise AssertionError(f"Could not locate installed module {module_name!r}")
 
         module_path = Path(spec.origin).resolve()
-        module_parts = module_name.split(".")
-        expected_relative_path = (
-            Path(*module_parts) / "__init__.py"
-            if len(module_parts) == 1
-            else Path(*module_parts[:-1]) / f"{module_parts[-1]}.py"
-        )
+        expected_relative_path = _expected_relative_path(module_name, spec)
         expected_path = Path(distribution.locate_file(expected_relative_path)).resolve()
         if module_path != expected_path:
             raise AssertionError(

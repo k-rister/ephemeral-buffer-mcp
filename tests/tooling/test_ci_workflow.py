@@ -206,6 +206,11 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn("tests.unit.test_server_tools", source)
         self.assertIn("tests.benchmarks.test_benchmark_agent_ab_exports", source)
 
+    def test_ci_runs_installed_package_smoke_regression(self):
+        source = CI_WORKFLOW.read_text()
+
+        self.assertIn("tests.tooling.test_installed_package_smoke", source)
+
     def test_mcp_sdk_compatibility_matrix_checks_verified_release(self):
         source = CI_WORKFLOW.read_text()
 
