@@ -52,7 +52,6 @@ class TestOperationsDocs(unittest.TestCase):
             DEFAULT_MAX_BUFFER_BYTES,
             DEFAULT_MAX_CAPTURES,
             DEFAULT_MAX_INDEXED_CHUNKS,
-            DEFAULT_MAX_OUTPUT_BYTES,
             DEFAULT_MAX_QUEUED_SOCKET_CLIENTS,
             DEFAULT_MAX_QUEUED_TOOL_WORK,
             MAX_EXECUTION_STATE_BYTES,
@@ -74,7 +73,7 @@ class TestOperationsDocs(unittest.TestCase):
         from ephemeral_buffer_mcp.transport_bindings import get_mcp_tool_binding
 
         one_phase_output_limit = min(
-            DEFAULT_MAX_OUTPUT_BYTES,
+            DEFAULT_MAX_BUFFER_BYTES,
             (MAX_EXECUTION_STATE_BYTES - EXECUTION_METADATA_RESERVE_BYTES)
             // JSON_OUTPUT_EXPANSION_BOUND,
         )
@@ -102,8 +101,13 @@ class TestOperationsDocs(unittest.TestCase):
             f"{TOOL_RESULT_OVERHEAD_BYTES // 1024} KiB",
             f"{MAX_EXECUTION_OUTPUT_CHUNK_BYTES // 1024},",
             f"{MAX_STRUCTURED_METRICS_BYTES:,} JSON bytes",
-            f"{DEFAULT_MAX_OUTPUT_BYTES // 1024 // 1024} MiB request-level default",
-            f"one phase defaults to {one_phase_output_limit:,} bytes",
+            "Omitted `max_output_bytes` defaults to `max(512, active engine "
+            "buffer limit)`",
+            f"active engine buffer limit is {DEFAULT_MAX_BUFFER_BYTES // 1024 // 1024} MiB by default",
+            "effective phase cap is min(request limit, (64 MiB − 4 MiB) / "
+            "(6 × phase_count))",
+            f"with the default {DEFAULT_MAX_BUFFER_BYTES // 1024 // 1024} MiB "
+            f"engine limit, one phase defaults to {one_phase_output_limit:,} bytes",
             f"{DEFAULT_MAX_ACTIVE_TOOL_WORK} MCP workers",
             f"{DEFAULT_MAX_QUEUED_TOOL_WORK} MCP",
             f"{DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS} socket clients",
