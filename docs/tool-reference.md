@@ -43,9 +43,14 @@ uncertainty, use `list_captures` to refresh the ID before searching.
 
 ## Canonical limits and errors
 
-Tool schemas are static, but most effective storage, semantic, admission, and
-execution limits are resolved when a service context starts and remain fixed for
-that engine instance. The runtime lexical-index budget is the exception: when
+Tool schemas are static. Per-context storage, semantic, and execution limits
+are resolved when a service context starts and remain fixed for that engine
+instance. Process-wide admission limits and the shared worker executor are
+frozen from `startup_settings()` when the admission module is imported; queue
+limits are per event loop. Creating another service context changes that
+context's engine and execution configuration, but not the process-wide
+admission gates or shared worker pool. The runtime lexical-index budget is the
+exception: when
 `EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1`,
 `set_semantic_index_budget(max_indexed_chunks)` can adjust the live budget for
 one request and evict captures as needed. The startup configuration snapshot
@@ -66,7 +71,7 @@ instance values. Use this section as the canonical contract map and
 | Execution input | `max_output_bytes`, execution and phase IDs, `structured_metrics` | 50 MiB request-level default; effective phase cap is min(request limit, (64 MiB − 4 MiB) / (6 × phase_count)); one phase defaults to 10,485,760 bytes; minimum 512 bytes; 256 UTF-8 bytes per ID/name; 16,384 JSON bytes for metrics | Output above the effective phase cap is omitted and reported; explicit per-phase values above it are rejected. Argument validation is transport-level; operation failures use `execution_failed` or the specific execution error code. |
 | Execution output paging | `offset`, `max_bytes` | UTF-8 byte offsets; page size 512–8,192 bytes; 64 KiB response cap | Continue with returned `next_offset`. If the complete result cannot fit, the response uses `response_truncated` or `response_too_large`. |
 | Durable execution storage | State quota and checkpoint reserve | 4 GiB aggregate quota; 128 MiB reserve; eight combined active and queued executions | Stable errors include `execution_busy`, `execution_not_found`, `phase_not_found`, `malformed_record`, `unsupported_schema_version`, `quota_exceeded`, `disk_full`, and `execution_storage_error`. |
-| Admission | Active and queue lanes | 8 MCP workers; 4 socket clients; 1 diagnostics worker; 16 MCP and 8 socket queue slots per event loop | A full MCP queue returns `server_busy`; a closing server returns `server_shutting_down`. Other tools are retried only after the caller receives an admission result. |
+| Admission | Active and queue lanes; process-wide active caps and shared worker pool; per-event-loop queue limits | 8 MCP workers; 4 socket clients; 1 diagnostics worker; 16 MCP and 8 socket queue slots per event loop | A full MCP queue returns `server_busy`; a closing server returns `server_shutting_down`. Other tools are retried only after the caller receives an admission result. |
 | Preflight | Input size | 8,192 UTF-8 bytes | Oversized input returns `preflight_input_too_large`; unexpected failures use `preflight_failed`. |
 | Runtime index budget | `max_indexed_chunks` and permission gate | Runtime adjustment disabled unless `EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1`; permission is re-read for each request | Disabled or invalid adjustments use `index_budget_disabled` or `invalid_index_budget`. Decreases report evicted capture IDs and reasons. |
 
@@ -77,9 +82,12 @@ transport uses its own `socket` lane.
 
 ### Configuration inventory
 
-This inventory mirrors `CODEX_MCP_ENV_NAMES`. Startup values are immutable for the
-service context that resolved them, except for the runtime lexical-index budget
-described above; request-specific bounds may be smaller but never exceed the
+This inventory mirrors `CODEX_MCP_ENV_NAMES`. Per-context storage, semantic,
+and execution values are immutable for the service context that resolved them,
+except for the runtime lexical-index budget described above. Process-wide
+admission limits and the shared worker executor are frozen from
+`startup_settings()` when the admission module is imported; queue limits are
+per event loop. Request-specific bounds may be smaller but never exceed the
 active engine limit.
 
 | Environment variable | Default when unset | Effect |

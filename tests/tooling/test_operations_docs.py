@@ -104,6 +104,18 @@ class TestOperationsDocs(unittest.TestCase):
             self.assertIn(value, normalized)
 
         expected_semantics = (
+            "Per-context storage, semantic, and execution limits",
+            "resolved when a service context starts and remain fixed for that "
+            "engine instance",
+            "Process-wide admission limits and the shared worker executor are "
+            "frozen from `startup_settings()` when the admission module is "
+            "imported",
+            "queue limits are per event loop",
+            "Creating another service context changes that context's engine and "
+            "execution configuration",
+            "not the process-wide admission gates or shared worker pool",
+            "process-wide active caps and shared worker pool",
+            "per-event-loop queue limits",
             "The runtime lexical-index budget is the exception",
             "set_semantic_index_budget(max_indexed_chunks)",
             "Capture content plus its label count against `max_buffer_bytes`",
