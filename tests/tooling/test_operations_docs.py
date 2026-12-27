@@ -74,7 +74,8 @@ class TestOperationsDocs(unittest.TestCase):
 
         expected_values = (
             f"{DEFAULT_MAX_CAPTURES} captures",
-            f"{DEFAULT_MAX_BUFFER_BYTES // 1024 // 1024} MiB",
+            f"{DEFAULT_MAX_BUFFER_BYTES // 1024 // 1024} MiB combined retained "
+            "content and label bytes",
             f"{DEFAULT_MAX_INDEXED_CHUNKS:,} indexed chunks",
             f"{CONSOLIDATION_MAX_CAPTURES} source captures",
             f"{TOOL_RESULT_EFFECTIVE_MAX_BYTES // 1024} KiB",
@@ -89,6 +90,17 @@ class TestOperationsDocs(unittest.TestCase):
         )
         for value in expected_values:
             self.assertIn(value, normalized)
+
+        expected_semantics = (
+            "The runtime lexical-index budget is the exception",
+            "set_semantic_index_budget(max_indexed_chunks)",
+            "Capture content plus its label count against `max_buffer_bytes`",
+            "The admitted capture's content plus its label must fit the active "
+            "engine buffer",
+            "except for the runtime lexical-index budget described above",
+        )
+        for semantics in expected_semantics:
+            self.assertIn(semantics, normalized)
 
         load_tool_handlers()
         diagnostics_tools = [
