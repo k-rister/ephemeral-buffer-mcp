@@ -768,13 +768,36 @@ class TestServerTools(unittest.TestCase):
             metrics_file=None,
             engine_options={"embedding_warmup": False, "semantic_prefetch": False},
         )
-        context.engine._ingest_state("close lifecycle payload", label="close-lifecycle")
-        before_close = context.engine.get_buffer_stats()["capture_count"]
-        context.close()
-        after_close = context.engine.get_buffer_stats()["capture_count"]
+        capture = context.engine.ingest(
+            "close lifecycle payload", label="close-lifecycle"
+        )
+        before_search = context.engine.search(
+            "close lifecycle payload", mode="hybrid", capture_id=capture.capture_id
+        )
+        before_state = context.engine._get_capture_state(capture.capture_id)
+        before_stats = context.engine.get_buffer_stats()
 
-        self.assertEqual(before_close, 1)
-        self.assertEqual(after_close, 1)
+        self.assertEqual(before_search["status"], "ok")
+        self.assertEqual(before_search["semantic_coverage"], "complete")
+        self.assertGreater(before_search["match_count"], 0)
+        self.assertEqual(before_state.semantic_index_state, "ready")
+        self.assertIsNotNone(before_state.embeddings)
+        self.assertEqual(before_stats["capture_count"], 1)
+        self.assertGreater(before_stats["indexed_chunks"], 0)
+
+        context.close()
+        after_search = context.engine.search(
+            "close lifecycle payload", mode="hybrid", capture_id=capture.capture_id
+        )
+        after_state = context.engine._get_capture_state(capture.capture_id)
+        after_stats = context.engine.get_buffer_stats()
+
+        self.assertEqual(after_search, before_search)
+        self.assertEqual(after_state.semantic_index_state, "ready")
+        self.assertIsNotNone(after_state.embeddings)
+        self.assertIs(after_state.embeddings, before_state.embeddings)
+        self.assertEqual(after_stats["capture_count"], before_stats["capture_count"])
+        self.assertEqual(after_stats["indexed_chunks"], before_stats["indexed_chunks"])
 
     def test_concurrent_service_context_close_waits_for_first_close(self):
         context = server.create_service_context(
