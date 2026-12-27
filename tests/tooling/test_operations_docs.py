@@ -101,6 +101,9 @@ class TestOperationsDocs(unittest.TestCase):
             "Queries above 1,024 UTF-8 bytes return `query_too_large` before search",
             "Number of trailing lines shared by consecutive semantic chunks",
             "must be non-negative and smaller than `EPHEMERAL_SEMANTIC_CHUNK_LINES`",
+            "Early-close UTF-8 byte budget for multi-line semantic chunks",
+            "a single oversized line forms one chunk and is subject to "
+            "model-token truncation",
         )
         for semantics in expected_semantics:
             self.assertIn(semantics, normalized)
