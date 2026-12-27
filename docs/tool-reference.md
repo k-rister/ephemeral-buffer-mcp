@@ -43,9 +43,13 @@ uncertainty, use `list_captures` to refresh the ID before searching.
 
 ## Canonical limits and errors
 
-Tool schemas are static, but effective storage, semantic, admission, and
+Tool schemas are static, but most effective storage, semantic, admission, and
 execution limits are resolved when a service context starts and remain fixed for
-that engine instance. `tools/list` describes argument shapes, not the active
+that engine instance. The runtime lexical-index budget is the exception: when
+`EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET=1`,
+`set_semantic_index_budget(max_indexed_chunks)` can adjust the live budget for
+one request and evict captures as needed. The startup configuration snapshot
+remains unchanged. `tools/list` describes argument shapes, not the active
 instance values. Use this section as the canonical contract map and
 `get_buffer_stats` for the active content-free snapshot.
 
@@ -53,9 +57,9 @@ instance values. Use this section as the canonical contract map and
 
 | Area | Bound | Default or fixed value | Errors and continuation |
 | :--- | :--- | :--- | :--- |
-| Capture storage | `EPHEMERAL_MAX_CAPTURES`, `EPHEMERAL_MAX_BUFFER_BYTES`, `EPHEMERAL_MAX_INDEXED_CHUNKS` | 256 captures; 50 MiB of captured UTF-8 content; 32,768 indexed chunks | Admission evicts least-recently-used captures when possible. A single capture that cannot fit is rejected. Use `capture_failed` and `consolidate_captures_failed` for operation failures. |
-| Consolidation | `max_captures`, `max_bytes`, source IDs | 25 source captures; active engine byte limit when `max_bytes` is omitted; 256 UTF-8 bytes per source ID | Missing or unknown IDs remain in the result and response fitting can omit ID arrays while preserving counts. Failures use `consolidate_captures_failed`. |
-| Capture files | `max_bytes` | Active engine byte limit when omitted | Regular files only; symlinks are followed, pipes and devices are rejected. Failures use `capture_failed`. |
+| Capture storage | `EPHEMERAL_MAX_CAPTURES`, `EPHEMERAL_MAX_BUFFER_BYTES`, `EPHEMERAL_MAX_INDEXED_CHUNKS` | 256 captures; 50 MiB combined retained content and label bytes; 32,768 indexed chunks | Capture content plus its label count against `max_buffer_bytes`. Admission evicts least-recently-used captures when possible; a single capture that cannot fit is rejected. Use `capture_failed` and `consolidate_captures_failed` for operation failures. |
+| Consolidation | `max_captures`, `max_bytes`, source IDs | 25 source captures; default output budget is the active engine byte limit; 256 UTF-8 bytes per source ID | The admitted capture's content plus its label must fit the active engine buffer. Missing or unknown IDs remain in the result and response fitting can omit ID arrays while preserving counts. Failures use `consolidate_captures_failed`. |
+| Capture files | `max_bytes` | Read limit is the active engine byte limit when omitted | The admitted capture's content plus its label must fit the active engine buffer. Regular files only; symlinks are followed, pipes and devices are rejected. Failures use `capture_failed`. |
 | Search | Query, `top_k`, `context_lines`, response budget | 1,024 UTF-8 bytes; `top_k` 1–20; context 0–100 lines; 63 KiB effective neutral result budget from a 64 KiB result limit and 1 KiB JSON-RPC reserve | Query truncation is reported. Failures include `invalid_query`, `query_too_large`, `unsupported_search_mode`, `invalid_top_k`, `top_k_limit_exceeded`, `invalid_context_lines`, `context_limit_exceeded`, and `invalid_response_budget`. |
 | Capture retrieval | `max_bytes`, cursor | 4–64 KiB; opaque continuation cursor | Errors include `capture_not_found`, `retrieval_failed`, `invalid_range`, `invalid_cursor`, `invalid_byte_budget`, and `response_budget_too_small`. Repeat the original range with `next_cursor`. |
 | Execution input | `max_output_bytes`, execution and phase IDs, `structured_metrics` | 50 MiB default; minimum 512 bytes; 256 UTF-8 bytes per ID/name; 16,384 JSON bytes for metrics | Output above the request limit is omitted and reported. Argument validation is transport-level; operation failures use `execution_failed` or the specific execution error code. |
@@ -73,8 +77,9 @@ transport uses its own `socket` lane.
 ### Configuration inventory
 
 This inventory mirrors `CODEX_MCP_ENV_NAMES`. Startup values are immutable for the
-service context that resolved them; request-specific bounds may be smaller but
-never exceed the active engine limit.
+service context that resolved them, except for the runtime lexical-index budget
+described above; request-specific bounds may be smaller but never exceed the
+active engine limit.
 
 | Environment variable | Default when unset | Effect |
 | :--- | :--- | :--- |
