@@ -122,7 +122,7 @@ active engine limit.
 | `EPHEMERAL_SEMANTIC_PREFETCH_WORKERS` | `1` | Number of semantic prefetch workers. |
 | `EPHEMERAL_SEMANTIC_WAIT_SECONDS` | `10.0`; `inf` is accepted | Maximum hybrid-search wait before answering with lexical results. |
 | `EPHEMERAL_SEMANTIC_CHUNK_LINES` | `8` | Maximum lines per semantic chunk. |
-| `EPHEMERAL_SEMANTIC_CHUNK_BYTES` | `1024` | Maximum UTF-8 bytes per semantic chunk. |
+| `EPHEMERAL_SEMANTIC_CHUNK_BYTES` | `1024` | Early-close UTF-8 byte budget for multi-line semantic chunks; a single oversized line forms one chunk and is subject to model-token truncation. |
 | `EPHEMERAL_SEMANTIC_CHUNK_OVERLAP` | `0` | Number of trailing lines shared by consecutive semantic chunks; it must be non-negative and smaller than `EPHEMERAL_SEMANTIC_CHUNK_LINES`. |
 | `EPHEMERAL_MAX_INDEXED_CHUNKS` | `32768` | Maximum retained lexical index chunks. |
 | `EPHEMERAL_ALLOW_RUNTIME_INDEX_BUDGET` | `false` | Permits runtime lexical-index budget adjustment requests. |
