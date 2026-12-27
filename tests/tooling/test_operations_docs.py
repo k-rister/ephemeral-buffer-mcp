@@ -104,6 +104,11 @@ class TestOperationsDocs(unittest.TestCase):
             "Early-close UTF-8 byte budget for multi-line semantic chunks",
             "a single oversized line forms one chunk and is subject to "
             "model-token truncation",
+            "Persistence across normal shutdowns requires this variable, "
+            "`EPHEMERAL_SESSION_ID`, or `EPHEMERAL_SOCKET_PATH`",
+            "identity-derived state is retained until retired",
+            "the process-private default is removed on normal shutdown where "
+            "secure cleanup is available",
         )
         for semantics in expected_semantics:
             self.assertIn(semantics, normalized)

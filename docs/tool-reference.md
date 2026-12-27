@@ -85,7 +85,7 @@ active engine limit.
 | :--- | :--- | :--- |
 | `EPHEMERAL_SESSION_ID` | unset | Selects the namespace when no explicit socket or state directory is configured. |
 | `EPHEMERAL_SOCKET_PATH` | platform temporary directory / `ephemeral_buffer.sock` | Selects the private Unix socket and default namespace. |
-| `EPHEMERAL_EXECUTION_STATE_DIR` | unique process-private temporary directory | Stores durable execution records across normal shutdowns until retired. |
+| `EPHEMERAL_EXECUTION_STATE_DIR` | unique process-private temporary directory | Explicit durable execution-state directory. Persistence across normal shutdowns requires this variable, `EPHEMERAL_SESSION_ID`, or `EPHEMERAL_SOCKET_PATH`; identity-derived state is retained until retired, while the process-private default is removed on normal shutdown where secure cleanup is available. |
 | `EPHEMERAL_LEGACY_STATE_DIR` | unset | Identifies an older execution-state directory only for migration reporting. |
 | `EPHEMERAL_REQUIRE_ISOLATION` | `false` | Requires socket ownership and isolation checks. |
 | `EPHEMERAL_ALLOW_STDIO_WITHOUT_SOCKET` | `false` | Allows stdio MCP operation without the private socket. |
