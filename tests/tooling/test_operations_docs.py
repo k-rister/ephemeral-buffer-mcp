@@ -79,8 +79,17 @@ class TestOperationsDocs(unittest.TestCase):
             // JSON_OUTPUT_EXPANSION_BOUND,
         )
 
-        for name in CODEX_MCP_ENV_NAMES:
-            self.assertIn(f"`{name}`", normalized)
+        configuration_section = section.split("### Configuration inventory", 1)[
+            1
+        ].split("\n### ", 1)[0]
+        documented_configuration_names = set(
+            re.findall(r"^\| `([^`]+)` \|", configuration_section, flags=re.MULTILINE)
+        )
+        self.assertSetEqual(
+            documented_configuration_names,
+            set(CODEX_MCP_ENV_NAMES),
+            "Configuration inventory must exactly match CODEX_MCP_ENV_NAMES",
+        )
 
         expected_values = (
             f"{DEFAULT_MAX_CAPTURES} captures",
@@ -151,12 +160,17 @@ class TestOperationsDocs(unittest.TestCase):
             self.assertIn(semantics, normalized)
 
         load_tool_handlers()
-        diagnostics_tools = [
-            name
-            for name in get_tool_names()
-            if get_mcp_tool_binding(name).admission_lane == "diagnostics"
-        ]
-        self.assertEqual(diagnostics_tools, ["get_buffer_stats"])
+        tool_names = get_tool_names()
+        expected_admission_lanes = {name: "mcp" for name in tool_names}
+        expected_admission_lanes["get_buffer_stats"] = "diagnostics"
+        actual_admission_lanes = {
+            name: get_mcp_tool_binding(name).admission_lane for name in tool_names
+        }
+        self.assertEqual(
+            actual_admission_lanes,
+            expected_admission_lanes,
+            "Every registered MCP tool must preserve the documented admission lane",
+        )
         self.assertIn(
             "`get_buffer_stats` is the only MCP tool in the `diagnostics` "
             "admission lane",
@@ -186,7 +200,10 @@ class TestOperationsDocs(unittest.TestCase):
             "cleanup is deferred until that reader releases it",
             "Publication after removal is limited to that existing reader lease",
             "cannot serve a new search",
-            "Closing a service context stops semantic workers",
+            "Closing a service context begins a bounded semantic shutdown",
+            "queued work is cancelled",
+            "running native inference is awaited only until the deadline",
+            "unfinished work is reported",
             "does not clear the engine's in-memory capture, lexical index, or "
             "semantic state",
             "released only when the context and engine are discarded",
