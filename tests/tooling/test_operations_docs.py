@@ -134,6 +134,16 @@ class TestOperationsDocs(unittest.TestCase):
             "Queries above 1,024 UTF-8 bytes return `query_too_large` before search",
             "Number of trailing lines shared by consecutive semantic chunks",
             "must be non-negative and smaller than `EPHEMERAL_SEMANTIC_CHUNK_LINES`",
+            "`max_output_bytes`, `execution_id`, `phases[].name`, optional "
+            "`phases[].idempotency_key`, `structured_metrics`",
+            "256 UTF-8 bytes per `execution_id`, `phases[].name`, and "
+            "`phases[].idempotency_key`",
+            "Unknown phase fields, including `phase_id`, are rejected",
+            "use `phases[].name` and optional `phases[].idempotency_key`",
+            "truthy value (`1`, `true`, `yes`, or `on`, case-insensitive)",
+            "truthy value: `1`, `true`, `yes`, or `on`, case-insensitive",
+            "Sizes both the semantic prefetch executor and the on-demand "
+            "semantic-index executor",
             "Early-close UTF-8 byte budget for multi-line semantic chunks",
             "a single oversized line forms one chunk and is subject to "
             "model-token truncation",
