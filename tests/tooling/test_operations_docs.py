@@ -52,8 +52,10 @@ class TestOperationsDocs(unittest.TestCase):
             DEFAULT_MAX_BUFFER_BYTES,
             DEFAULT_MAX_CAPTURES,
             DEFAULT_MAX_INDEXED_CHUNKS,
+            DEFAULT_MAX_OUTPUT_BYTES,
             DEFAULT_MAX_QUEUED_SOCKET_CLIENTS,
             DEFAULT_MAX_QUEUED_TOOL_WORK,
+            MAX_EXECUTION_STATE_BYTES,
         )
         from ephemeral_buffer_mcp.response_budgets import (
             CONSOLIDATION_MAX_CAPTURES,
@@ -62,12 +64,20 @@ class TestOperationsDocs(unittest.TestCase):
             TOOL_RESULT_OVERHEAD_BYTES,
         )
         from ephemeral_buffer_mcp.execution.records import (
+            EXECUTION_METADATA_RESERVE_BYTES,
+            JSON_OUTPUT_EXPANSION_BOUND,
             MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
             MAX_STRUCTURED_METRICS_BYTES,
         )
         from ephemeral_buffer_mcp.tools import load_tool_handlers
         from ephemeral_buffer_mcp.tools.registry import get_tool_names
         from ephemeral_buffer_mcp.transport_bindings import get_mcp_tool_binding
+
+        one_phase_output_limit = min(
+            DEFAULT_MAX_OUTPUT_BYTES,
+            (MAX_EXECUTION_STATE_BYTES - EXECUTION_METADATA_RESERVE_BYTES)
+            // JSON_OUTPUT_EXPANSION_BOUND,
+        )
 
         for name in CODEX_MCP_ENV_NAMES:
             self.assertIn(f"`{name}`", normalized)
@@ -83,6 +93,8 @@ class TestOperationsDocs(unittest.TestCase):
             f"{TOOL_RESULT_OVERHEAD_BYTES // 1024} KiB",
             f"{MAX_EXECUTION_OUTPUT_CHUNK_BYTES // 1024},",
             f"{MAX_STRUCTURED_METRICS_BYTES:,} JSON bytes",
+            f"{DEFAULT_MAX_OUTPUT_BYTES // 1024 // 1024} MiB request-level default",
+            f"one phase defaults to {one_phase_output_limit:,} bytes",
             f"{DEFAULT_MAX_ACTIVE_TOOL_WORK} MCP workers",
             f"{DEFAULT_MAX_QUEUED_TOOL_WORK} MCP",
             f"{DEFAULT_MAX_ACTIVE_SOCKET_CLIENTS} socket clients",
@@ -109,6 +121,10 @@ class TestOperationsDocs(unittest.TestCase):
             "identity-derived state is retained until retired",
             "the process-private default is removed on normal shutdown where "
             "secure cleanup is available",
+            "effective phase cap is min(request limit, (64 MiB − 4 MiB) / "
+            "(6 × phase_count))",
+            "Output above the effective phase cap is omitted and reported",
+            "explicit per-phase values above it are rejected",
         )
         for semantics in expected_semantics:
             self.assertIn(semantics, normalized)
