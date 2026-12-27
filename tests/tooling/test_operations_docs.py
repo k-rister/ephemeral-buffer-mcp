@@ -125,6 +125,15 @@ class TestOperationsDocs(unittest.TestCase):
             "(6 × phase_count))",
             "Output above the effective phase cap is omitted and reported",
             "explicit per-phase values above it are rejected",
+            "Derives the private Unix socket whenever no explicit socket path is "
+            "configured",
+            "when neither an explicit socket path nor an explicit state directory "
+            "is configured",
+            "overrides only durable-state selection and does not affect the "
+            "socket path",
+            "`all` clears every active capture",
+            "A specific ID clears only that capture",
+            "Unknown non-`all` IDs return `capture_not_found`",
         )
         for semantics in expected_semantics:
             self.assertIn(semantics, normalized)

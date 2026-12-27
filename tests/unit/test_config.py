@@ -489,6 +489,22 @@ class TestConfigSettings(unittest.TestCase):
         )
         self.assertIsNone(descriptor.legacy_state_dir)
 
+    def test_session_id_derives_socket_with_explicit_state_directory(self):
+        descriptor = config.resolve_session_descriptor(
+            {
+                "EPHEMERAL_SESSION_ID": "agent-session-1",
+                "EPHEMERAL_EXECUTION_STATE_DIR": "/var/tmp/continued-state",
+            }
+        )
+        self.assertEqual(descriptor.socket_source, "session:EPHEMERAL_SESSION_ID")
+        self.assertIn("ephemeral_buffer-", descriptor.socket_path)
+        self.assertTrue(descriptor.socket_path.endswith(".sock"))
+        self.assertNotEqual(descriptor.socket_path, DEFAULT_SOCKET_PATH)
+        self.assertEqual(descriptor.state_dir, "/var/tmp/continued-state")
+        self.assertEqual(
+            descriptor.state_source, "environment:EPHEMERAL_EXECUTION_STATE_DIR"
+        )
+
     def test_existing_session_state_reports_explicit_continuation_path(self):
         with tempfile.TemporaryDirectory() as directory:
             environment = {
