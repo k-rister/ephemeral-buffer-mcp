@@ -761,6 +761,21 @@ class TestServerTools(unittest.TestCase):
         self.assertTrue(active_cancel.is_set())
         self.assertEqual(closed, context.last_shutdown_report)
 
+    def test_service_context_close_preserves_engine_state(self):
+        settings = settings_with_environment(EPHEMERAL_SHUTDOWN_GRACE_SECONDS="0.01")
+        context = server.create_service_context(
+            settings,
+            metrics_file=None,
+            engine_options={"embedding_warmup": False, "semantic_prefetch": False},
+        )
+        context.engine._ingest_state("close lifecycle payload", label="close-lifecycle")
+        before_close = context.engine.get_buffer_stats()["capture_count"]
+        context.close()
+        after_close = context.engine.get_buffer_stats()["capture_count"]
+
+        self.assertEqual(before_close, 1)
+        self.assertEqual(after_close, 1)
+
     def test_concurrent_service_context_close_waits_for_first_close(self):
         context = server.create_service_context(
             metrics_file=None,
