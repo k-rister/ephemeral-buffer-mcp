@@ -98,6 +98,9 @@ class TestOperationsDocs(unittest.TestCase):
             "The admitted capture's content plus its label must fit the active "
             "engine buffer",
             "except for the runtime lexical-index budget described above",
+            "Queries above 1,024 UTF-8 bytes return `query_too_large` before search",
+            "Number of trailing lines shared by consecutive semantic chunks",
+            "must be non-negative and smaller than `EPHEMERAL_SEMANTIC_CHUNK_LINES`",
         )
         for semantics in expected_semantics:
             self.assertIn(semantics, normalized)
@@ -132,7 +135,8 @@ class TestOperationsDocs(unittest.TestCase):
             "never written to durable execution state",
             "cancels its queued semantic work",
             "cleanup is deferred until that reader releases it",
-            "no new semantic result is published after removal",
+            "Publication after removal is limited to that existing reader lease",
+            "cannot serve a new search",
             "discards the in-memory capture, lexical index, and semantic state",
             "semantic vectors are recomputed on demand or through prefetch",
         )

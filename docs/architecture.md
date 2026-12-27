@@ -332,15 +332,17 @@ service contexts.
 Capture ingestion first splits retained text into capture-scoped semantic
 windows. When prefetch is enabled, indexing is queued after ingestion; searches
 can also wait for, or trigger, on-demand indexing up to the configured wait
-deadline. Dense vectors are published only while the capture remains retained.
-The embedding model and its disk cache are reusable resources, but the resulting
-vectors are stored in memory on the capture state and are never written to
-durable execution state.
+deadline. Dense vectors are published while the capture remains retained or
+while an already-active reader lease still holds it after removal. The embedding
+model and its disk cache are reusable resources, but the resulting vectors are
+stored in memory on the capture state and are never written to durable execution
+state.
 
 Evicting or explicitly clearing a capture cancels its queued semantic work and
 marks the capture's semantic state as evicted. If a search reader still holds the
-capture, cleanup is deferred until that reader releases it; no new semantic
-result is published after removal. Closing or restarting the service context
+capture, cleanup is deferred until that reader releases it. Publication after
+removal is limited to that existing reader lease and cannot serve a new search.
+Closing or restarting the service context
 discards the in-memory capture, lexical index, and semantic state. After a
 restart, captures must be ingested again and their semantic vectors are
 recomputed on demand or through prefetch. `get_buffer_stats` reports the active
