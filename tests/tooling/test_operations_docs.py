@@ -166,11 +166,19 @@ class TestOperationsDocs(unittest.TestCase):
             "capture-scoped semantic windows",
             "vectors are stored in memory on the capture state",
             "never written to durable execution state",
+            "Hybrid search can also wait for, or trigger, on-demand indexing up "
+            "to `EPHEMERAL_SEMANTIC_WAIT_SECONDS`",
+            "Pure semantic search waits for indexing to complete",
+            "does not apply the hybrid wait deadline",
             "cancels its queued semantic work",
             "cleanup is deferred until that reader releases it",
             "Publication after removal is limited to that existing reader lease",
             "cannot serve a new search",
-            "discards the in-memory capture, lexical index, and semantic state",
+            "Closing a service context stops semantic workers",
+            "does not clear the engine's in-memory capture, lexical index, or "
+            "semantic state",
+            "released only when the context and engine are discarded",
+            "Restarting creates a fresh context and engine",
             "semantic vectors are recomputed on demand or through prefetch",
         )
         for phrase in expected_phrases:

@@ -19,7 +19,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -3529,6 +3529,40 @@ E   ConnectionError: ERROR: Connection timed out after 10000ms
         finally:
             release.set()
             engine.shutdown()
+
+    def test_hybrid_and_semantic_wait_deadline_contracts(self):
+        engine = self._new_engine(
+            max_captures=1,
+            embedding_warmup=False,
+            semantic_prefetch=False,
+            semantic_wait_seconds=0.125,
+        )
+        capture = engine._ingest_state(
+            "hybrid and semantic wait payload", label="wait-contract"
+        )
+        await_index = Mock(return_value="ready")
+        with (
+            patch.object(
+                engine._semantic_index,
+                "semantic_backend_available",
+                True,
+            ),
+            patch.object(engine._semantic_index, "await_semantic_index", await_index),
+            patch.object(engine, "search_semantic", return_value=[]),
+        ):
+            hybrid = engine.search(
+                "payload", mode="hybrid", capture_id=capture.capture_id
+            )
+            semantic = engine.search(
+                "payload", mode="semantic", capture_id=capture.capture_id
+            )
+
+        self.assertEqual(hybrid["status"], "ok")
+        self.assertEqual(semantic["status"], "ok")
+        self.assertEqual(await_index.call_count, 2)
+        self.assertEqual(await_index.call_args_list[0].args[1], 0.125)
+        self.assertEqual(len(await_index.call_args_list[1].args), 1)
+        self.assertNotIn("timeout", await_index.call_args_list[1].kwargs)
 
     def test_wait_budget_validation_and_unbounded_wait(self):
         for invalid in (-1, float("nan")):
