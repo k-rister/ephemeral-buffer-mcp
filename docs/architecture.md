@@ -344,10 +344,12 @@ Evicting or explicitly clearing a capture cancels its queued semantic work and
 marks the capture's semantic state as evicted. If a search reader still holds the
 capture, cleanup is deferred until that reader releases it. Publication after
 removal is limited to that existing reader lease and cannot serve a new search.
-Closing a service context stops semantic workers, but it does not clear the
-engine's in-memory capture, lexical index, or semantic state; those objects are
-released only when the context and engine are discarded. Restarting creates a
-fresh context and engine, so captures must be ingested again and their semantic
-vectors are recomputed on demand or through prefetch. `get_buffer_stats` reports
-the active model state and deferred semantic storage while keeping captured
-content and query text out of diagnostics.
+Closing a service context begins a bounded semantic shutdown: queued work is
+cancelled, running native inference is awaited only until the deadline, and
+unfinished work is reported. Closing does not clear the engine's in-memory
+capture, lexical index, or semantic state; those objects are released only when
+the context and engine are discarded. Restarting creates a fresh context and
+engine, so captures must be ingested again and their semantic vectors are
+recomputed on demand or through prefetch. `get_buffer_stats` reports the active
+model state and deferred semantic storage while keeping captured content and
+query text out of diagnostics.
