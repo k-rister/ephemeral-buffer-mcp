@@ -135,6 +135,12 @@ class TestOperationsDocs(unittest.TestCase):
             "The admitted capture's content plus its label must fit the active "
             "engine buffer",
             "except for the runtime lexical-index budget described above",
+            "Capture and consolidation request bounds may be smaller but "
+            "never exceed the active engine limit",
+            "Execution is the exception: omitted `max_output_bytes` defaults "
+            "to `max(512, active engine buffer limit)`",
+            "an engine configured below 512 bytes still gets a 512-byte "
+            "request default",
             "Queries above 1,024 UTF-8 bytes return `query_too_large` before search",
             "Number of trailing lines shared by consecutive semantic chunks",
             "must be non-negative and smaller than `EPHEMERAL_SEMANTIC_CHUNK_LINES`",
