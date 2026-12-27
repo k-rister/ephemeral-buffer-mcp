@@ -87,8 +87,10 @@ and execution values are immutable for the service context that resolved them,
 except for the runtime lexical-index budget described above. Process-wide
 admission limits and the shared worker executor are frozen from
 `startup_settings()` when the admission module is imported; queue limits are
-per event loop. Request-specific bounds may be smaller but never exceed the
-active engine limit.
+per event loop. Capture and consolidation request bounds may be smaller but
+never exceed the active engine limit. Execution is the exception: omitted
+`max_output_bytes` defaults to `max(512, active engine buffer limit)`, so an
+engine configured below 512 bytes still gets a 512-byte request default.
 
 | Environment variable | Default when unset | Effect |
 | :--- | :--- | :--- |
