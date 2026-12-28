@@ -377,7 +377,7 @@
           "anyOf": [
             {
               "description": "Continuation token returned by the prior output page",
-              "maxUtf8Bytes": 64,
+              "maxUtf8Bytes": 96,
               "minLength": 1,
               "type": "string"
             },

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -50,8 +51,8 @@ ARCHIVE_DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 JSON_OUTPUT_EXPANSION_BOUND = 6
 WORKER_OWNER_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 OUTPUT_EPOCH_PATTERN = re.compile(r"^[0-9a-f]{32}$")
-OUTPUT_GENERATION_PATTERN = re.compile(r"^[0-9a-f]{32}:(?:0|[1-9][0-9]*)$")
-MAX_OUTPUT_GENERATION_BYTES = 64
+OUTPUT_GENERATION_PATTERN = re.compile(r"^[0-9a-f]{32}:[0-9a-f]{32}:(?:0|[1-9][0-9]*)$")
+MAX_OUTPUT_GENERATION_BYTES = 96
 CommandRunner = Callable[
     [str, Optional[str], int, Optional[float]], Tuple[str, int, bool, int, bool]
 ]
@@ -562,9 +563,22 @@ def _phase_output_generation(
     """Return a phase continuation token, or null for legacy records."""
     output_epoch = record.get("output_epoch")
     output_generation = phase.get("output_generation")
+    phase_name = phase.get("name")
     if output_epoch is None or output_generation is None:
         return None
-    return f"{output_epoch}:{output_generation}"
+    phase_identity = _phase_output_identity(output_epoch, phase_name)
+    return f"{output_epoch}:{phase_identity}:{output_generation}"
+
+
+def _phase_output_identity(output_epoch: str, phase_name: str) -> str:
+    """Derive a bounded, opaque identity for one phase within an epoch."""
+    identity_source = json.dumps(
+        [output_epoch, phase_name],
+        ensure_ascii=True,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("ascii")
+    return hashlib.sha256(identity_source).hexdigest()[:32]
 
 
 def _ensure_output_generation_metadata(record: Dict[str, Any]) -> None:

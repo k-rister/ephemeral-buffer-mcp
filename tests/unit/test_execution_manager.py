@@ -144,6 +144,56 @@ class TestExecutionManager(ExecutionTestCase):
         )
         self.assertEqual(accepted["phases"][0]["output"], "attempt-2")
 
+    def test_output_generation_tokens_are_bound_to_phase_identity(self):
+        runner = Runner(
+            {
+                "phase-one": ("phase one output", 0, False, 17, False),
+                "phase-two": ("phase two output", 0, False, 17, False),
+            }
+        )
+        manager = self.manager(runner)
+        manager.start(
+            [
+                self.phase("phase-one", "phase-one"),
+                self.phase("phase-two", "phase-two"),
+            ],
+            execution_id="phase-scoped-tokens",
+        )
+
+        one_token = manager.output("phase-scoped-tokens", "phase-one")["phases"][0][
+            "output_generation"
+        ]
+        two_page = manager.output("phase-scoped-tokens", "phase-two")
+        two_token = two_page["phases"][0]["output_generation"]
+
+        self.assertTrue(one_token.endswith(":1"))
+        self.assertTrue(two_token.endswith(":1"))
+        self.assertNotEqual(one_token, two_token)
+
+        with self.assertRaises(ExecutionOutputGenerationError) as stale_context:
+            manager.output(
+                "phase-scoped-tokens",
+                "phase-two",
+                output_generation=one_token,
+            )
+        self.assertEqual(stale_context.exception.code, "stale_output_generation")
+        self.assertEqual(
+            stale_context.exception.details,
+            {
+                "execution_id": "phase-scoped-tokens",
+                "phase_name": "phase-two",
+                "output_generation": two_token,
+                "restart_offset": 0,
+            },
+        )
+
+        accepted = manager.output(
+            "phase-scoped-tokens",
+            "phase-one",
+            output_generation=one_token,
+        )
+        self.assertEqual(accepted["phases"][0]["output"], "phase one output")
+
     def test_output_pages_advance_to_the_next_utf8_character_boundary(self):
         runner = Runner({"phase": ("é" * 600, 0, False, 1200, False)})
         manager = self.manager(runner)

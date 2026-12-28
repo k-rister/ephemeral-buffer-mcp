@@ -240,18 +240,19 @@ class TestExecutionRecords(ExecutionTestCase):
         manager.store.save(loaded)
         first_epoch = loaded["output_epoch"]
         first_generation = loaded["phases"][0]["output_generation"]
-        first_token = f"{first_epoch}:{first_generation}"
         first_page = manager.output(
             execution_id,
             "phase",
-            output_generation=first_token,
         )
+        first_token = first_page["phases"][0]["output_generation"]
+        self.assertTrue(first_token.startswith(f"{first_epoch}:"))
+        self.assertTrue(first_token.endswith(f":{first_generation}"))
         self.assertEqual(first_page["phases"][0]["output_generation"], first_token)
 
         manager.store.save(loaded)
         persisted = manager.store.load(execution_id, recover=False)
         generation = persisted["phases"][0]["output_generation"]
-        token = f"{persisted['output_epoch']}:{generation}"
+        token = manager.output(execution_id, "phase")["phases"][0]["output_generation"]
 
         self.assertEqual(
             json.loads(path.read_text(encoding="utf-8"))["schema_version"],
