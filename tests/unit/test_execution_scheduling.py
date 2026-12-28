@@ -1316,6 +1316,7 @@ class TestExecutionScheduling(ExecutionTestCase):
             phase = resumed["phases"][0]
             phase["status"] = "started"
             phase["attempts"] = 1
+            phase["output_generation"] = 1
             manager._refresh_overall_status(resumed)
             manager.store.save(resumed)
             running = manager.store.load(execution_id, recover=False)
