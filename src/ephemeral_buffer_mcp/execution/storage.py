@@ -47,6 +47,7 @@ from .records import (
     MAX_PHASE_ATTEMPTS,
     PHASE_STATUSES,
     _bounded_error,
+    _prepare_execution_record_for_save,
     _now,
     _phase_event,
     _validate_archive_path_text,
@@ -707,6 +708,7 @@ class ExecutionStore:
         """Persist one record with a replace, so readers never see a half-file."""
         with self._lock:
             with self._record_lease():
+                record = _prepare_execution_record_for_save(record)
                 self._ensure_state_dir()
                 path = self._path(record["execution_id"])
                 summary_path = self._summary_path(record["execution_id"])
@@ -740,6 +742,7 @@ class ExecutionStore:
                             "side_effects",
                             "unsafe_side_effects",
                             "attempts",
+                            "output_generation",
                             "error",
                             "process_fence_pending",
                             "blocked_reason_code",

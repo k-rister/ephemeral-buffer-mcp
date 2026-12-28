@@ -4397,6 +4397,18 @@
               "title": "Output Byte Size",
               "type": "integer"
             },
+            "output_generation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Output Generation"
+            },
             "result": {
               "additionalProperties": true,
               "title": "Result",
@@ -4447,6 +4459,18 @@
               ],
               "default": null,
               "title": "Attempts"
+            },
+            "output_generation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Output Generation"
             },
             "error": {
               "anyOf": [

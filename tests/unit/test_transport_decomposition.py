@@ -1311,7 +1311,7 @@ class TestTransportDecomposition(unittest.TestCase):
             neutral_result_bytes(envelope) + call_tool_result_bytes(envelope)
         ) // 2
         manager = Mock()
-        manager.output.return_value = payload
+        manager.output_page_factory.return_value = lambda _page_bytes: payload
         policy = ResponseBudgetPolicy(ResponseBudget(budget))
 
         with (
@@ -1328,7 +1328,7 @@ class TestTransportDecomposition(unittest.TestCase):
             patch.object(
                 execution_tools,
                 "_execution_json",
-                lambda function, max_response_bytes: json.dumps(
+                lambda function, max_response_bytes, **_kwargs: json.dumps(
                     function(),
                     ensure_ascii=False,
                     separators=(",", ":"),
@@ -1343,7 +1343,7 @@ class TestTransportDecomposition(unittest.TestCase):
         ):
             result = execution_tools.get_execution_output("execution", "phase")
 
-        self.assertEqual(manager.output.call_count, 1)
+        self.assertEqual(manager.output_page_factory.call_count, 1)
         self.assertEqual(result, response_text)
 
     def test_fit_tool_result_compacts_only_once(self):

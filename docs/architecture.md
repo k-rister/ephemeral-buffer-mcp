@@ -128,6 +128,17 @@ capture, byte, and index-chunk budgets as other captures and can therefore
 cause normal LRU evictions. Evicting a capture does not delete its durable
 execution record.
 
+Durable output paging is attempt-bound. A record owns a random output epoch,
+and each phase owns an output generation counter. A retry clears and replaces
+the phase output before incrementing that counter; recreating an execution ID
+creates a new epoch. `get_execution_output` returns the combined token with each
+phase and validates a caller-supplied token against one loaded record snapshot.
+Response-budget fitting re-renders smaller pages from that same snapshot rather
+than reloading the record. A stale token asks the caller to restart from byte
+offset zero; the previous attempt's durable output is not retained for later
+reconstruction. Capture IDs identify session-local searchable snapshots and are
+diagnostic only; they are not continuity tokens.
+
 ## Python module map
 
 The map covers every Python module currently under `src/ephemeral_buffer_mcp/`.
@@ -305,7 +316,12 @@ capture is reported as an empty buffer only when no captures remain.
 Durable execution records use a separate state directory and quota. The
 aggregate state quota defaults to 4 GiB, with a configurable checkpoint
 reserve for atomic writes. Capture eviction does not remove durable execution
-records. Background creation and resume persist a `worker_scheduled` marker
+records. Loading a record is separate from including output in a response: the
+record is always loaded and validated, while only the bounded output slice is
+placed in a tool result. Known legacy records are normalized in memory; their
+output tokens read as `null`, and the next save backfills the epoch and
+generation fields while persisting schema version 4. Background creation and
+resume persist a `worker_scheduled` marker
 before the scheduling handoff completes; retirement refuses the record until
 the worker acquires the execution lease and clears the marker, and synchronous
 resume refuses while that background work is active or queued. Retirement writes a durable

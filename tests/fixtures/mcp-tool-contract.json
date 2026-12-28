@@ -372,6 +372,20 @@
           "maximum": 8192,
           "minimum": 512,
           "type": "integer"
+        },
+        "output_generation": {
+          "anyOf": [
+            {
+              "description": "Continuation token returned by the prior output page",
+              "maxUtf8Bytes": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

@@ -678,6 +678,133 @@ class TestExecutionTools(unittest.TestCase):
         self.assertTrue(phase["truncated"])
         self.assertEqual(phase["next_offset"], 519)
 
+    def test_equal_length_retry_output_is_reconstructible_with_searchable_captures(
+        self,
+    ):
+        self.runner.results["phase"] = ("A" * 1024, 1, False, 1024, False)
+        first = json.loads(
+            server.start_execution(
+                [self.phase("phase", "phase")],
+                execution_id="searchable-retry",
+            )
+        )
+        first_phase = first["phases"][0]
+        old_capture_id = first_phase["result"]["capture_id"]
+        old_generation = json.loads(
+            server.get_execution_output(
+                "searchable-retry", "phase", offset=0, max_bytes=512
+            )
+        )["phases"][0]["output_generation"]
+        self.assertTrue(old_generation.endswith(":1"))
+
+        self.runner.results["phase"] = ("B" * 1024, 0, False, 1024, False)
+        retried = json.loads(
+            server.resume_execution("searchable-retry", retry_failed=True)
+        )
+        new_capture_id = retried["phases"][0]["result"]["capture_id"]
+        self.assertNotEqual(new_capture_id, old_capture_id)
+        old_summary = json.loads(server.get_capture_summary(old_capture_id))
+        new_summary = json.loads(server.get_capture_summary(new_capture_id))
+        self.assertEqual(old_summary["capture_id"], old_capture_id)
+        self.assertEqual(old_summary["status"], "failed")
+        self.assertEqual(new_summary["capture_id"], new_capture_id)
+        self.assertEqual(new_summary["status"], "success")
+
+        current_page = json.loads(
+            server.get_execution_output(
+                "searchable-retry", "phase", offset=0, max_bytes=1024
+            )
+        )
+        current_generation = current_page["phases"][0]["output_generation"]
+        self.assertTrue(current_generation.endswith(":2"))
+        self.assertEqual(current_page["phases"][0]["output"], "B" * 1024)
+
+        stale = json.loads(
+            server.get_execution_output(
+                "searchable-retry",
+                "phase",
+                offset=512,
+                max_bytes=512,
+                output_generation=old_generation,
+            )
+        )
+        self.assertEqual(stale["error"]["code"], "stale_output_generation")
+        self.assertEqual(stale["error"]["details"]["restart_offset"], 0)
+        self.assertEqual(
+            stale["error"]["details"]["output_generation"], current_generation
+        )
+
+        first_current_page = json.loads(
+            server.get_execution_output(
+                "searchable-retry",
+                "phase",
+                offset=0,
+                max_bytes=512,
+                output_generation=current_generation,
+            )
+        )
+        second_current_page = json.loads(
+            server.get_execution_output(
+                "searchable-retry",
+                "phase",
+                offset=512,
+                max_bytes=512,
+                output_generation=current_generation,
+            )
+        )
+        self.assertEqual(
+            first_current_page["phases"][0]["output"]
+            + second_current_page["phases"][0]["output"],
+            "B" * 1024,
+        )
+
+    def test_execution_output_generation_token_errors_are_stable(self):
+        server.start_execution(
+            [self.phase("phase", "phase")],
+            execution_id="generation-errors",
+        )
+
+        malformed = json.loads(
+            server.get_execution_output(
+                "generation-errors",
+                "phase",
+                output_generation="not-a-token",
+            )
+        )
+        self.assertEqual(malformed["error"]["code"], "invalid_output_generation")
+        self.assertEqual(malformed["error"]["details"], {"restart_offset": 0})
+
+        missing_phase = json.loads(
+            server.get_execution_output(
+                "generation-errors",
+                output_generation="0" * 32 + ":1",
+            )
+        )
+        self.assertEqual(missing_phase["error"]["code"], "invalid_output_generation")
+        self.assertEqual(missing_phase["error"]["details"], {"restart_offset": 0})
+
+        oversized = json.loads(
+            server.get_execution_output(
+                "generation-errors",
+                "phase",
+                output_generation="0" * 32 + ":" + "1" * 32,
+            )
+        )
+        self.assertEqual(oversized["error"]["code"], "invalid_output_generation")
+        self.assertEqual(oversized["error"]["details"], {"restart_offset": 0})
+
+        unpaired_surrogate = json.loads(
+            server.get_execution_output(
+                "generation-errors",
+                "phase",
+                output_generation="\ud800",
+            )
+        )
+        self.assertEqual(
+            unpaired_surrogate["error"]["code"], "invalid_output_generation"
+        )
+        self.assertEqual(unpaired_surrogate["error"]["details"], {"restart_offset": 0})
+
     def test_direct_control_character_output_uses_neutral_budget(self):
         self.runner.results["control"] = ("\x00" * 8192, 0, False, 8192, False)
         server.start_execution(
@@ -699,7 +826,9 @@ class TestExecutionTools(unittest.TestCase):
             status="ok",
             data=payload,
             text=response,
-            payload_schema_version=1,
+            payload_schema_version=execution_tools.PAYLOAD_SCHEMA_VERSIONS[
+                "get_execution_output"
+            ],
         )
         self.assertLessEqual(
             neutral_result_bytes(envelope),
@@ -761,7 +890,9 @@ class TestExecutionTools(unittest.TestCase):
                 status="ok",
                 data=payload,
                 text=result.content[0].text,
-                payload_schema_version=1,
+                payload_schema_version=execution_tools.PAYLOAD_SCHEMA_VERSIONS[
+                    "get_execution_output"
+                ],
             )
             self.assertLessEqual(
                 call_tool_result_bytes(envelope),
@@ -798,6 +929,60 @@ class TestExecutionTools(unittest.TestCase):
             continuation_phase["output"],
             "\x00" * len(continuation_phase["output"]),
         )
+
+    def test_mcp_response_fitting_loads_one_output_snapshot_per_request(self):
+        self.runner.results["control"] = ("\x00" * 8192, 0, False, 8192, False)
+        self.runner.results["ascii"] = ("a" * 8192, 0, False, 8192, False)
+        server.start_execution(
+            [self.phase("control", "control")],
+            execution_id="stable-control-output",
+        )
+        server.start_execution(
+            [self.phase("ascii", "ascii")],
+            execution_id="stable-ascii-output",
+        )
+
+        async def run_inline(
+            _ticket,
+            function,
+            /,
+            *args,
+            _service_context=None,
+            _call_id=None,
+            **kwargs,
+        ):
+            return function(*args, **kwargs)
+
+        async def get_page(execution_id, phase_name):
+            return await server.mcp.call_tool(
+                "get_execution_output",
+                {
+                    "execution_id": execution_id,
+                    "phase_name": phase_name,
+                    "max_bytes": 8192,
+                },
+            )
+
+        for execution_id, phase_name in (
+            ("stable-control-output", "control"),
+            ("stable-ascii-output", "ascii"),
+        ):
+            actual_factory = self.manager.output_page_factory
+            with patch.object(
+                self.manager,
+                "output_page_factory",
+                side_effect=actual_factory,
+            ) as factory:
+                with patch.object(
+                    mcp_transport, "_run_admitted_thread", new=run_inline
+                ):
+                    result = asyncio.run(get_page(execution_id, phase_name))
+
+            payload = json.loads(result.content[0].text)
+            self.assertFalse(result.is_error)
+            self.assertTrue(payload["phases"][0]["output"])
+            self.assertIsNotNone(payload["phases"][0]["output_generation"])
+            self.assertEqual(factory.call_count, 1)
 
     def test_mcp_execution_output_returns_valid_error_if_minimum_page_cannot_fit(self):
         too_large = execution_responses._execution_error_json(
@@ -841,6 +1026,50 @@ class TestExecutionTools(unittest.TestCase):
             ),
         )
 
+    def test_mcp_execution_output_returns_error_from_later_fitting_candidate(self):
+        too_large = execution_responses._execution_error_json(
+            "response_too_large",
+            "Execution response exceeds its configured byte limit.",
+        )
+        operation_error = execution_responses._execution_error_json(
+            "execution_not_found",
+            "Execution changed while fitting the response.",
+        )
+
+        async def run_inline(
+            _ticket,
+            function,
+            /,
+            *args,
+            _service_context=None,
+            _call_id=None,
+            **kwargs,
+        ):
+            return function(*args, **kwargs)
+
+        with patch.object(
+            execution_tools,
+            "_execution_json",
+            side_effect=[too_large, operation_error],
+        ):
+            with patch.object(mcp_transport, "_run_admitted_thread", new=run_inline):
+                result = asyncio.run(
+                    server.mcp.call_tool(
+                        "get_execution_output",
+                        {
+                            "execution_id": "fitting-error",
+                            "phase_name": "phase",
+                            "max_bytes": 8192,
+                        },
+                    )
+                )
+
+        payload = json.loads(result.content[0].text)
+        self.assertTrue(result.is_error)
+        self.assertEqual(payload["status"], "error")
+        self.assertEqual(payload["error"]["code"], "execution_not_found")
+        self.assertEqual(result.structured_content["data"], payload)
+
     def test_mcp_compact_execution_output_fallback_matches_typed_contract(self):
         self.runner.results["compact-control-one"] = (
             "\x00" * 4096,
@@ -877,7 +1106,7 @@ class TestExecutionTools(unittest.TestCase):
 
         # Lower the helper's JSON cap to exercise its real compact-success path
         # deterministically with the multi-phase control-character output.
-        with patch.object(execution_tools, "EXECUTION_OUTPUT_MAX_BYTES", 512):
+        with patch.object(execution_tools, "EXECUTION_OUTPUT_MAX_BYTES", 1024):
             with patch.object(mcp_transport, "_run_admitted_thread", new=run_inline):
                 result = asyncio.run(
                     server.mcp.call_tool(
@@ -901,12 +1130,18 @@ class TestExecutionTools(unittest.TestCase):
                     "name": "phase-one",
                     "status": "completed",
                     "attempts": None,
+                    "output_generation": (
+                        f"{self.manager.get('compact-control-output')['output_epoch']}:1"
+                    ),
                     "error": None,
                 },
                 {
                     "name": "phase-two",
                     "status": "completed",
                     "attempts": None,
+                    "output_generation": (
+                        f"{self.manager.get('compact-control-output')['output_epoch']}:1"
+                    ),
                     "error": None,
                 },
             ],
@@ -915,6 +1150,19 @@ class TestExecutionTools(unittest.TestCase):
             payload,
             strict=True,
         )
+        continued = json.loads(
+            server.get_execution_output(
+                "compact-control-output",
+                "phase-one",
+                max_bytes=512,
+                output_generation=payload["phases"][0]["output_generation"],
+            )
+        )
+        self.assertEqual(continued["phases"][0]["output"], "\x00" * 512)
+        self.assertEqual(
+            continued["phases"][0]["output_generation"],
+            payload["phases"][0]["output_generation"],
+        )
         listed_tools = {
             tool.name: tool for tool in asyncio.run(server.mcp.list_tools())
         }
@@ -922,20 +1170,17 @@ class TestExecutionTools(unittest.TestCase):
             listed_tools["get_execution_output"].output_schema
         ).validate(result.structured_content)
 
-    def test_mcp_execution_output_preserves_operation_error_during_page_reduction(self):
+    def test_mcp_execution_output_preserves_operation_error_from_snapshot_load(self):
         self.runner.results["changing-output"] = ("\x00" * 8192, 0, False, 8192, False)
         server.start_execution(
             [self.phase("changing", "changing-output")],
             execution_id="changing-output",
         )
-        original_output = self.manager.output
         calls = 0
 
-        def output_then_fail(*args, **kwargs):
+        def fail_snapshot(*args, **kwargs):
             nonlocal calls
             calls += 1
-            if calls == 1:
-                return original_output(*args, **kwargs)
             raise KeyError("execution changed during paging")
 
         async def run_inline(
@@ -949,7 +1194,9 @@ class TestExecutionTools(unittest.TestCase):
         ):
             return function(*args, **kwargs)
 
-        with patch.object(self.manager, "output", side_effect=output_then_fail):
+        with patch.object(
+            self.manager, "output_page_factory", side_effect=fail_snapshot
+        ):
             with patch.object(mcp_transport, "_run_admitted_thread", new=run_inline):
                 result = asyncio.run(
                     server.mcp.call_tool(
@@ -966,7 +1213,7 @@ class TestExecutionTools(unittest.TestCase):
         self.assertTrue(result.is_error)
         self.assertEqual(payload["error"]["code"], "execution_not_found")
         self.assertEqual(result.structured_content["data"], payload)
-        self.assertGreater(calls, 1)
+        self.assertEqual(calls, 1)
 
     def test_durable_execution_marks_session_capture_unavailable_after_restart(self):
         original_engine = server.EphemeralEngine(
@@ -1128,7 +1375,16 @@ class TestExecutionTools(unittest.TestCase):
             {"phases": [None, {"name": "phase", "status": "completed"}]}
         )
         self.assertEqual(
-            compact_output["phases"], [{"name": "phase", "status": "completed"}]
+            compact_output["phases"],
+            [
+                {
+                    "name": "phase",
+                    "status": "completed",
+                    "attempts": None,
+                    "output_generation": None,
+                    "error": None,
+                }
+            ],
         )
 
         self.assertEqual(

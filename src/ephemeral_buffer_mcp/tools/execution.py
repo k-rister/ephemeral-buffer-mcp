@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import (
     Annotated,
     Any,
+    Callable,
     Dict,
     List,
     Literal,
@@ -25,13 +26,14 @@ from pydantic import (
     model_validator,
 )
 
-from ..execution import (
+from ..execution.records import (
     DEFAULT_EXECUTION_LIST_LIMIT,
     MAX_EXECUTION_ID_BYTES,
     MAX_EXECUTION_LIST_LIMIT,
     MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
     MAX_EXECUTION_PHASES,
     MAX_EXECUTION_RETIRE_BATCH,
+    MAX_OUTPUT_GENERATION_BYTES,
     MAX_PHASE_NAME_BYTES,
     MAX_STRUCTURED_METRICS_BYTES,
 )
@@ -530,20 +532,37 @@ def get_execution_output(
     max_bytes: Annotated[
         int, Field(ge=512, le=MAX_EXECUTION_OUTPUT_CHUNK_BYTES)
     ] = MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
+    output_generation: Optional[
+        Annotated[
+            str,
+            Field(
+                min_length=1,
+                json_schema_extra={"maxUtf8Bytes": MAX_OUTPUT_GENERATION_BYTES},
+                description="Continuation token returned by the prior output page",
+            ),
+        ]
+    ] = None,
 ) -> str:
     """Retrieve bounded output; page one phase using UTF-8 byte offsets."""
+    page_factory: Optional[Callable[[int], Dict[str, Any]]] = None
 
     def output_page(page_bytes: int) -> str:
-        return _execution_json(
-            lambda: _execution_public_payload(
-                _active_execution_manager().output(
+        def operation() -> Dict[str, Any]:
+            nonlocal page_factory
+            if page_factory is None:
+                page_factory = _active_execution_manager().output_page_factory(
                     execution_id,
                     phase_name,
                     offset=offset,
                     max_bytes=page_bytes,
+                    output_generation=output_generation,
                 )
-            ),
+            return _execution_public_payload(page_factory(page_bytes))
+
+        return _execution_json(
+            operation,
             max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
+            tool_name="get_execution_output",
         )
 
     context = current_request_context()

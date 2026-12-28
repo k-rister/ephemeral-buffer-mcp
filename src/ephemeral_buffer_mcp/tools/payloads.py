@@ -176,6 +176,7 @@ class ExecutionOutputPhase(PayloadModel):
     offset: int
     next_offset: int
     truncated: bool
+    output_generation: Optional[str] = None
     result: dict[str, Any]
 
 
@@ -198,6 +199,7 @@ class ExecutionOutputPhaseSummary(PayloadModel):
         "pending", "started", "completed", "failed", "interrupted", "timed_out"
     ]
     attempts: Optional[int] = None
+    output_generation: Optional[str] = None
     error: Optional[str] = None
 
 
