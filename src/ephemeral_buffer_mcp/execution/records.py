@@ -425,6 +425,11 @@ def _validate_execution_record(
                 execution_id,
                 f"{prefix}.output_generation disagrees with output_epoch",
             )
+        if output_generation is not None and output_generation != attempts:
+            raise _record_error(
+                execution_id,
+                f"{prefix}.output_generation disagrees with attempts",
+            )
         if not isinstance(phase.get("process_fence_pending"), bool):
             raise _record_error(
                 execution_id, f"{prefix}.process_fence_pending must be a boolean"

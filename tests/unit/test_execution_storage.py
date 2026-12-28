@@ -70,6 +70,7 @@ class TestExecutionStorage(ExecutionTestCase):
         limited = manager.get("attempt-limit")
         limited["phases"][0]["status"] = "failed"
         limited["phases"][0]["attempts"] = MAX_PHASE_ATTEMPTS
+        limited["phases"][0]["output_generation"] = MAX_PHASE_ATTEMPTS
         manager._refresh_overall_status(limited)
         manager.store.save(limited)
         result = manager.resume("attempt-limit", retry_failed=True)
@@ -212,6 +213,7 @@ class TestExecutionStorage(ExecutionTestCase):
             started = manager.get("listed")
             started["phases"][0]["status"] = "started"
             started["phases"][0]["attempts"] = 1
+            started["phases"][0]["output_generation"] = 1
             manager._refresh_overall_status(started)
             store.save(started)
             listed_records = {item["execution_id"]: item for item in store.list()}
@@ -1502,6 +1504,7 @@ class TestExecutionStorage(ExecutionTestCase):
             record = store._read_record(execution_id)
             record["phases"][0]["status"] = "started"
             record["phases"][0]["attempts"] = 1
+            record["phases"][0]["output_generation"] = 1
             record["phases"][0]["process_fence_pending"] = True
             manager._refresh_overall_status(record)
             store.save(record)

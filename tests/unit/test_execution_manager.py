@@ -361,6 +361,7 @@ class TestExecutionManager(ExecutionTestCase):
         record = manager.get("terminal-limit")
         record["phases"][0]["status"] = "failed"
         record["phases"][0]["attempts"] = MAX_PHASE_ATTEMPTS
+        record["phases"][0]["output_generation"] = MAX_PHASE_ATTEMPTS
         manager._refresh_overall_status(record)
         manager.store.save(record)
         observed = manager.public("terminal-limit")
@@ -476,6 +477,7 @@ class TestExecutionManager(ExecutionTestCase):
         record = manager.get("interrupted-execution")
         record["phases"][0]["status"] = "started"
         record["phases"][0]["attempts"] = 1
+        record["phases"][0]["output_generation"] = 1
         record["phases"][0]["process_id"] = 123
         record["phases"][0]["process_group_id"] = 456
         record["phases"][0]["process_start_time"] = "start"

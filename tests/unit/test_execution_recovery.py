@@ -30,6 +30,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         phase = record["phases"][0]
         phase["status"] = "started"
         phase["attempts"] = 1
+        phase["output_generation"] = 1
         phase["process_fence_pending"] = True
         manager._refresh_overall_status(record)
         manager.store.save(record)
@@ -95,6 +96,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         failed_phase = failed_record["phases"][0]
         failed_phase["status"] = "failed"
         failed_phase["attempts"] = 1
+        failed_phase["output_generation"] = 1
         failed_phase["process_fence_pending"] = True
         manager._refresh_overall_status(failed_record)
         manager.store.save(failed_record)
@@ -447,6 +449,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         phase = record["phases"][0]
         phase["status"] = "started"
         phase["attempts"] = 1
+        phase["output_generation"] = 1
         phase["process_id"] = 123
         phase["process_group_id"] = 456
         phase["process_start_time"] = "start"
@@ -1360,6 +1363,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         phase = record["phases"][0]
         phase["status"] = "started"
         phase["attempts"] = 1
+        phase["output_generation"] = 1
         phase["process_launch_token"] = "marker"
         phase["process_fence_pending"] = True
         manager._refresh_overall_status(record)
@@ -1439,6 +1443,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         phase = record["phases"][0]
         phase["status"] = "started"
         phase["attempts"] = 1
+        phase["output_generation"] = 1
         phase["process_fence_pending"] = True
         manager._refresh_overall_status(record)
         manager.store.save(record)
@@ -1455,6 +1460,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         phase = record["phases"][0]
         phase["status"] = "started"
         phase["attempts"] = 1
+        phase["output_generation"] = 1
         phase.pop("process_fence_pending", None)
         record["schema_version"] = execution.LEGACY_EXECUTION_SCHEMA_VERSION
         phase.pop("blocked_reason_code", None)
@@ -1473,6 +1479,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         phase = record["phases"][0]
         phase["status"] = "started"
         phase["attempts"] = 1
+        phase["output_generation"] = 1
         phase["process_id"] = 123
         phase["process_group_id"] = 456
         phase["process_fence_pending"] = True
@@ -1689,6 +1696,7 @@ class TestExecutionRecovery(ExecutionTestCase):
         record = manager.get("unsafe-started")
         record["phases"][0]["status"] = "started"
         record["phases"][0]["attempts"] = 1
+        record["phases"][0]["output_generation"] = 1
         record["phases"][0]["process_id"] = 123
         record["phases"][0]["process_group_id"] = 456
         record["phases"][0]["process_start_time"] = "start"
@@ -1843,6 +1851,7 @@ class TestExecutionRecovery(ExecutionTestCase):
                 phase = record["phases"][0]
                 phase["status"] = status
                 phase["attempts"] = 1
+                phase["output_generation"] = 1
                 phase["process_id"] = 123
                 phase["process_group_id"] = 456
                 phase["process_start_time"] = "start"
