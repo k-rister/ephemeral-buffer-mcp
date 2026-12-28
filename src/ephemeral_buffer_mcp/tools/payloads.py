@@ -81,6 +81,7 @@ class ExecutionPublic(PayloadModel):
     phases: list[ExecutionPhase]
     cancellation_requested: Optional[bool] = None
     background_error: Optional[str] = None
+    background_error_code: Optional[str] = None
 
 
 class ExecutionPublicTruncated(ExecutionPublic):
@@ -149,6 +150,7 @@ class ExecutionListSummary(PayloadModel):
     execution_in_progress: Optional[bool] = None
     cancellation_requested: Optional[bool] = None
     background_error: Optional[str] = None
+    background_error_code: Optional[str] = None
     updated_at: Optional[str] = None
     completed_phase_count: Optional[int] = None
     phase_count: Optional[int] = None

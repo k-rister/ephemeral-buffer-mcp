@@ -1050,6 +1050,59 @@ class TestTransportDecomposition(unittest.TestCase):
         self.assertLessEqual(neutral_result_bytes(direct_fitted), 960)
         self.assertLessEqual(call_tool_result_bytes(mcp_fitted), 960)
 
+    def test_list_execution_response_fitter_preserves_background_error_codes(self):
+        entries = [
+            {
+                "status": "ok",
+                "execution_id": f"execution-{index}",
+                "verbose": "x" * 1024,
+                "background_error": "worker failed",
+                "background_error_code": "quota_exceeded",
+            }
+            for index in range(100)
+        ]
+        payload = {
+            "status": "ok",
+            "limit": 100,
+            "offset": 0,
+            "executions": entries,
+        }
+        response = ToolResponseEnvelope(
+            status="ok",
+            data=payload,
+            text=json.dumps(
+                payload,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+            payload_schema_version=PAYLOAD_SCHEMA_VERSIONS["list_executions"],
+        )
+        policy = ResponseBudgetPolicy(
+            ResponseBudget(32_000, 512),
+            measure=call_tool_result_bytes,
+        )
+
+        with request_context(
+            RequestContext(transport="mcp", response_budget_policy=policy)
+        ):
+            fitted = fit_execution_response("list_executions", response)
+
+        self.assertEqual(fitted.status, "ok")
+        self.assertTrue(fitted.truncated)
+        self.assertEqual(json.loads(fitted.text), fitted.data)
+        self.assertEqual(
+            fitted.data["executions"][0]["background_error_code"],
+            "quota_exceeded",
+        )
+        self.assertNotIn("background_error", fitted.data["executions"][0])
+        self.assertEqual(fitted.data["returned_count"], 100)
+        self.assertEqual(fitted.data["omitted_count"], 0)
+        execution_tools.PAYLOAD_CONTRACTS["list_executions"].validate_python(
+            fitted.data,
+            strict=True,
+        )
+
     def test_capture_response_fitter_compacts_typed_successes(self):
         summary = {
             "schema_version": 1,

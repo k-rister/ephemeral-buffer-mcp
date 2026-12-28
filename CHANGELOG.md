@@ -4,6 +4,13 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Release a verified background worker's durable owner after terminal failure,
+  keep replacement-owner, active-lease, and process-fence guards, and persist
+  stable `background_error_code` values alongside readable background errors,
+  retain the code in compact responses, bind it to its originating message with
+  an internal durable digest, retain a process-local failure overlay only when
+  persistence fails, clear stale overlays before execution-ID reuse, and discard
+  orphaned or stale codes after a mixed-version rollback.
 - Bind `get_execution_output` continuations to a durable phase attempt with
   phase-scoped `output_generation`, reject stale tokens after retries,
   execution-ID reuse, or cross-phase continuation, fit every response-budget

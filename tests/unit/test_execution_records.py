@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import ephemeral_buffer_mcp.execution as execution
 import ephemeral_buffer_mcp.process_control as process_control
+from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -80,6 +81,7 @@ class TestExecutionRecords(ExecutionTestCase):
         self.assertEqual(
             normalized["schema_version"], execution.EXECUTION_SCHEMA_VERSION
         )
+        self.assertNotIn("background_error_code", normalized)
         self.assertEqual(normalized["execution_status"], "pending")
         self.assertTrue(normalized["partial"])
         self.assertEqual(
@@ -95,6 +97,116 @@ class TestExecutionRecords(ExecutionTestCase):
             persisted["schema_version"], execution.EXECUTION_SCHEMA_VERSION
         )
         self.assertEqual(persisted["execution_status"], "completed")
+
+    def test_background_error_code_is_optional_and_persisted(self):
+        manager = self.manager()
+        execution_id = "background-error-code"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        background_error = "ExecutionQuotaError: second reservation failed"
+        raw["background_error"] = background_error
+        raw["background_error_code"] = "quota_exceeded"
+        raw["background_error_code_binding"] = _background_error_code_binding(
+            background_error, "quota_exceeded"
+        )
+        raw["execution_status"] = "partial"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        loaded = manager.store.load(execution_id, recover=False)
+
+        self.assertEqual(
+            loaded["background_error"], "ExecutionQuotaError: second reservation failed"
+        )
+        self.assertEqual(loaded["background_error_code"], "quota_exceeded")
+        self.assertEqual(
+            loaded["background_error_code_binding"],
+            _background_error_code_binding(background_error, "quota_exceeded"),
+        )
+        inspected = manager.public(execution_id)
+        self.assertEqual(inspected["background_error_code"], "quota_exceeded")
+        listed = manager.list_public()[0]
+        self.assertEqual(listed["background_error_code"], "quota_exceeded")
+
+    def test_orphaned_background_error_code_normalizes_and_resumes(self):
+        runner = Runner()
+        manager = self.manager(runner)
+        execution_id = "orphaned-background-error-code"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["background_error_code"] = "quota_exceeded"
+        raw["execution_status"] = "pending"
+        raw["partial"] = True
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        loaded = manager.store.load(execution_id, recover=False)
+
+        self.assertNotIn("background_error", loaded)
+        self.assertNotIn("background_error_code", loaded)
+        resumed = manager.resume(execution_id)
+        self.assertEqual(resumed["execution_status"], "completed")
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["execution_status"], "completed")
+        self.assertNotIn("background_error_code", persisted)
+
+    def test_background_error_code_binding_prevents_rollback_message_mismatch(self):
+        manager = self.manager()
+        execution_id = "background-error-code-binding"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        first_message = "ExecutionQuotaError: first reservation failed"
+        raw["background_error"] = first_message
+        raw["background_error_code"] = "quota_exceeded"
+        raw["background_error_code_binding"] = _background_error_code_binding(
+            first_message, "quota_exceeded"
+        )
+        raw["execution_status"] = "partial"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        trusted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(trusted["background_error_code"], "quota_exceeded")
+
+        raw["background_error"] = "RuntimeError: second failure"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        rebound = manager.store.load(execution_id, recover=False)
+        self.assertEqual(rebound["background_error"], "RuntimeError: second failure")
+        self.assertNotIn("background_error_code", rebound)
+        self.assertNotIn("background_error_code_binding", rebound)
+
+    def test_background_error_code_binding_requires_current_failure(self):
+        manager = self.manager()
+        execution_id = "background-error-code-binding-current"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["background_error"] = "RuntimeError: worker failed"
+        raw["background_error_code"] = "execution_failed"
+        raw["background_error_code_binding"] = _background_error_code_binding(
+            "RuntimeError: old worker failed", "execution_failed"
+        )
+        raw["execution_status"] = "partial"
+        raw["partial"] = True
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        loaded = manager.store.load(execution_id, recover=False)
+
+        self.assertEqual(loaded["background_error"], "RuntimeError: worker failed")
+        self.assertNotIn("background_error_code", loaded)
+        self.assertNotIn("background_error_code_binding", loaded)
+
+        raw.pop("background_error_code_binding")
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        unbound = manager.store.load(execution_id, recover=False)
+        self.assertNotIn("background_error_code", unbound)
+        self.assertNotIn("background_error_code_binding", unbound)
+
+        raw.pop("background_error_code")
+        raw["background_error_code_binding"] = "0" * 64
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        orphaned_binding = manager.store.load(execution_id, recover=False)
+        self.assertNotIn("background_error_code_binding", orphaned_binding)
 
     def test_v2_mixed_phase_cleanup_state_normalizes_and_resumes(self):
         runner = Runner()
@@ -410,6 +522,13 @@ class TestExecutionRecords(ExecutionTestCase):
             record["execution_status"] = "completed"
             record["partial"] = True
 
+        def background_code(value):
+            def set_background_code(record):
+                record["background_error"] = "background failed"
+                record["background_error_code"] = value
+
+            return set_background_code
+
         cases = [
             ("schema version type", record_value("schema_version", True)),
             ("record identity", record_value("execution_id", "different")),
@@ -426,6 +545,9 @@ class TestExecutionRecords(ExecutionTestCase):
             ("partial/phase mismatch", record_value("partial", False)),
             ("partial flag with completed phases", completed_with_partial_flag),
             ("background error", record_value("background_error", {})),
+            ("background code type", background_code({})),
+            ("empty background code", background_code("")),
+            ("oversized background code", background_code("x" * 65)),
             ("resume policy", record_value("resume_policy", "always")),
             ("missing output epoch", lambda record: record.pop("output_epoch")),
             ("invalid output epoch", record_value("output_epoch", "not-hex")),

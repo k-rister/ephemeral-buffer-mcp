@@ -1352,6 +1352,71 @@ class TestExecutionTools(unittest.TestCase):
             '{"ok":true}',
         )
 
+    def test_compact_execution_public_response_preserves_background_error_code(self):
+        payload = {
+            "status": "ok",
+            "execution_id": "compact-public",
+            "background_error": "ExecutionQuotaError: reservation failed",
+            "background_error_code": "quota_exceeded",
+            "phases": [
+                {
+                    "name": "phase",
+                    "status": "pending",
+                    "structured_metrics": {"large": "x" * 4096},
+                }
+            ],
+        }
+
+        compact = execution_responses._compact_execution_public_payload(payload)
+        self.assertEqual(compact["background_error_code"], "quota_exceeded")
+        self.assertTrue(compact["response_truncated"])
+
+        candidates = execution_responses._execution_compact_candidates(
+            "get_execution", payload
+        )
+        self.assertEqual(candidates[0]["background_error_code"], "quota_exceeded")
+
+    def test_execution_json_fallbacks_preserve_background_error_code(self):
+        list_payload = {
+            "status": "ok",
+            "limit": 1,
+            "offset": 0,
+            "executions": [
+                {
+                    "status": "ok",
+                    "execution_id": "compact-list",
+                    "verbose": "x" * 4096,
+                    "background_error": "worker failed",
+                    "background_error_code": "execution_failed",
+                }
+            ],
+        }
+        listed = json.loads(
+            execution_responses._execution_json(
+                lambda: list_payload, max_response_bytes=512
+            )
+        )
+        self.assertTrue(listed["response_truncated"])
+        self.assertEqual(
+            listed["executions"][0]["background_error_code"], "execution_failed"
+        )
+
+        public_payload = {
+            "status": "ok",
+            "execution_id": "compact-public-fallback",
+            "verbose": "x" * 4096,
+            "background_error": "worker failed",
+            "background_error_code": "execution_failed",
+            "phases": [],
+        }
+        public = json.loads(
+            execution_responses._execution_json(
+                lambda: public_payload, max_response_bytes=512
+            )
+        )
+        self.assertTrue(public["response_truncated"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+
     def test_execution_compaction_helpers_cover_optional_payload_shapes(self):
         self.assertEqual(execution_responses._compact_execution_list_payload({}), {})
         compact_list = execution_responses._compact_execution_list_payload(
@@ -1371,6 +1436,8 @@ class TestExecutionTools(unittest.TestCase):
                         "status": "ok",
                         "execution_id": "execution-id",
                         "phase_count": 2,
+                        "background_error": "worker failed",
+                        "background_error_code": "execution_failed",
                     },
                 ]
             }
@@ -1379,6 +1446,11 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(compact_list["omitted_count"], 2)
         self.assertEqual(compact_list["executions"][0]["record_file_id"], "record-file")
         self.assertEqual(compact_list["executions"][1]["execution_id"], "execution-id")
+        self.assertNotIn("background_error", compact_list["executions"][1])
+        self.assertEqual(
+            compact_list["executions"][1]["background_error_code"],
+            "execution_failed",
+        )
         compact_list_after_prior_omissions = (
             execution_responses._compact_execution_list_payload(
                 {

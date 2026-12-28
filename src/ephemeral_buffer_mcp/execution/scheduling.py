@@ -15,14 +15,17 @@ except ImportError:  # pragma: no cover - durable execution requires Linux.
     fcntl = None
 
 from .records import (
+    BackgroundFailure,
     ExecutionBusyError,
     MAX_BACKGROUND_EXECUTIONS,
     MAX_EXECUTION_ID_BYTES,
     OutputHandler,
     _bounded_error,
+    _background_error_code_binding,
     _now,
     _phase_event,
     _validate_text,
+    execution_error_code,
 )
 
 
@@ -277,6 +280,9 @@ class ExecutionSchedulingMixin:
         owner_token: str,
     ) -> None:
         message = _bounded_error(f"{type(exc).__name__}: {exc}")
+        code = execution_error_code(exc)
+        binding = _background_error_code_binding(message, code)
+        failure = BackgroundFailure(message, code)
         owner_verified = False
         try:
             with self.store.lease(execution_id):
@@ -284,9 +290,11 @@ class ExecutionSchedulingMixin:
                 if not self._worker_owner_matches(record, owner_token):
                     return
                 owner_verified = True
-                if record.pop("worker_scheduled", None) is not None:
-                    record.pop("worker_owner", None)
+                record.pop("worker_scheduled", None)
+                record.pop("worker_owner", None)
                 record["background_error"] = message
+                record["background_error_code"] = code
+                record["background_error_code_binding"] = binding
                 if record.get("execution_status") in {"pending", "running"}:
                     record["execution_status"] = "partial"
                     record["partial"] = True
@@ -294,11 +302,22 @@ class ExecutionSchedulingMixin:
                 self.store.save(record)
         except BaseException:
             if owner_verified:
+                durable_failure = False
+                try:
+                    persisted = self.store.load(execution_id, recover=False)
+                    durable_failure = (
+                        persisted.get("background_error") == message
+                        and persisted.get("background_error_code") == code
+                        and persisted.get("background_error_code_binding") == binding
+                    )
+                except BaseException:
+                    durable_failure = False
                 with self._active_lock:
-                    self._background_failures[execution_id] = message
+                    if durable_failure:
+                        self._background_failures.pop(execution_id, None)
+                    else:
+                        self._background_failures[execution_id] = failure
             return
-        with self._active_lock:
-            self._background_failures[execution_id] = message
 
     def _finish_background(
         self,
@@ -357,9 +376,13 @@ class ExecutionSchedulingMixin:
             except BaseException as exc:
                 if owner_verified:
                     with self._active_lock:
-                        self._background_failures[execution_id] = _bounded_error(
+                        message = _bounded_error(
                             "CancelledError: execution was cancelled before its worker started; "
                             f"the interrupted state could not be saved: {type(exc).__name__}: {exc}"
+                        )
+                        self._background_failures[execution_id] = BackgroundFailure(
+                            message,
+                            execution_error_code(exc),
                         )
                 raise
             finally:

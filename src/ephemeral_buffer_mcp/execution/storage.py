@@ -158,6 +158,8 @@ class ExecutionStore:
         }
         if record.get("background_error") is not None:
             compact["background_error"] = record["background_error"]
+        if record.get("background_error_code") is not None:
+            compact["background_error_code"] = record["background_error_code"]
         compact["phases"] = [
             {
                 key: phase.get(key)

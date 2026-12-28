@@ -26,6 +26,7 @@ from .recovery import ExecutionRecoveryMixin
 from .scheduling import ExecutionSchedulingMixin
 from .storage import ExecutionStore
 from .records import (
+    BackgroundFailure,
     CommandRunner,
     DEFAULT_EXECUTION_LIST_LIMIT,
     EXECUTION_METADATA_RESERVE_BYTES,
@@ -86,7 +87,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         self._retirement_lock = threading.RLock()
         self._active_cancellations: Dict[str, threading.Event] = {}
         self._background_futures = {}
-        self._background_failures: Dict[str, str] = {}
+        self._background_failures: Dict[str, BackgroundFailure] = {}
         self._background_executor = ThreadPoolExecutor(
             max_workers=4,
             thread_name_prefix="durable-execution",
@@ -100,7 +101,16 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
     def _clear_background_error(self, record: Dict[str, Any]) -> None:
         with self._active_lock:
             self._background_failures.pop(record["execution_id"], None)
-        if record.pop("background_error", None) is None:
+        background_error = record.pop("background_error", None)
+        background_error_code = record.pop("background_error_code", None)
+        background_error_code_binding = record.pop(
+            "background_error_code_binding", None
+        )
+        if (
+            background_error is None
+            and background_error_code is None
+            and background_error_code_binding is None
+        ):
             return
         self._refresh_overall_status(record)
         record["updated_at"] = _now()
@@ -345,7 +355,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         )
         if next_phase:
             summary += f"; next phase: {next_phase}"
-        return {
+        payload = {
             "status": "ok",
             "schema_version": record["schema_version"],
             "execution_id": record["execution_id"],
@@ -385,6 +395,9 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             "phase_count": len(record["phases"]),
             "phases": phases,
         }
+        if record.get("background_error_code") is not None:
+            payload["background_error_code"] = record["background_error_code"]
+        return payload
 
     def create(
         self,
@@ -448,6 +461,8 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             try:
                 self.store.load(record["execution_id"], recover=False)
             except KeyError:
+                with self._active_lock:
+                    self._background_failures.pop(record["execution_id"], None)
                 if reserve_first_phase:
                     self.store.reserve_checkpoint(
                         record["execution_id"],
@@ -614,7 +629,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     and self._active_cancellations[execution_id].is_set()
                 )
                 tracked_active = execution_id in self._active_cancellations
-                background_error = self._background_failures.get(execution_id)
+                background_failure = self._background_failures.get(execution_id)
             payload = self._public(
                 record,
                 include_output=include_output,
@@ -623,8 +638,9 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 ),
             )
             payload["cancellation_requested"] = cancellation_requested
-            if background_error is not None:
-                payload["background_error"] = background_error
+            if background_failure is not None:
+                payload["background_error"] = background_failure.message
+                payload["background_error_code"] = background_failure.code
             return payload
 
     def output(
@@ -823,7 +839,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     cancellation_requested = (
                         cancellation_event is not None and cancellation_event.is_set()
                     )
-                    background_error = self._background_failures.get(execution_id)
+                    background_failure = self._background_failures.get(execution_id)
                 public_record = self._public(
                     record,
                     compact=True,
@@ -832,8 +848,9 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     ),
                 )
                 public_record["cancellation_requested"] = cancellation_requested
-                if background_error is not None:
-                    public_record["background_error"] = background_error
+                if background_failure is not None:
+                    public_record["background_error"] = background_failure.message
+                    public_record["background_error_code"] = background_failure.code
                 public_records.append(public_record)
             return public_records
 

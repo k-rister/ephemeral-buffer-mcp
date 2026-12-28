@@ -358,8 +358,15 @@ execution error codes include `execution_busy`, `execution_not_found`,
 `execution_storage_error`, `response_too_large`, and `execution_failed`.
 `execution_not_found` covers IDs that never existed and IDs that have been
 retired. `phase_not_found` means the execution exists but has no phase with the
-requested name. Use `error.code` for handling; the message is for display and
-may change.
+requested name. If a background task fails outside normal phase handling,
+successful inspection and non-compacted listing payloads use the same stable
+classification in `background_error_code` alongside readable
+`background_error`. When a list response is compacted to fit the transport
+budget, each summary retains `background_error_code` but omits
+`background_error`; use `get_execution` to retrieve the readable message.
+Records from older builds may omit the code. An orphaned or message-mismatched
+code is ignored and removed on the next successful save. Use `error.code` and
+`background_error_code` for handling; messages are for display and may change.
 
 MCP argument validation occurs in the SDK before an execution tool runs.
 Those validation failures follow the SDK's validation response and do not carry
@@ -540,12 +547,16 @@ the current process's counts. The default state directory is process-local;
 configure `EPHEMERAL_SESSION_ID`, `EPHEMERAL_SOCKET_PATH`, or
 `EPHEMERAL_EXECUTION_STATE_DIR` when state must survive a server restart. If a
 background task fails outside normal phase handling, `get_execution` reports a
-`background_error` with the recorded execution state.
+`background_error`, a stable `background_error_code`, and the recorded
+execution state.
 A newly scheduled or resumed worker records a `worker_scheduled` marker before
 its scheduling handoff completes. Retirement refuses the execution until the
 worker acquires the execution lease and clears that marker. The worker's
 durable owner token then remains through execution, and retirement continues to
-refuse the record until successful completion or failure cleanup removes it.
+refuse the record until successful completion or verified failure cleanup
+removes it. Verified failure cleanup removes the owner even when the earlier
+scheduling marker has already been cleared; replacement owners, active leases,
+and uncertain process fences remain protected.
 While background work is active or queued, synchronous `resume_execution`
 returns an execution-busy response and leaves the marker in place.
 Failed scheduling cleanup is tied to the worker's cancellation slot, so one

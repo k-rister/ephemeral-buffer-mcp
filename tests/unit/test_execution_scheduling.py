@@ -15,6 +15,7 @@ from ephemeral_buffer_mcp.execution import (
     ExecutionBusyError,
     PhaseExecutionManager,
 )
+from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -199,15 +200,131 @@ class TestExecutionScheduling(ExecutionTestCase):
 
         public = manager.public("failed-background")
         listed = manager.list_public()[0]
+        self.assertNotIn("failed-background", manager._background_failures)
         self.assertIn("RuntimeError: runner exploded", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
         self.assertEqual(public["execution_status"], "partial")
+        persisted = manager.store.load("failed-background", recover=False)
+        self.assertEqual(
+            persisted["background_error_code_binding"],
+            _background_error_code_binding(
+                persisted["background_error"], persisted["background_error_code"]
+            ),
+        )
         self.assertIn("RuntimeError: runner exploded", listed["background_error"])
+        self.assertEqual(listed["background_error_code"], "execution_failed")
         self.assertEqual(
             manager.store._compact_listing_record(
                 manager.store.load("failed-background", recover=False)
             )["background_error"],
             public["background_error"],
         )
+        self.assertEqual(
+            manager.store._compact_listing_record(
+                manager.store.load("failed-background", recover=False)
+            )["background_error_code"],
+            public["background_error_code"],
+        )
+
+    def test_background_failure_does_not_overlay_recreated_execution(self):
+        manager = self.manager()
+        execution_id = "recreated-background-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("worker failed"), "a" * 32
+        )
+        self.assertNotIn(execution_id, manager._background_failures)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            retired = manager.retire(
+                [execution_id],
+                archive_path=str(Path(archive_directory) / "reused-execution.tar"),
+                dry_run=False,
+            )
+            self.assertEqual(retired["status"], "ok")
+
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        recreated = manager.public(execution_id)
+        self.assertEqual(recreated["execution_status"], "pending")
+        self.assertNotIn("background_error", recreated)
+        self.assertNotIn("background_error_code", recreated)
+        self.assertNotIn(execution_id, manager._background_failures)
+
+    def test_post_replacement_background_failure_does_not_overlay_reuse(self):
+        manager = self.manager()
+        execution_id = "post-replacement-background-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        original_save = manager.store.save
+
+        def save_then_raise(saved_record, **kwargs):
+            original_save(saved_record, **kwargs)
+            raise OSError("directory sync failed")
+
+        with patch.object(manager.store, "save", side_effect=save_then_raise):
+            manager._record_background_failure(
+                execution_id, RuntimeError("worker failed"), "a" * 32
+            )
+
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertIn("RuntimeError: worker failed", persisted["background_error"])
+        self.assertEqual(persisted["background_error_code"], "execution_failed")
+        self.assertEqual(
+            persisted["background_error_code_binding"],
+            _background_error_code_binding(
+                persisted["background_error"], persisted["background_error_code"]
+            ),
+        )
+        self.assertNotIn(execution_id, manager._background_failures)
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            retired = manager.retire(
+                [execution_id],
+                archive_path=str(
+                    Path(archive_directory) / "post-replacement-reuse.tar"
+                ),
+                dry_run=False,
+            )
+            self.assertEqual(retired["status"], "ok")
+
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        recreated = manager.public(execution_id)
+        self.assertEqual(recreated["execution_status"], "pending")
+        self.assertNotIn("background_error", recreated)
+        self.assertNotIn("background_error_code", recreated)
+        self.assertNotIn(execution_id, manager._background_failures)
+
+    def test_fresh_record_creation_clears_stale_background_overlay(self):
+        manager = self.manager()
+        execution_id = "fresh-record-clears-overlay"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        manager._background_failures[execution_id] = (
+            execution.records.BackgroundFailure(
+                "old worker failure", "execution_failed"
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            retired = manager.retire(
+                [execution_id],
+                archive_path=str(Path(archive_directory) / "fresh-record.tar"),
+                dry_run=False,
+            )
+            self.assertEqual(retired["status"], "ok")
+        self.assertIn(execution_id, manager._background_failures)
+
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        self.assertNotIn(execution_id, manager._background_failures)
+        recreated = manager.public(execution_id)
+        self.assertNotIn("background_error", recreated)
+        self.assertNotIn("background_error_code", recreated)
 
     def test_unexpected_background_worker_exception_is_persisted(self):
         manager = self.manager()
@@ -246,7 +363,11 @@ class TestExecutionScheduling(ExecutionTestCase):
         )
 
     def test_start_background_releases_reservation_when_worker_reservation_fails(self):
-        manager = self.manager()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        state_dir = Path(directory.name)
+        runner = Runner()
+        manager = PhaseExecutionManager(state_dir, command_runner=runner)
         self.addCleanup(manager.shutdown, 1)
         execution_id = "background-second-reservation-failure"
         reservation = manager.store._reservation_path(execution_id)
@@ -286,13 +407,38 @@ class TestExecutionScheduling(ExecutionTestCase):
             ):
                 future.result(timeout=30)
 
+        deadline = time.monotonic() + 30
+        while (
+            execution_id in manager._background_futures and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
         self.assertEqual(reserve_calls, [execution_id, execution_id])
         self.assertEqual(release_calls, [execution_id])
         self.assertFalse(reservation.exists())
+        self.assertEqual(runner.calls, [])
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
         result = manager.public(execution_id)
         self.assertIn(
             "ExecutionQuotaError: second reservation failed", result["background_error"]
         )
+        self.assertEqual(result["background_error_code"], "quota_exceeded")
+        self.assertFalse(result["execution_in_progress"])
+        self.assertFalse(persisted["phases"][0]["process_fence_pending"])
+        retirement = manager.retire([execution_id])
+        self.assertTrue(retirement["items"][0]["eligible"])
+
+        restarted = PhaseExecutionManager(state_dir, command_runner=Runner())
+        self.addCleanup(restarted.shutdown, 1)
+        restarted_result = restarted.public(execution_id)
+        self.assertIn(
+            "ExecutionQuotaError: second reservation failed",
+            restarted_result["background_error"],
+        )
+        self.assertEqual(restarted_result["background_error_code"], "quota_exceeded")
+        self.assertFalse(restarted_result["execution_in_progress"])
+        self.assertTrue(restarted.retire([execution_id])["items"][0]["eligible"])
 
     def test_start_background_worker_may_start_before_submit_returns(self):
         manager = self.manager()
@@ -682,6 +828,88 @@ class TestExecutionScheduling(ExecutionTestCase):
             "background failed",
             manager.store._read_record(execution_id)["background_error"],
         )
+        self.assertEqual(
+            manager.store._read_record(execution_id)["background_error_code"],
+            "execution_failed",
+        )
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_background_failure_clears_verified_owner_without_marker(self):
+        manager = self.manager()
+        execution_id = "background-failure-owner-without-marker"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("worker failed"), "a" * 32
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertEqual(persisted["background_error_code"], "execution_failed")
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_background_failure_preserves_active_lease(self):
+        manager = self.manager()
+        execution_id = "background-failure-active-lease"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with manager.store.lease(execution_id):
+            manager._record_background_failure(
+                execution_id, RuntimeError("worker failed"), "a" * 32
+            )
+            retirement = manager.retire([execution_id])
+            self.assertFalse(retirement["items"][0]["eligible"])
+            self.assertEqual(
+                retirement["items"][0]["reason"], "execution has an active lease"
+            )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertNotIn("background_error", persisted)
+        retirement = manager.retire([execution_id])
+        self.assertFalse(retirement["items"][0]["eligible"])
+        self.assertEqual(
+            retirement["items"][0]["reason"], "execution is started or fence-pending"
+        )
+
+    def test_background_failure_preserves_uncertain_process_fence(self):
+        manager = self.manager()
+        execution_id = "background-failure-process-fence"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        record["execution_status"] = "interrupted"
+        record["partial"] = True
+        phase = record["phases"][0]
+        phase.update(
+            {
+                "status": "interrupted",
+                "attempts": 1,
+                "output_generation": 1,
+                "process_fence_pending": True,
+            }
+        )
+        manager.store.save(record)
+
+        manager._record_background_failure(
+            execution_id, RuntimeError("worker failed"), "a" * 32
+        )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertTrue(persisted["phases"][0]["process_fence_pending"])
+        retirement = manager.retire([execution_id])
+        self.assertFalse(retirement["items"][0]["eligible"])
+        self.assertEqual(
+            retirement["items"][0]["reason"], "execution is started or fence-pending"
+        )
 
     def test_background_failure_requires_worker_owner_match(self):
         manager = self.manager()
@@ -700,6 +928,8 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertTrue(persisted["worker_scheduled"])
         self.assertEqual(persisted["worker_owner"], "a" * 32)
         self.assertNotIn("background_error", persisted)
+        self.assertNotIn("background_error_code", persisted)
+        self.assertFalse(manager.retire([execution_id])["items"][0]["eligible"])
 
     def test_background_failure_accepts_legacy_empty_owner_without_marker(self):
         manager = self.manager()
@@ -1174,10 +1404,44 @@ class TestExecutionScheduling(ExecutionTestCase):
                 "unpersisted-error", RuntimeError("background failed"), "a" * 32
             )
 
-        self.assertIn(
-            "RuntimeError: background failed",
-            manager._background_failures["unpersisted-error"],
-        )
+        failure = manager._background_failures["unpersisted-error"]
+        self.assertIn("RuntimeError: background failed", failure.message)
+        self.assertEqual(failure.code, "execution_failed")
+
+    def test_background_failure_falls_back_when_replacement_verification_fails(self):
+        manager = self.manager()
+        execution_id = "unverified-post-replacement-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        original_load = manager.store.load
+        original_save = manager.store.save
+        load_calls = 0
+
+        def fail_verification_load(active_id, **kwargs):
+            nonlocal load_calls
+            load_calls += 1
+            if load_calls == 1:
+                return original_load(active_id, **kwargs)
+            raise OSError("record unavailable")
+
+        def save_then_raise(saved_record, **kwargs):
+            original_save(saved_record, **kwargs)
+            raise OSError("directory sync failed")
+
+        with (
+            patch.object(manager.store, "load", side_effect=fail_verification_load),
+            patch.object(manager.store, "save", side_effect=save_then_raise),
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("background failed"), "a" * 32
+            )
+
+        self.assertEqual(load_calls, 2)
+        failure = manager._background_failures[execution_id]
+        self.assertIn("RuntimeError: background failed", failure.message)
+        self.assertEqual(failure.code, "execution_failed")
 
     def test_background_manager_guards_capacity_and_submission_failures(self):
         manager = self.manager()
@@ -1304,10 +1568,17 @@ class TestExecutionScheduling(ExecutionTestCase):
         record["execution_status"] = "partial"
         record["partial"] = True
         manager.store.save(record)
-        manager._background_failures[execution_id] = "old worker failure"
+        manager._background_failures[execution_id] = (
+            execution.records.BackgroundFailure(
+                "old worker failure", "execution_failed"
+            )
+        )
         self.assertEqual(
             manager.public(execution_id)["background_error"], "old worker failure"
         )
+        listed = manager.list_public()[0]
+        self.assertEqual(listed["background_error"], "old worker failure")
+        self.assertEqual(listed["background_error_code"], "execution_failed")
         observed = []
 
         def run_and_validate_running(resumed, **kwargs):
@@ -1411,9 +1682,9 @@ class TestExecutionScheduling(ExecutionTestCase):
                 cancelled_future,
                 execution._BackgroundCancellation("a" * 32),
             )
-        self.assertIn(
-            "could not be saved", manager._background_failures["cancel-save-failure"]
-        )
+        failure = manager._background_failures["cancel-save-failure"]
+        self.assertIn("could not be saved", failure.message)
+        self.assertEqual(failure.code, "execution_storage_error")
 
     def test_background_shutdown_cancels_active_work_and_reports_unfinished_ids(self):
         manager = self.manager()
