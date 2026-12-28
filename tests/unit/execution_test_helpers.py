@@ -163,6 +163,7 @@ class ExecutionTestCase(unittest.TestCase):
                     {
                         "status": "started",
                         "attempts": 1,
+                        "output_generation": 1,
                         "process_id": supervisor.pid,
                         "process_group_id": supervisor_group,
                         "process_start_time": process_start,

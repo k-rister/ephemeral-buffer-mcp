@@ -110,11 +110,14 @@ class TestExecutionRecords(ExecutionTestCase):
         path = manager.store._path(execution_id)
         raw = json.loads(path.read_text(encoding="utf-8"))
         raw["schema_version"] = 2
+        raw.pop("output_epoch")
         raw["execution_status"] = "partial"
         raw["partial"] = True
         raw["phases"][0]["status"] = "completed"
         raw["phases"][0]["attempts"] = 1
+        raw["phases"][0].pop("output_generation")
         raw["phases"][0]["result"] = {}
+        raw["phases"][1].pop("output_generation")
         path.write_text(json.dumps(raw), encoding="utf-8")
 
         normalized = manager.store.load(execution_id, recover=False)
@@ -152,13 +155,16 @@ class TestExecutionRecords(ExecutionTestCase):
         path = manager.store._path(execution_id)
         raw = json.loads(path.read_text(encoding="utf-8"))
         raw["schema_version"] = 2
+        raw.pop("output_epoch")
         raw["execution_status"] = "partial"
         raw["partial"] = True
         raw["phases"][0]["status"] = "completed"
         raw["phases"][0]["attempts"] = 1
+        raw["phases"][0].pop("output_generation")
         raw["phases"][0]["result"] = {}
         raw["phases"][1]["status"] = "started"
         raw["phases"][1]["attempts"] = 1
+        raw["phases"][1].pop("output_generation")
         path.write_text(json.dumps(raw), encoding="utf-8")
 
         normalized = manager.store.load(execution_id, recover=False)
@@ -272,6 +278,25 @@ class TestExecutionRecords(ExecutionTestCase):
         )
         self.assertEqual(second_page["phases"][0]["output_generation"], first_token)
 
+    def test_v4_output_generation_must_match_attempts(self):
+        manager = self.manager()
+        manager.create(
+            [self.phase("phase", "phase")],
+            execution_id="generation-attempt-mismatch",
+        )
+        path = manager.store._path("generation-attempt-mismatch")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["phases"][0]["attempts"] = 2
+        raw["phases"][0]["output_generation"] = 1
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError,
+            r"phases\[0\]\.output_generation disagrees with attempts",
+        ) as raised:
+            manager.store.load("generation-attempt-mismatch", recover=False)
+        self.assertEqual(raised.exception.reason_code, "MALFORMED_RECORD")
+
     def test_list_returns_read_only_diagnostic_for_unsupported_schema(self):
         manager = self.manager()
         manager.create([self.phase("future", "future")], execution_id="list-future")
@@ -299,6 +324,7 @@ class TestExecutionRecords(ExecutionTestCase):
         raw["schema_version"] = 999
         raw["phases"][0]["status"] = "started"
         raw["phases"][0]["attempts"] = 1
+        raw["phases"][0]["output_generation"] = 1
         raw["phases"][0]["process_fence_pending"] = True
         raw["phases"][0]["command"] = (
             "curl --user alice:sensitive-command-secret https://example.invalid"
@@ -340,6 +366,7 @@ class TestExecutionRecords(ExecutionTestCase):
         raw = json.loads(path.read_text(encoding="utf-8"))
         raw["phases"][0]["status"] = "started"
         raw["phases"][0]["attempts"] = 1
+        raw["phases"][0]["output_generation"] = 1
         raw["phases"][0]["process_fence_pending"] = True
         raw["phases"][0]["process_id"] = "123"
         path.write_text(json.dumps(raw), encoding="utf-8")
