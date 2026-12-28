@@ -385,9 +385,11 @@ a restart. The all-phase response shares its byte budget across phases; pass
 creating an oversized MCP response. `offset` requires `phase_name`. Current
 records also return a per-phase `output_generation` token; pass that token with
 the same `phase_name` and `next_offset` to bind a continuation to one attempt.
-A retry replaces phase output and changes the token. A continuation submitted
-with an old token returns `stale_output_generation`, the current token, and
-`restart_offset: 0`; a malformed token returns `invalid_output_generation`.
+A retry replaces phase output and changes the token. The token also contains an
+opaque phase identity, so a token submitted for a different phase is stale. A
+continuation submitted with an old or cross-phase token returns
+`stale_output_generation`, the current token, and `restart_offset: 0`; a
+malformed token returns `invalid_output_generation`.
 Legacy v1–v3 records may return `null` tokens until their next successful save
 backfills continuity metadata. Offset-only clients remain compatible but should
 check the token when output must come from one attempt.

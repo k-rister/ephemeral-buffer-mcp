@@ -26,6 +26,7 @@ os.environ.setdefault("EPHEMERAL_DISABLE_SOCKET_SERVER", "1")
 os.environ.setdefault("EPHEMERAL_TEST_EMBEDDINGS", "1")
 
 import ephemeral_buffer_mcp.mcp_transport as mcp_transport
+import ephemeral_buffer_mcp.execution.records as execution_records
 import ephemeral_buffer_mcp.response_budgets as response_budgets
 import ephemeral_buffer_mcp.server as server
 import ephemeral_buffer_mcp.socket_transport as socket_transport
@@ -787,7 +788,7 @@ class TestExecutionTools(unittest.TestCase):
             server.get_execution_output(
                 "generation-errors",
                 "phase",
-                output_generation="0" * 32 + ":" + "1" * 32,
+                output_generation="0" * 32 + ":" + "a" * 32 + ":" + "1" * 64,
             )
         )
         self.assertEqual(oversized["error"]["code"], "invalid_output_generation")
@@ -804,6 +805,34 @@ class TestExecutionTools(unittest.TestCase):
             unpaired_surrogate["error"]["code"], "invalid_output_generation"
         )
         self.assertEqual(unpaired_surrogate["error"]["details"], {"restart_offset": 0})
+
+    def test_execution_output_generation_tokens_are_phase_scoped(self):
+        server.start_execution(
+            [
+                self.phase("phase-one", "phase-one"),
+                self.phase("phase-two", "phase-two"),
+            ],
+            execution_id="phase-scoped-output",
+        )
+        one_token = json.loads(
+            server.get_execution_output("phase-scoped-output", "phase-one")
+        )["phases"][0]["output_generation"]
+        two_page = json.loads(
+            server.get_execution_output("phase-scoped-output", "phase-two")
+        )
+        two_token = two_page["phases"][0]["output_generation"]
+
+        self.assertNotEqual(one_token, two_token)
+        stale = json.loads(
+            server.get_execution_output(
+                "phase-scoped-output",
+                "phase-two",
+                output_generation=one_token,
+            )
+        )
+        self.assertEqual(stale["error"]["code"], "stale_output_generation")
+        self.assertEqual(stale["error"]["details"]["restart_offset"], 0)
+        self.assertEqual(stale["error"]["details"]["output_generation"], two_token)
 
     def test_direct_control_character_output_uses_neutral_budget(self):
         self.runner.results["control"] = ("\x00" * 8192, 0, False, 8192, False)
@@ -1123,6 +1152,7 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(result.structured_content["data"], payload)
         self.assertTrue(payload["response_truncated"])
         self.assertNotIn("max_bytes", payload)
+        record = self.manager.get("compact-control-output")
         self.assertEqual(
             payload["phases"],
             [
@@ -1131,7 +1161,10 @@ class TestExecutionTools(unittest.TestCase):
                     "status": "completed",
                     "attempts": None,
                     "output_generation": (
-                        f"{self.manager.get('compact-control-output')['output_epoch']}:1"
+                        execution_records._phase_output_generation(
+                            record,
+                            record["phases"][0],
+                        )
                     ),
                     "error": None,
                 },
@@ -1140,7 +1173,10 @@ class TestExecutionTools(unittest.TestCase):
                     "status": "completed",
                     "attempts": None,
                     "output_generation": (
-                        f"{self.manager.get('compact-control-output')['output_epoch']}:1"
+                        execution_records._phase_output_generation(
+                            record,
+                            record["phases"][1],
+                        )
                     ),
                     "error": None,
                 },
