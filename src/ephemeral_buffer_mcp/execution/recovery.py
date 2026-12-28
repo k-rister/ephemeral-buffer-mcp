@@ -19,6 +19,7 @@ from .records import (
     MAX_PHASE_ATTEMPTS,
     OutputHandler,
     _bounded_error,
+    _ensure_output_generation_metadata,
     _now,
     _phase_event,
 )
@@ -182,7 +183,9 @@ class ExecutionRecoveryMixin:
             self.store.reserve_checkpoint(
                 record["execution_id"], checkpoint_reservation
             )
+            _ensure_output_generation_metadata(record)
             phase["attempts"] += 1
+            phase["output_generation"] += 1
             phase["status"] = "started"
             phase["error"] = None
             phase["blocked_reason_code"] = None

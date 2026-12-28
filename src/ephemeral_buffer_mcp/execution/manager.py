@@ -8,7 +8,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .. import process_control
 from ..capture_utils import run_command_bounded
@@ -30,8 +30,11 @@ from .records import (
     DEFAULT_EXECUTION_LIST_LIMIT,
     EXECUTION_METADATA_RESERVE_BYTES,
     EXECUTION_SCHEMA_VERSION,
+    MAX_OUTPUT_GENERATION_BYTES,
+    OUTPUT_GENERATION_PATTERN,
     ExecutionBusyError,
     ExecutionListDiagnostic,
+    ExecutionOutputGenerationError,
     ExecutionPhaseNotFoundError,
     ExecutionRecordError,
     JSON_OUTPUT_EXPANSION_BOUND,
@@ -49,6 +52,7 @@ from .records import (
     _json_copy,
     _max_phase_output_bytes,
     _now,
+    _phase_output_generation,
     _validate_max_output,
     _validate_positive_number,
     _validate_text,
@@ -169,6 +173,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             "structured_metrics": metrics,
             "status": "pending",
             "attempts": 0,
+            "output_generation": 0,
             "events": [],
             "attempt_results": [],
             "output": "",
@@ -229,6 +234,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         return {
             "schema_version": EXECUTION_SCHEMA_VERSION,
             "execution_id": execution_id,
+            "output_epoch": uuid.uuid4().hex,
             "label": label,
             "created_at": _now(),
             "updated_at": _now(),
@@ -628,8 +634,28 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         *,
         offset: int = 0,
         max_bytes: int = MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
+        output_generation: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Return bounded output; page through one phase by specifying phase_name."""
+        page = self.output_page_factory(
+            execution_id,
+            phase_name,
+            offset=offset,
+            max_bytes=max_bytes,
+            output_generation=output_generation,
+        )
+        return page(max_bytes)
+
+    def output_page_factory(
+        self,
+        execution_id: str,
+        phase_name: Optional[str] = None,
+        *,
+        offset: int = 0,
+        max_bytes: int = MAX_EXECUTION_OUTPUT_CHUNK_BYTES,
+        output_generation: Optional[str] = None,
+    ) -> Callable[[int], Dict[str, Any]]:
+        """Load one output snapshot and return a stable page renderer."""
         with self._lock:
             if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
                 raise ValueError("offset must be a non-negative integer")
@@ -641,6 +667,25 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 )
             if phase_name is None and offset:
                 raise ValueError("offset requires phase_name")
+            if phase_name is None and output_generation is not None:
+                raise ExecutionOutputGenerationError(
+                    "output_generation requires phase_name",
+                    details={"restart_offset": 0},
+                )
+            if output_generation is not None:
+                if (
+                    not isinstance(output_generation, str)
+                    or OUTPUT_GENERATION_PATTERN.fullmatch(output_generation) is None
+                ):
+                    raise ExecutionOutputGenerationError(
+                        "output_generation must be a phase output generation token",
+                        details={"restart_offset": 0},
+                    )
+                if len(output_generation.encode("utf-8")) > MAX_OUTPUT_GENERATION_BYTES:
+                    raise ExecutionOutputGenerationError(
+                        "output_generation must be a phase output generation token",
+                        details={"restart_offset": 0},
+                    )
             record = self._load(execution_id)
             phases = record["phases"]
             if phase_name is not None:
@@ -653,52 +698,101 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                         f"Phase '{phase_name}' was not found in execution '{execution_id}'"
                     )
                 phases = matches
-            output_phases = []
-            remaining = max_bytes
-            for phase in phases:
-                full_output = phase.get("output") or ""
-                full_output_bytes = full_output.encode("utf-8")
-                phase_offset = min(
-                    offset if phase_name is not None else 0,
-                    len(full_output_bytes),
-                )
-                # A caller-provided byte offset inside a character advances to
-                # the next UTF-8 boundary so returned text is always valid.
-                while (
-                    phase_offset < len(full_output_bytes)
-                    and (full_output_bytes[phase_offset] & 0xC0) == 0x80
-                ):
-                    phase_offset += 1
-                retained = full_output_bytes[phase_offset : phase_offset + remaining]
-                output = retained.decode("utf-8", errors="ignore")
-                output_byte_size = len(full_output_bytes)
-                output_bytes = len(output.encode("utf-8"))
-                next_offset = phase_offset + output_bytes
-                result = dict(phase.get("result") or {})
-                result.pop("structured_metrics", None)
-                output_phases.append(
-                    {
-                        "name": phase["name"],
-                        "status": phase["status"],
-                        "output": output,
-                        "output_byte_size": output_byte_size,
-                        "offset": phase_offset,
-                        "next_offset": next_offset,
-                        "truncated": next_offset < output_byte_size,
-                        "result": result,
-                    }
-                )
-                remaining -= output_bytes
-                if remaining <= 0:
-                    remaining = 0
-            return {
-                "status": "ok",
-                "execution_id": record["execution_id"],
-                "execution_status": record["execution_status"],
-                "partial": record["partial"],
-                "max_bytes": max_bytes,
-                "phases": output_phases,
+            generations = {
+                phase["name"]: _phase_output_generation(record, phase)
+                for phase in phases
             }
+            if output_generation is not None:
+                current_generation = generations[phase_name]
+                if current_generation != output_generation:
+                    details = {
+                        "execution_id": record["execution_id"],
+                        "phase_name": phase_name,
+                        "output_generation": current_generation,
+                        "restart_offset": 0,
+                    }
+                    raise ExecutionOutputGenerationError(
+                        "Execution output generation has changed; restart paging from offset 0.",
+                        code=(
+                            "stale_output_generation"
+                            if current_generation is not None
+                            else "invalid_output_generation"
+                        ),
+                        details=details,
+                    )
+
+            def render_page(page_bytes: int) -> Dict[str, Any]:
+                return self._render_output_page(
+                    record,
+                    phases,
+                    generations,
+                    offset,
+                    phase_name is not None,
+                    page_bytes,
+                )
+
+            return render_page
+
+    @staticmethod
+    def _render_output_page(
+        record: Dict[str, Any],
+        phases: List[Dict[str, Any]],
+        generations: Dict[str, Optional[str]],
+        offset: int,
+        apply_offset: bool,
+        max_bytes: int,
+    ) -> Dict[str, Any]:
+        if (
+            isinstance(max_bytes, bool)
+            or not isinstance(max_bytes, int)
+            or max_bytes < 512
+            or max_bytes > MAX_EXECUTION_OUTPUT_CHUNK_BYTES
+        ):
+            raise ValueError(
+                f"max_bytes must be between 512 and {MAX_EXECUTION_OUTPUT_CHUNK_BYTES}"
+            )
+        output_phases = []
+        remaining = max_bytes
+        for phase in phases:
+            full_output = phase.get("output") or ""
+            full_output_bytes = full_output.encode("utf-8")
+            phase_offset = min(offset if apply_offset else 0, len(full_output_bytes))
+            while (
+                phase_offset < len(full_output_bytes)
+                and (full_output_bytes[phase_offset] & 0xC0) == 0x80
+            ):
+                phase_offset += 1
+            retained = full_output_bytes[phase_offset : phase_offset + remaining]
+            output = retained.decode("utf-8", errors="ignore")
+            output_byte_size = len(full_output_bytes)
+            output_bytes = len(output.encode("utf-8"))
+            next_offset = phase_offset + output_bytes
+            result = dict(phase.get("result") or {})
+            result.pop("structured_metrics", None)
+            output_phases.append(
+                {
+                    "name": phase["name"],
+                    "status": phase["status"],
+                    "output": output,
+                    "output_byte_size": output_byte_size,
+                    "offset": phase_offset,
+                    "next_offset": next_offset,
+                    "truncated": next_offset < output_byte_size,
+                    "output_generation": generations[phase["name"]],
+                    "result": result,
+                }
+            )
+            remaining -= output_bytes
+            if remaining <= 0:
+                remaining = 0
+        return {
+            "status": "ok",
+            "execution_id": record["execution_id"],
+            "execution_status": record["execution_status"],
+            "partial": record["partial"],
+            "max_bytes": max_bytes,
+            "phases": output_phases,
+        }
 
     def list_public(
         self,

@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -13,11 +14,167 @@ from ephemeral_buffer_mcp.execution import (
     ExecutionBusyError,
     PhaseExecutionManager,
 )
+from ephemeral_buffer_mcp.execution.records import ExecutionOutputGenerationError
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
 
 class TestExecutionManager(ExecutionTestCase):
+    def test_output_generation_rejects_stale_continuation_after_equal_length_retry(
+        self,
+    ):
+        attempts = 0
+
+        def replace_equal_length_output(*_args):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return ("A" * 1024, 1, False, 1024, False)
+            return ("B" * 1024, 0, False, 1024, False)
+
+        runner = Runner({"phase": replace_equal_length_output})
+        manager = self.manager(runner)
+        manager.start(
+            [self.phase("phase", "phase")],
+            execution_id="equal-length-retry",
+        )
+
+        first_page = manager.output(
+            "equal-length-retry", "phase", offset=0, max_bytes=512
+        )
+        first_phase = first_page["phases"][0]
+        old_generation = first_phase["output_generation"]
+        self.assertTrue(old_generation.endswith(":1"))
+        self.assertEqual(first_phase["output"], "A" * 512)
+
+        manager.resume("equal-length-retry", retry_failed=True)
+        current_page = manager.output(
+            "equal-length-retry", "phase", offset=0, max_bytes=1024
+        )
+        current_phase = current_page["phases"][0]
+        current_generation = current_phase["output_generation"]
+        self.assertTrue(current_generation.endswith(":2"))
+        self.assertNotEqual(current_generation, old_generation)
+
+        with self.assertRaises(ExecutionOutputGenerationError) as stale_context:
+            manager.output(
+                "equal-length-retry",
+                "phase",
+                offset=512,
+                max_bytes=512,
+                output_generation=old_generation,
+            )
+        self.assertEqual(stale_context.exception.code, "stale_output_generation")
+        self.assertEqual(
+            stale_context.exception.details,
+            {
+                "execution_id": "equal-length-retry",
+                "phase_name": "phase",
+                "output_generation": current_generation,
+                "restart_offset": 0,
+            },
+        )
+
+        first_current_page = manager.output(
+            "equal-length-retry",
+            "phase",
+            offset=0,
+            max_bytes=512,
+            output_generation=current_generation,
+        )
+        second_current_page = manager.output(
+            "equal-length-retry",
+            "phase",
+            offset=512,
+            max_bytes=512,
+            output_generation=current_generation,
+        )
+        reconstructed = (
+            first_current_page["phases"][0]["output"]
+            + second_current_page["phases"][0]["output"]
+        )
+        self.assertEqual(reconstructed, "B" * 1024)
+
+        offset_only = manager.output(
+            "equal-length-retry", "phase", offset=512, max_bytes=512
+        )
+        self.assertEqual(offset_only["phases"][0]["output"], "B" * 512)
+        self.assertEqual(
+            offset_only["phases"][0]["output_generation"], current_generation
+        )
+
+    def test_output_generation_rejects_token_after_execution_id_reuse(self):
+        attempts = 0
+
+        def reuse_output(*_args):
+            nonlocal attempts
+            attempts += 1
+            return (f"attempt-{attempts}", 0, False, 9, False)
+
+        runner = Runner({"phase": reuse_output})
+        manager = self.manager(runner)
+        manager.start([self.phase("phase", "phase")], execution_id="reused-id")
+        old_generation = manager.output("reused-id", "phase")["phases"][0][
+            "output_generation"
+        ]
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            retired = manager.retire(
+                ["reused-id"],
+                archive_path=str(Path(archive_directory) / "reused-id.tar"),
+                dry_run=False,
+            )
+            self.assertEqual(retired["status"], "ok")
+
+        manager.start([self.phase("phase", "phase")], execution_id="reused-id")
+        current_page = manager.output("reused-id", "phase")
+        current_generation = current_page["phases"][0]["output_generation"]
+        self.assertNotEqual(current_generation, old_generation)
+        self.assertEqual(current_page["phases"][0]["output"], "attempt-2")
+
+        with self.assertRaises(ExecutionOutputGenerationError) as stale_context:
+            manager.output("reused-id", "phase", output_generation=old_generation)
+        self.assertEqual(stale_context.exception.code, "stale_output_generation")
+        self.assertEqual(
+            stale_context.exception.details["output_generation"], current_generation
+        )
+
+        accepted = manager.output(
+            "reused-id", "phase", output_generation=current_generation
+        )
+        self.assertEqual(accepted["phases"][0]["output"], "attempt-2")
+
+    def test_output_pages_advance_to_the_next_utf8_character_boundary(self):
+        runner = Runner({"phase": ("é" * 600, 0, False, 1200, False)})
+        manager = self.manager(runner)
+        manager.start([self.phase("phase", "phase")], execution_id="utf8-boundary")
+
+        first_page = manager.output("utf8-boundary", "phase", offset=1, max_bytes=512)
+        first_phase = first_page["phases"][0]
+        self.assertEqual(first_phase["offset"], 2)
+        self.assertEqual(first_phase["output"], "é" * 256)
+        self.assertEqual(first_phase["next_offset"], 514)
+
+        second_page = manager.output(
+            "utf8-boundary",
+            "phase",
+            offset=514,
+            max_bytes=512,
+            output_generation=first_phase["output_generation"],
+        )
+        second_phase = second_page["phases"][0]
+        self.assertEqual(second_phase["offset"], 514)
+        self.assertEqual(second_phase["output"], "é" * 256)
+        self.assertEqual(second_phase["next_offset"], 1026)
+
+    def test_output_page_factory_rejects_invalid_page_bytes(self):
+        manager = self.manager(Runner({"phase": ("output", 0, False, 6, False)}))
+        manager.start([self.phase("phase", "phase")], execution_id="page-factory")
+        render_page = manager.output_page_factory("page-factory", "phase")
+
+        with self.assertRaisesRegex(ValueError, r"max_bytes must be between"):
+            render_page(511)
+
     def test_success_persists_output_and_fresh_manager_skips_completed_phases(self):
         runner = Runner()
         manager = self.manager(runner)

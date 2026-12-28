@@ -8,10 +8,11 @@ import math
 from contextvars import copy_context
 from typing import Any, Dict, Optional
 
-from ..execution import (
+from ..execution.records import (
     MAX_STRUCTURED_METRICS_BYTES,
     ExecutionBusyError,
     ExecutionDiskSpaceError,
+    ExecutionOutputGenerationError,
     ExecutionPhaseNotFoundError,
     ExecutionQuotaError,
     ExecutionRecordError,
@@ -118,6 +119,9 @@ def _execution_exception_json(exc: Exception) -> str:
         code = "disk_full"
     elif isinstance(exc, ExecutionPhaseNotFoundError):
         code = "phase_not_found"
+    elif isinstance(exc, ExecutionOutputGenerationError):
+        code = exc.code
+        details = exc.details
     elif isinstance(exc, KeyError):
         code = "execution_not_found"
     elif isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
@@ -187,12 +191,22 @@ def _execution_payload_with_error_codes(payload: Any) -> Any:
     return annotated
 
 
-def _execution_json(operation, *, max_response_bytes: Optional[int] = None) -> str:
+def _execution_json(
+    operation,
+    *,
+    max_response_bytes: Optional[int] = None,
+    tool_name: Optional[str] = None,
+) -> str:
     """Run an execution operation and return a compact machine-readable result."""
     try:
         payload = _execution_payload_with_error_codes(operation())
         result = _json_dumps_with_limit(payload, max_response_bytes)
         if result is None:
+            if tool_name is not None:
+                for compact in _execution_compact_candidates(tool_name, payload):
+                    compact_result = _json_dumps_with_limit(compact, max_response_bytes)
+                    if compact_result is not None:
+                        return compact_result
             if isinstance(payload, dict) and isinstance(
                 payload.get("executions"), list
             ):
@@ -438,9 +452,11 @@ def _compact_execution_output_payload(payload: Dict[str, Any]) -> Dict[str, Any]
         "response_truncated": True,
         "phases": [
             {
-                key: phase[key]
-                for key in ("name", "status", "attempts", "error")
-                if key in phase
+                "name": phase.get("name"),
+                "status": phase.get("status"),
+                "attempts": phase.get("attempts"),
+                "output_generation": phase.get("output_generation"),
+                "error": phase.get("error"),
             }
             for phase in phases
             if isinstance(phase, dict)

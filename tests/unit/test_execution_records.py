@@ -55,6 +55,14 @@ class TestExecutionRecords(ExecutionTestCase):
         ):
             manager.store.load("schema-v1", recover=False)
 
+        malformed_legacy["phases"] = None
+        path.write_text(json.dumps(malformed_legacy), encoding="utf-8")
+        with self.assertRaisesRegex(
+            execution.ExecutionRecordError,
+            r"phases must be a non-empty bounded list",
+        ):
+            manager.store.load("schema-v1", recover=False)
+
     def test_v2_background_cleanup_crash_state_normalizes_and_resumes(self):
         runner = Runner()
         manager = self.manager(runner)
@@ -69,7 +77,9 @@ class TestExecutionRecords(ExecutionTestCase):
 
         normalized = manager.store.load(execution_id, recover=False)
 
-        self.assertEqual(normalized["schema_version"], 3)
+        self.assertEqual(
+            normalized["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertEqual(normalized["execution_status"], "pending")
         self.assertTrue(normalized["partial"])
         self.assertEqual(
@@ -81,7 +91,9 @@ class TestExecutionRecords(ExecutionTestCase):
         self.assertEqual(resumed["execution_status"], "completed")
         self.assertFalse(resumed["partial"])
         persisted = manager.store.load(execution_id, recover=False)
-        self.assertEqual(persisted["schema_version"], 3)
+        self.assertEqual(
+            persisted["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertEqual(persisted["execution_status"], "completed")
 
     def test_v2_mixed_phase_cleanup_state_normalizes_and_resumes(self):
@@ -107,7 +119,9 @@ class TestExecutionRecords(ExecutionTestCase):
 
         normalized = manager.store.load(execution_id, recover=False)
 
-        self.assertEqual(normalized["schema_version"], 3)
+        self.assertEqual(
+            normalized["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertEqual(normalized["execution_status"], "pending")
         self.assertTrue(normalized["partial"])
         self.assertEqual(
@@ -120,7 +134,9 @@ class TestExecutionRecords(ExecutionTestCase):
         self.assertEqual(resumed["phases"][0]["status"], "completed")
         self.assertEqual(resumed["phases"][1]["status"], "completed")
         persisted = manager.store.load(execution_id, recover=False)
-        self.assertEqual(persisted["schema_version"], 3)
+        self.assertEqual(
+            persisted["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertEqual(persisted["execution_status"], "completed")
 
     def test_v2_mixed_phase_running_cleanup_state_normalizes(self):
@@ -147,7 +163,9 @@ class TestExecutionRecords(ExecutionTestCase):
 
         normalized = manager.store.load(execution_id, recover=False)
 
-        self.assertEqual(normalized["schema_version"], 3)
+        self.assertEqual(
+            normalized["schema_version"], execution.EXECUTION_SCHEMA_VERSION
+        )
         self.assertEqual(normalized["execution_status"], "running")
         self.assertTrue(normalized["partial"])
 
@@ -167,7 +185,7 @@ class TestExecutionRecords(ExecutionTestCase):
 
         loaded = manager.store.load(execution_id, recover=False)
 
-        self.assertEqual(loaded["schema_version"], 3)
+        self.assertEqual(loaded["schema_version"], execution.EXECUTION_SCHEMA_VERSION)
         self.assertEqual(loaded["execution_status"], "partial")
         self.assertEqual(loaded["background_error"], "old worker failure")
 
@@ -198,6 +216,60 @@ class TestExecutionRecords(ExecutionTestCase):
             "execution_status disagrees with the phase statuses",
         ):
             manager.store.load(execution_id, recover=False)
+
+    def test_v3_output_generation_metadata_backfills_on_next_save(self):
+        manager = self.manager()
+        execution_id = "schema-v3-output-generation"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        path = manager.store._path(execution_id)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 3
+        raw["output_epoch"] = None
+        raw["phases"][0]["output"] = "legacy output"
+        raw["phases"][0]["output_generation"] = None
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        loaded = manager.store.load(execution_id, recover=False)
+        legacy_page = manager.output(execution_id, "phase")
+
+        self.assertEqual(loaded["schema_version"], execution.EXECUTION_SCHEMA_VERSION)
+        self.assertIsNone(loaded["output_epoch"])
+        self.assertIsNone(loaded["phases"][0]["output_generation"])
+        self.assertIsNone(legacy_page["phases"][0]["output_generation"])
+
+        manager.store.save(loaded)
+        first_epoch = loaded["output_epoch"]
+        first_generation = loaded["phases"][0]["output_generation"]
+        first_token = f"{first_epoch}:{first_generation}"
+        first_page = manager.output(
+            execution_id,
+            "phase",
+            output_generation=first_token,
+        )
+        self.assertEqual(first_page["phases"][0]["output_generation"], first_token)
+
+        manager.store.save(loaded)
+        persisted = manager.store.load(execution_id, recover=False)
+        generation = persisted["phases"][0]["output_generation"]
+        token = f"{persisted['output_epoch']}:{generation}"
+
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8"))["schema_version"],
+            execution.EXECUTION_SCHEMA_VERSION,
+        )
+        self.assertIsNotNone(persisted["output_epoch"])
+        self.assertEqual(generation, persisted["phases"][0]["attempts"])
+        self.assertEqual(persisted["output_epoch"], first_epoch)
+        self.assertEqual(generation, first_generation)
+        self.assertIsNotNone(
+            execution.records.OUTPUT_GENERATION_PATTERN.fullmatch(token),
+        )
+        second_page = manager.output(
+            execution_id,
+            "phase",
+            output_generation=first_token,
+        )
+        self.assertEqual(second_page["phases"][0]["output_generation"], first_token)
 
     def test_list_returns_read_only_diagnostic_for_unsupported_schema(self):
         manager = self.manager()
@@ -327,6 +399,8 @@ class TestExecutionRecords(ExecutionTestCase):
             ("partial flag with completed phases", completed_with_partial_flag),
             ("background error", record_value("background_error", {})),
             ("resume policy", record_value("resume_policy", "always")),
+            ("missing output epoch", lambda record: record.pop("output_epoch")),
+            ("invalid output epoch", record_value("output_epoch", "not-hex")),
             ("empty phases", record_value("phases", [])),
             ("phase object", record_value("phases", [None])),
             (
@@ -335,6 +409,15 @@ class TestExecutionRecords(ExecutionTestCase):
             ),
             ("phase status", phase_value("status", "unknown")),
             ("attempt count", phase_value("attempts", True)),
+            (
+                "missing output generation",
+                lambda record: record["phases"][0].pop("output_generation"),
+            ),
+            ("invalid output generation", phase_value("output_generation", "1")),
+            (
+                "output generation mismatch",
+                record_value("output_epoch", None),
+            ),
             ("fence flag", phase_value("process_fence_pending", 1)),
             ("side effects", phase_value("side_effects", "maybe")),
             ("unsafe flag", phase_value("unsafe_side_effects", "yes")),

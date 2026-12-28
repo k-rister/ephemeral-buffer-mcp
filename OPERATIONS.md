@@ -382,7 +382,15 @@ status, event history, metrics, and the first incomplete phase;
 `get_execution_output` retrieves bounded chunks of persisted phase output after
 a restart. The all-phase response shares its byte budget across phases; pass
 `phase_name`, `offset`, and `max_bytes` to page through one large phase without
-creating an oversized MCP response. `offset` requires `phase_name`.
+creating an oversized MCP response. `offset` requires `phase_name`. Current
+records also return a per-phase `output_generation` token; pass that token with
+the same `phase_name` and `next_offset` to bind a continuation to one attempt.
+A retry replaces phase output and changes the token. A continuation submitted
+with an old token returns `stale_output_generation`, the current token, and
+`restart_offset: 0`; a malformed token returns `invalid_output_generation`.
+Legacy v1–v3 records may return `null` tokens until their next successful save
+backfills continuity metadata. Offset-only clients remain compatible but should
+check the token when output must come from one attempt.
 The `capture_id` included with a phase result is a convenience reference into
 the active engine's in-memory capture ring. Its `capture_session_id` identifies
 the engine session, and `capture_available` is true only when that same session
@@ -442,10 +450,13 @@ optional `idempotency_key` is persisted as an audit identifier, not as a
 claim that the external system deduplicates requests. Keep the state directory
 access-controlled because it contains the stored commands and bounded output.
 
-Execution record schema v3 validates the record version and recovery-critical
-fields before recovery can inspect or signal processes. Known v1 records are
-normalized in memory through the v1 compatibility adapter; reading them does
-not rewrite their files. Unknown schema versions and malformed records stay on
+Execution record schema v4 validates the record version and recovery-critical
+fields before recovery can inspect or signal processes. Known v1, v2, and v3
+records are normalized in memory through their compatibility adapters; reading
+them does not rewrite their files. v4 adds the record-level `output_epoch` and
+per-phase `output_generation` fields used to reject stale output continuations.
+Legacy records expose `null` continuity metadata until their next successful
+save backfills those fields. Unknown schema versions and malformed records stay on
 disk and cannot be resumed. `get_execution` returns a read-only diagnostic
 response with a bounded, sanitized record preview (`status` is
 `unsupported_record` or `invalid_record`, with a stable `reason_code`). Command
@@ -593,9 +604,11 @@ Each phase's `events` array keeps ordered transition entries with `status`,
 error, or fence metadata.
 
 The record schema version is separate from MCP response schema versions. The
- current record reader normalizes known v1 and v2 records into the current v3
- in-memory shape
-without rewriting their files. Treat incompatible changes to stored fields or
+current record reader normalizes known v1, v2, and v3 records into the current
+v4 in-memory shape without rewriting their files. v4 adds the record-level
+`output_epoch` and per-phase `output_generation`; the next successful save of a
+legacy record backfills and persists one stable `output_epoch` with attempt
+generations derived from each phase. Treat incompatible changes to stored fields or
 their meaning as a record-schema change: increment the record version and
 retain an explicit reader for older records that must remain resumable. If an
 older version will no longer be supported, document that it will remain

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..config import (
@@ -17,7 +18,7 @@ except ImportError:  # pragma: no cover - durable execution requires Linux.
     fcntl = None
 
 
-EXECUTION_SCHEMA_VERSION = 3
+EXECUTION_SCHEMA_VERSION = 4
 LEGACY_EXECUTION_SCHEMA_VERSION = 1
 PHASE_STATUSES = (
     "pending",
@@ -48,6 +49,9 @@ MAX_ARCHIVE_PATH_BYTES = 4096
 ARCHIVE_DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 JSON_OUTPUT_EXPANSION_BOUND = 6
 WORKER_OWNER_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+OUTPUT_EPOCH_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+OUTPUT_GENERATION_PATTERN = re.compile(r"^[0-9a-f]{32}:(?:0|[1-9][0-9]*)$")
+MAX_OUTPUT_GENERATION_BYTES = 64
 CommandRunner = Callable[
     [str, Optional[str], int, Optional[float]], Tuple[str, int, bool, int, bool]
 ]
@@ -84,6 +88,21 @@ class ExecutionRecordError(ValueError):
         super().__init__(message)
         self.reason_code = reason_code
         self.schema_version = schema_version
+
+
+class ExecutionOutputGenerationError(ValueError):
+    """An output continuation token is invalid or no longer current."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "invalid_output_generation",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.details = details or {}
 
 
 class ExecutionListDiagnostic(dict):
@@ -161,6 +180,17 @@ def _max_phase_output_bytes(phase_count: int) -> int:
     return state_output_budget // phase_count
 
 
+def _normalize_output_generation_fields(record: Dict[str, Any]) -> None:
+    """Mark legacy records as lacking durable output continuity metadata."""
+    record.setdefault("output_epoch", None)
+    phases = record.get("phases")
+    if not isinstance(phases, list):
+        return
+    for phase in phases:
+        if isinstance(phase, dict):
+            phase.setdefault("output_generation", None)
+
+
 def _normalize_v1_record(record: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize the known v1 layout into the current in-memory shape."""
     normalized = dict(record)
@@ -213,6 +243,7 @@ def _normalize_v1_record(record: Dict[str, Any]) -> Dict[str, Any]:
             item.setdefault("blocked_reason_code", None)
             normalized_phases.append(item)
         normalized["phases"] = normalized_phases
+    _normalize_output_generation_fields(normalized)
     normalized["schema_version"] = EXECUTION_SCHEMA_VERSION
     return normalized
 
@@ -235,6 +266,15 @@ def _normalize_v2_record(record: Dict[str, Any]) -> Dict[str, Any]:
         phase_status = _execution_status_from_phases(phases)
         if phase_status in {"pending", "running"}:
             normalized["execution_status"] = phase_status
+    _normalize_output_generation_fields(normalized)
+    normalized["schema_version"] = EXECUTION_SCHEMA_VERSION
+    return normalized
+
+
+def _normalize_v3_record(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize a v3 record while deferring continuity metadata backfill."""
+    normalized = dict(record)
+    _normalize_output_generation_fields(normalized)
     normalized["schema_version"] = EXECUTION_SCHEMA_VERSION
     return normalized
 
@@ -271,6 +311,8 @@ def _validate_execution_record(
         record = _normalize_v1_record(record)
     elif version == 2:
         record = _normalize_v2_record(record)
+    elif version == 3:
+        record = _normalize_v3_record(record)
     elif version != EXECUTION_SCHEMA_VERSION:
         raise _record_error(
             execution_id,
@@ -325,6 +367,17 @@ def _validate_execution_record(
                 execution_id,
                 "worker_owner must be a 32-character lowercase hexadecimal token",
             )
+    if "output_epoch" not in record:
+        raise _record_error(execution_id, "output_epoch is missing")
+    output_epoch = record.get("output_epoch")
+    if output_epoch is not None and (
+        not isinstance(output_epoch, str)
+        or OUTPUT_EPOCH_PATTERN.fullmatch(output_epoch) is None
+    ):
+        raise _record_error(
+            execution_id,
+            "output_epoch must be null or a 32-character hexadecimal token",
+        )
     if record.get("resume_policy") not in RESUME_POLICIES:
         raise _record_error(execution_id, "resume_policy is invalid")
     phases = record.get("phases")
@@ -353,6 +406,24 @@ def _validate_execution_record(
             or attempts > MAX_PHASE_ATTEMPTS
         ):
             raise _record_error(execution_id, f"{prefix}.attempts is invalid")
+        if "output_generation" not in phase:
+            raise _record_error(execution_id, f"{prefix}.output_generation is missing")
+        output_generation = phase.get("output_generation")
+        if output_generation is not None and (
+            isinstance(output_generation, bool)
+            or not isinstance(output_generation, int)
+            or output_generation < 0
+            or output_generation > MAX_PHASE_ATTEMPTS
+        ):
+            raise _record_error(
+                execution_id,
+                f"{prefix}.output_generation is invalid",
+            )
+        if (output_epoch is None) != (output_generation is None):
+            raise _record_error(
+                execution_id,
+                f"{prefix}.output_generation disagrees with output_epoch",
+            )
         if not isinstance(phase.get("process_fence_pending"), bool):
             raise _record_error(
                 execution_id, f"{prefix}.process_fence_pending must be a boolean"
@@ -482,6 +553,46 @@ def _validate_execution_record(
     if len(encoded) > MAX_EXECUTION_STATE_BYTES:
         raise _record_error(execution_id, "record exceeds the size limit")
     return record
+
+
+def _phase_output_generation(
+    record: Dict[str, Any],
+    phase: Dict[str, Any],
+) -> Optional[str]:
+    """Return a phase continuation token, or null for legacy records."""
+    output_epoch = record.get("output_epoch")
+    output_generation = phase.get("output_generation")
+    if output_epoch is None or output_generation is None:
+        return None
+    return f"{output_epoch}:{output_generation}"
+
+
+def _ensure_output_generation_metadata(record: Dict[str, Any]) -> None:
+    """Backfill continuity metadata before a legacy record is persisted."""
+    if record.get("output_epoch") is None:
+        record["output_epoch"] = uuid.uuid4().hex
+    phases = record.get("phases")
+    if not isinstance(phases, list):
+        return
+    for phase in phases:
+        if not isinstance(phase, dict) or phase.get("output_generation") is not None:
+            continue
+        attempts = phase.get("attempts", 0)
+        phase["output_generation"] = (
+            attempts
+            if isinstance(attempts, int) and not isinstance(attempts, bool)
+            else 0
+        )
+
+
+def _prepare_execution_record_for_save(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Backfill continuity metadata and return a detached persistence copy."""
+    _ensure_output_generation_metadata(record)
+    prepared = dict(record)
+    phases = prepared.get("phases")
+    if isinstance(phases, list):
+        prepared["phases"] = [dict(phase) for phase in phases]
+    return prepared
 
 
 def _now() -> str:

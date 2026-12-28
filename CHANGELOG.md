@@ -4,6 +4,11 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Bind `get_execution_output` continuations to a durable phase attempt with
+  `output_generation`, reject stale tokens after retries or execution-ID reuse,
+  fit every response-budget candidate from one validated record snapshot, and
+  advance durable execution records to schema version 4 with lazy legacy-token
+  backfill.
 - Consolidate all MCP SDK-private compatibility logic into
   `mcpserver_adapter.py`, declare Pydantic as a direct runtime dependency,
   document the intentional `urllib3` security floor enforced by release
