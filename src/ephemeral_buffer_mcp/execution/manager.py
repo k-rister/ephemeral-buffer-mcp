@@ -49,7 +49,6 @@ from .records import (
     OutputHandler,
     ProcessCleanup,
     RESUME_POLICIES,
-    _background_error_code_binding,
     _background_failure_record_revision,
     _blocked_reason,
     _json_copy,
@@ -131,25 +130,6 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 or failure.output_epoch != record.get("output_epoch")
                 or failure.record_revision
                 != _background_failure_record_revision(record)
-            ):
-                self._background_failures.pop(execution_id, None)
-                return None
-            expected_binding = _background_error_code_binding(
-                failure.message, failure.code
-            )
-            if (
-                (
-                    record.get("background_error") is not None
-                    and record["background_error"] != failure.message
-                )
-                or (
-                    record.get("background_error_code") is not None
-                    and record["background_error_code"] != failure.code
-                )
-                or (
-                    record.get("background_error_code_binding") is not None
-                    and record["background_error_code_binding"] != expected_binding
-                )
             ):
                 self._background_failures.pop(execution_id, None)
                 return None

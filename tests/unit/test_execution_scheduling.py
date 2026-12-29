@@ -1720,6 +1720,71 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(public["background_error_code"], "quota_exceeded")
         self.assertNotIn(execution_id, manager._background_failures)
 
+    def test_background_failure_fallback_overrides_stale_durable_error_when_saves_fail(
+        self,
+    ):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "current-fallback-over-stale-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        durable = manager.get(execution_id)
+        durable["background_error"] = "RuntimeError: old worker failure"
+        durable["background_error_code"] = "execution_failed"
+        durable["background_error_code_binding"] = _background_error_code_binding(
+            durable["background_error"], durable["background_error_code"]
+        )
+        durable["execution_status"] = "partial"
+        durable["partial"] = True
+        manager.store.save(durable)
+
+        original_save = manager.store.save
+        save_calls = 0
+
+        def fail_clear_and_failure_saves(record, **kwargs):
+            nonlocal save_calls
+            save_calls += 1
+            if save_calls in (2, 3):
+                raise OSError("simulated durable save failure")
+            return original_save(record, **kwargs)
+
+        with patch.object(
+            manager.store, "save", side_effect=fail_clear_and_failure_saves
+        ):
+            started = manager.resume_background(execution_id)
+            deadline = time.monotonic() + 30
+            while (
+                started["execution_id"] in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+
+        self.assertEqual(save_calls, 3)
+        persisted = manager.get(execution_id)
+        self.assertEqual(
+            persisted["background_error"], "RuntimeError: old worker failure"
+        )
+        self.assertEqual(persisted["background_error_code"], "execution_failed")
+        public = manager.public(execution_id)
+        self.assertIn(
+            "OSError: simulated durable save failure", public["background_error"]
+        )
+        self.assertEqual(public["background_error_code"], "execution_storage_error")
+        self.assertIn(execution_id, manager._background_failures)
+
+        listed = manager.list_public()[0]
+        self.assertIn(
+            "OSError: simulated durable save failure", listed["background_error"]
+        )
+        self.assertEqual(listed["background_error_code"], "execution_storage_error")
+        self.assertIn(execution_id, manager._background_failures)
+
+        public = manager.public(execution_id)
+        self.assertIn(
+            "OSError: simulated durable save failure", public["background_error"]
+        )
+        self.assertEqual(public["background_error_code"], "execution_storage_error")
+        self.assertIn(execution_id, manager._background_failures)
+
     def test_background_failure_falls_back_when_replacement_verification_fails(self):
         manager = self.manager()
         execution_id = "unverified-post-replacement-error"
