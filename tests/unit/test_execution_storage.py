@@ -341,6 +341,13 @@ class TestExecutionStorage(ExecutionTestCase):
         self.assertEqual(listed["execution_id"], "lookup")
         self.assertNotIn("events", listed["phases"][0])
 
+    def test_compact_listing_retains_output_epoch_for_overlay_matching(self):
+        manager = self.manager()
+        manager.create([self.phase("phase", "phase")], execution_id="epoch-listing")
+        record = manager.get("epoch-listing")
+        listed = manager.store.list()[0]
+        self.assertEqual(listed["output_epoch"], record["output_epoch"])
+
     def test_phase_output_can_be_paged_by_name_after_all_phase_budget(self):
         manager = self.manager()
         manager.create(

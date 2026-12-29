@@ -148,6 +148,7 @@ class ExecutionStore:
             for key in (
                 "schema_version",
                 "execution_id",
+                "output_epoch",
                 "label",
                 "created_at",
                 "updated_at",

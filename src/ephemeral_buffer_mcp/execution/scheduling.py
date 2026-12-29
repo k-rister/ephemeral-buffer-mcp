@@ -282,7 +282,7 @@ class ExecutionSchedulingMixin:
         message = _bounded_error(f"{type(exc).__name__}: {exc}")
         code = execution_error_code(exc)
         binding = _background_error_code_binding(message, code)
-        failure = BackgroundFailure(message, code)
+        record: Dict[str, Any] = {}
         owner_verified = False
         try:
             with self.store.lease(execution_id):
@@ -302,6 +302,11 @@ class ExecutionSchedulingMixin:
                 self.store.save(record)
         except BaseException:
             if owner_verified:
+                failure = BackgroundFailure(
+                    message,
+                    code,
+                    record.get("output_epoch"),
+                )
                 durable_failure = False
                 try:
                     persisted = self.store.load(execution_id, recover=False)
@@ -353,6 +358,7 @@ class ExecutionSchedulingMixin:
         with self.store.lease(execution_id):
             release_reservation = True
             owner_verified = False
+            record: Dict[str, Any] = {}
             try:
                 record = self.store.load(execution_id, recover=False)
                 if not self._worker_owner_matches(record, owner_token):
@@ -383,6 +389,7 @@ class ExecutionSchedulingMixin:
                         self._background_failures[execution_id] = BackgroundFailure(
                             message,
                             execution_error_code(exc),
+                            record.get("output_epoch"),
                         )
                 raise
             finally:

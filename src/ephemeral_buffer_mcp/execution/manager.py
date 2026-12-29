@@ -116,6 +116,19 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         record["updated_at"] = _now()
         self.store.save(record)
 
+    def _background_failure_for_record(
+        self, record: Dict[str, Any]
+    ) -> Optional[BackgroundFailure]:
+        execution_id = record["execution_id"]
+        with self._active_lock:
+            failure = self._background_failures.get(execution_id)
+            if failure is None:
+                return None
+            if failure.output_epoch != record.get("output_epoch"):
+                self._background_failures.pop(execution_id, None)
+                return None
+            return failure
+
     def _validate_phase(
         self,
         raw_phase: Any,
@@ -629,7 +642,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     and self._active_cancellations[execution_id].is_set()
                 )
                 tracked_active = execution_id in self._active_cancellations
-                background_failure = self._background_failures.get(execution_id)
+                background_failure = self._background_failure_for_record(record)
             payload = self._public(
                 record,
                 include_output=include_output,
@@ -839,7 +852,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     cancellation_requested = (
                         cancellation_event is not None and cancellation_event.is_set()
                     )
-                    background_failure = self._background_failures.get(execution_id)
+                    background_failure = self._background_failure_for_record(record)
                 public_record = self._public(
                     record,
                     compact=True,
