@@ -130,6 +130,50 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertIsNone(fallback.output_epoch)
         return manager
 
+    def prepare_cross_manager_legacy_fallback(self, execution_id):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        manager_a = PhaseExecutionManager(directory.name, command_runner=Runner())
+        manager_b = PhaseExecutionManager(directory.name, command_runner=Runner())
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        record = self.persist_legacy_record(manager_a, execution_id)
+        record["worker_scheduled"] = True
+        phase = record["phases"][0]
+        phase.update(
+            {
+                "status": "started",
+                "attempts": 1,
+                "output_generation": None,
+                "process_id": 123,
+                "process_group_id": 456,
+                "process_start_time": "start",
+                "process_boot_id": "boot",
+                "process_fence_pending": True,
+                "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
+            }
+        )
+        manager_a._refresh_overall_status(record)
+        with patch.object(
+            execution.storage,
+            "_prepare_execution_record_for_save",
+            side_effect=lambda value: dict(value),
+        ):
+            manager_a.store.save(record)
+
+        with patch.object(
+            manager_a.store, "save", side_effect=OSError("failure save unavailable")
+        ):
+            manager_a._record_background_failure(
+                execution_id, RuntimeError("legacy worker failed"), "a" * 32
+            )
+
+        fallback = manager_a._background_failures[execution_id]
+        self.assertIn("RuntimeError: legacy worker failed", fallback.message)
+        self.assertEqual(fallback.code, "execution_failed")
+        self.assertIsNone(fallback.output_epoch)
+        return manager_a, manager_b
+
     def test_start_releases_checkpoint_reservation_when_save_fails(self):
         manager = self.manager(Runner())
         initial_id = "initial-save-failure"
@@ -1975,6 +2019,182 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertIn("RuntimeError: legacy worker failed", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_failed")
         self.assertIn(execution_id, manager._background_failures)
+
+    def test_legacy_background_failure_fallback_survives_cross_manager_recovery_backfill(
+        self,
+    ):
+        execution_id = "legacy-fallback-cross-manager-recovery"
+        manager_a, manager_b = self.prepare_cross_manager_legacy_fallback(execution_id)
+
+        with self.recovery_patches():
+            recovered = manager_b.public(execution_id)
+
+        self.assertEqual(recovered["execution_status"], "interrupted")
+        durable = manager_b.get(execution_id)
+        self.assertFalse(durable["phases"][0]["process_fence_pending"])
+        self.assertIsNotNone(durable["output_epoch"])
+        self.assertEqual(durable["phases"][0]["output_generation"], 1)
+        self.assertIn(execution_id, manager_a._background_failures)
+
+        public = manager_a.public(execution_id)
+        self.assertEqual(public["execution_status"], "interrupted")
+        self.assertIn("RuntimeError: legacy worker failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        fallback = manager_a._background_failures[execution_id]
+        self.assertEqual(fallback.output_epoch, durable["output_epoch"])
+        self.assertEqual(
+            fallback.worker_generation,
+            _background_failure_worker_generation(durable),
+        )
+
+        listed = manager_a.list_public()[0]
+        self.assertIn("RuntimeError: legacy worker failed", listed["background_error"])
+        self.assertEqual(listed["background_error_code"], "execution_failed")
+        self.assertIn(execution_id, manager_a._background_failures)
+
+    def test_legacy_background_failure_rebind_rejects_cross_manager_owner_change(
+        self,
+    ):
+        execution_id = "legacy-rebind-owner-change"
+        manager_a, manager_b = self.prepare_cross_manager_legacy_fallback(execution_id)
+
+        with self.recovery_patches():
+            manager_b.public(execution_id)
+        durable = manager_b.get(execution_id)
+        durable["worker_owner"] = "b" * 32
+        manager_b.store.save(durable)
+
+        public = manager_a.public(execution_id)
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+    def test_legacy_background_failure_rebind_rejects_cross_manager_phase_change(
+        self,
+    ):
+        execution_id = "legacy-rebind-phase-change"
+        manager_a, manager_b = self.prepare_cross_manager_legacy_fallback(execution_id)
+
+        with self.recovery_patches():
+            manager_b.public(execution_id)
+        durable = manager_b.get(execution_id)
+        durable["phases"][0]["attempts"] = 2
+        durable["phases"][0]["output_generation"] = 2
+        manager_b.store.save(durable)
+
+        listed = manager_a.list_public()[0]
+        self.assertNotIn("background_error", listed)
+        self.assertNotIn("background_error_code", listed)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+    def test_public_revalidates_fallback_after_concurrent_resume(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "public-concurrent-resume-revalidation"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("disk unavailable")
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("old worker failure"), "a" * 32
+            )
+        self.assertIn(execution_id, manager._background_failures)
+
+        original_public = manager._public
+        resume_triggered = []
+        worker_release = threading.Event()
+
+        def build_payload_then_resume(record, **kwargs):
+            payload = original_public(record, **kwargs)
+            if not resume_triggered:
+                resume_triggered.append(True)
+                manager.resume_background(execution_id)
+            return payload
+
+        def blocked_run(record, **kwargs):
+            worker_release.wait(30)
+            return record
+
+        try:
+            with (
+                patch.object(manager, "_public", side_effect=build_payload_then_resume),
+                patch.object(manager, "_run", side_effect=blocked_run),
+            ):
+                public = manager.public(execution_id)
+
+            self.assertTrue(public["execution_in_progress"])
+            self.assertFalse(public["resume"]["available"])
+            self.assertFalse(public["cancellation_requested"])
+            self.assertNotIn("background_error", public)
+            self.assertNotIn("background_error_code", public)
+            self.assertNotIn(execution_id, manager._background_failures)
+        finally:
+            worker_release.set()
+            deadline = time.monotonic() + 30
+            while (
+                execution_id in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+
+    def test_list_public_revalidates_fallback_after_concurrent_resume(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "list-concurrent-resume-revalidation"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("disk unavailable")
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("old worker failure"), "a" * 32
+            )
+        self.assertIn(execution_id, manager._background_failures)
+
+        original_public = manager._public
+        resume_triggered = []
+        worker_release = threading.Event()
+
+        def build_payload_then_resume(record, **kwargs):
+            payload = original_public(record, **kwargs)
+            if not resume_triggered:
+                resume_triggered.append(True)
+                manager.resume_background(execution_id)
+            return payload
+
+        def blocked_run(record, **kwargs):
+            worker_release.wait(30)
+            return record
+
+        try:
+            with (
+                patch.object(manager, "_public", side_effect=build_payload_then_resume),
+                patch.object(manager, "_run", side_effect=blocked_run),
+            ):
+                listed = manager.list_public()
+
+            self.assertEqual(len(listed), 1)
+            item = listed[0]
+            self.assertTrue(item["execution_in_progress"])
+            self.assertFalse(item["resume"]["available"])
+            self.assertNotIn("background_error", item)
+            self.assertNotIn("background_error_code", item)
+            self.assertNotIn(execution_id, manager._background_failures)
+        finally:
+            worker_release.set()
+            deadline = time.monotonic() + 30
+            while (
+                execution_id in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
 
     def test_background_failure_fallback_is_discarded_when_recovery_owner_changes(
         self,

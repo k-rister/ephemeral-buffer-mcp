@@ -341,7 +341,11 @@ being deleted by the earlier retirement.
 When a background-failure save fails, the process-local fallback is reconciled
 before automatic recovery. A matching legacy fallback is rebound to the
 backfilled epoch and generation only when the worker and durable failure
-identity remain unchanged.
+identity remain unchanged, including when another manager sharing the state
+directory performed the recovery backfill. Public execution responses build
+their durable payload first and finalize activity and failure overlays under
+the active-state lock, so a concurrent resume cannot publish a stale fallback
+code alongside replacement-work activity.
 
 The shared runtime imports without NumPy, ONNX Runtime, Hugging Face Hub, or
 Tokenizers. The default `ephemeral-buffer-mcp` distribution installs these

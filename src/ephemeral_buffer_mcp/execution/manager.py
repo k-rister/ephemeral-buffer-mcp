@@ -218,9 +218,53 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 _background_failure_worker_generation(after_record),
             )
 
+    @staticmethod
+    def _legacy_pre_backfill_record_view(record: Dict[str, Any]) -> Dict[str, Any]:
+        """Project a backfilled record back onto its legacy pre-backfill shape."""
+        projected = dict(record)
+        projected["output_epoch"] = None
+        projected["phases"] = [
+            {**phase, "output_generation": None} for phase in record["phases"]
+        ]
+        return projected
+
+    def _rebind_legacy_background_failure_after_backfill(
+        self, record: Dict[str, Any]
+    ) -> None:
+        """Rebind a legacy fallback to identity backfilled by another manager."""
+        execution_id = record["execution_id"]
+        with self._active_lock:
+            failure = self._background_failures.get(execution_id)
+            if (
+                failure is None
+                or failure.output_epoch is not None
+                or record.get("output_epoch") is None
+            ):
+                return
+            pre_backfill_record = self._legacy_pre_backfill_record_view(record)
+            rebind_allowed = (
+                self._worker_owner_matches(record, failure.owner_token)
+                and failure.worker_generation
+                == _background_failure_worker_generation(pre_backfill_record)
+                and self._background_failure_recovery_rebind_allowed(
+                    pre_backfill_record, record
+                )
+            )
+            if not rebind_allowed:
+                self._background_failures.pop(execution_id, None)
+                return
+            self._background_failures[execution_id] = BackgroundFailure(
+                failure.message,
+                failure.code,
+                failure.owner_token,
+                record.get("output_epoch"),
+                _background_failure_worker_generation(record),
+            )
+
     def _recover_record_with_background_failure(
         self, record: Dict[str, Any]
     ) -> Dict[str, Any]:
+        self._rebind_legacy_background_failure_after_backfill(record)
         matched_failure = self._background_failure_for_record(record)
         if not self._record_needs_recovery(record):
             return record
@@ -727,6 +771,27 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         with self._lock:
             return self._load(execution_id)
 
+    def _finalize_public_payload(
+        self,
+        payload: Dict[str, Any],
+        record: Dict[str, Any],
+        execution_id: str,
+    ) -> None:
+        """Refresh activity and fallback overlays immediately before publication."""
+        with self._active_lock:
+            cancellation_event = self._active_cancellations.get(execution_id)
+            tracked_active = cancellation_event is not None
+            cancellation_requested = tracked_active and cancellation_event.is_set()
+            execution_in_progress = tracked_active or self.store.is_locked(execution_id)
+            background_failure = self._background_failure_for_record(record)
+            payload["execution_in_progress"] = execution_in_progress
+            if execution_in_progress:
+                payload["resume"]["available"] = False
+            payload["cancellation_requested"] = cancellation_requested
+            if background_failure is not None:
+                payload["background_error"] = background_failure.message
+                payload["background_error_code"] = background_failure.code
+
     def public(
         self, execution_id: str, *, include_output: bool = False
     ) -> Dict[str, Any]:
@@ -742,24 +807,12 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 record = self._recover_record_with_background_failure(record)
             except ExecutionRecordError as exc:
                 return self.store.inspect_record(execution_id, exc)
-            with self._active_lock:
-                cancellation_requested = (
-                    execution_id in self._active_cancellations
-                    and self._active_cancellations[execution_id].is_set()
-                )
-                tracked_active = execution_id in self._active_cancellations
-                background_failure = self._background_failure_for_record(record)
             payload = self._public(
                 record,
                 include_output=include_output,
-                execution_in_progress=(
-                    tracked_active or self.store.is_locked(record["execution_id"])
-                ),
+                execution_in_progress=False,
             )
-            payload["cancellation_requested"] = cancellation_requested
-            if background_failure is not None:
-                payload["background_error"] = background_failure.message
-                payload["background_error_code"] = background_failure.code
+            self._finalize_public_payload(payload, record, execution_id)
             return payload
 
     def output(
@@ -970,24 +1023,12 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     continue
                 except (KeyError, ValueError, OSError):
                     continue
-                with self._active_lock:
-                    cancellation_event = self._active_cancellations.get(execution_id)
-                    tracked_active = cancellation_event is not None
-                    cancellation_requested = (
-                        cancellation_event is not None and cancellation_event.is_set()
-                    )
-                    background_failure = self._background_failure_for_record(record)
                 public_record = self._public(
                     record,
                     compact=True,
-                    execution_in_progress=(
-                        tracked_active or self.store.is_locked(execution_id)
-                    ),
+                    execution_in_progress=False,
                 )
-                public_record["cancellation_requested"] = cancellation_requested
-                if background_failure is not None:
-                    public_record["background_error"] = background_failure.message
-                    public_record["background_error_code"] = background_failure.code
+                self._finalize_public_payload(public_record, record, execution_id)
                 public_records.append(public_record)
             return public_records
 
