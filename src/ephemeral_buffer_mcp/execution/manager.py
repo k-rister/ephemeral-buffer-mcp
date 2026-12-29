@@ -49,7 +49,7 @@ from .records import (
     OutputHandler,
     ProcessCleanup,
     RESUME_POLICIES,
-    _background_failure_record_revision,
+    _background_failure_worker_generation,
     _blocked_reason,
     _json_copy,
     _max_phase_output_bytes,
@@ -128,8 +128,8 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             if (
                 not self._worker_owner_matches(record, failure.owner_token)
                 or failure.output_epoch != record.get("output_epoch")
-                or failure.record_revision
-                != _background_failure_record_revision(record)
+                or failure.worker_generation
+                != _background_failure_worker_generation(record)
             ):
                 self._background_failures.pop(execution_id, None)
                 return None

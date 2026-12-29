@@ -22,7 +22,7 @@ from .records import (
     OutputHandler,
     _bounded_error,
     _background_error_code_binding,
-    _background_failure_record_revision,
+    _background_failure_worker_generation,
     _now,
     _phase_event,
     _validate_text,
@@ -285,7 +285,7 @@ class ExecutionSchedulingMixin:
         binding = _background_error_code_binding(message, code)
         record: Dict[str, Any] = {}
         pre_save_output_epoch: Optional[str] = None
-        pre_save_record_revision = ""
+        pre_save_worker_generation = ""
         owner_verified = False
         try:
             with self.store.lease(execution_id):
@@ -294,7 +294,9 @@ class ExecutionSchedulingMixin:
                     return
                 owner_verified = True
                 pre_save_output_epoch = record.get("output_epoch")
-                pre_save_record_revision = _background_failure_record_revision(record)
+                pre_save_worker_generation = _background_failure_worker_generation(
+                    record
+                )
                 record.pop("worker_scheduled", None)
                 record.pop("worker_owner", None)
                 record["background_error"] = message
@@ -312,7 +314,7 @@ class ExecutionSchedulingMixin:
                     code,
                     owner_token,
                     pre_save_output_epoch,
-                    pre_save_record_revision,
+                    pre_save_worker_generation,
                 )
                 durable_failure = False
                 try:
@@ -367,7 +369,7 @@ class ExecutionSchedulingMixin:
             owner_verified = False
             record: Dict[str, Any] = {}
             pre_save_output_epoch: Optional[str] = None
-            pre_save_record_revision = ""
+            pre_save_worker_generation = ""
             try:
                 record = self.store.load(execution_id, recover=False)
                 if not self._worker_owner_matches(record, owner_token):
@@ -375,7 +377,9 @@ class ExecutionSchedulingMixin:
                     return False
                 owner_verified = True
                 pre_save_output_epoch = record.get("output_epoch")
-                pre_save_record_revision = _background_failure_record_revision(record)
+                pre_save_worker_generation = _background_failure_worker_generation(
+                    record
+                )
                 worker_marker_removed = record.pop("worker_scheduled", None) is not None
                 if worker_marker_removed:
                     record.pop("worker_owner", None)
@@ -402,7 +406,7 @@ class ExecutionSchedulingMixin:
                             background_execution_error_code(exc),
                             owner_token,
                             pre_save_output_epoch,
-                            pre_save_record_revision,
+                            pre_save_worker_generation,
                         )
                 raise
             finally:

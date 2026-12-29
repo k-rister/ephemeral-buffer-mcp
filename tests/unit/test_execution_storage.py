@@ -19,7 +19,7 @@ from ephemeral_buffer_mcp.execution import (
     PhaseExecutionManager,
 )
 from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
-from ephemeral_buffer_mcp.execution.records import _background_failure_record_revision
+from ephemeral_buffer_mcp.execution.records import _background_failure_worker_generation
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -365,8 +365,8 @@ class TestExecutionStorage(ExecutionTestCase):
             record["phases"][0]["output_generation"],
         )
         self.assertEqual(
-            _background_failure_record_revision(listed),
-            _background_failure_record_revision(record),
+            _background_failure_worker_generation(listed),
+            _background_failure_worker_generation(record),
         )
         self.assertEqual(
             listed["background_error_code_binding"],

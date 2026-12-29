@@ -10,18 +10,67 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import ephemeral_buffer_mcp.execution as execution
+import ephemeral_buffer_mcp.process_control as process_control
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
 from ephemeral_buffer_mcp.execution import (
     ExecutionBusyError,
     PhaseExecutionManager,
 )
 from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
-from ephemeral_buffer_mcp.execution.records import _background_failure_record_revision
+from ephemeral_buffer_mcp.execution.records import _background_failure_worker_generation
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
 
 class TestExecutionScheduling(ExecutionTestCase):
+    def prepare_recoverable_background_failure(self, execution_id):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        phase = record["phases"][0]
+        phase.update(
+            {
+                "status": "started",
+                "attempts": 1,
+                "output_generation": 1,
+                "process_id": 123,
+                "process_group_id": 456,
+                "process_start_time": "start",
+                "process_boot_id": "boot",
+                "process_fence_pending": True,
+                "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
+            }
+        )
+        manager._refresh_overall_status(record)
+        manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("failure save unavailable")
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("worker failed"), "a" * 32
+            )
+
+        fallback = manager._background_failures[execution_id]
+        self.assertIn("RuntimeError: worker failed", fallback.message)
+        self.assertEqual(fallback.code, "execution_failed")
+        return manager
+
+    @contextmanager
+    def recovery_patches(self):
+        with (
+            patch.object(
+                process_control,
+                "_proc_identity",
+                return_value=("start", "boot"),
+            ),
+            patch.object(process_control, "_terminate_pidfd", return_value=True),
+        ):
+            yield
+
     def persist_legacy_record(self, manager, execution_id):
         manager.create([self.phase("phase", "phase")], execution_id=execution_id)
         record = manager.get(execution_id)
@@ -327,7 +376,7 @@ class TestExecutionScheduling(ExecutionTestCase):
                 "execution_failed",
                 "a" * 32,
                 record["output_epoch"],
-                _background_failure_record_revision(record),
+                _background_failure_worker_generation(record),
             )
         )
 
@@ -1785,6 +1834,46 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(public["background_error_code"], "execution_storage_error")
         self.assertIn(execution_id, manager._background_failures)
 
+    def test_background_failure_fallback_survives_public_recovery(self):
+        execution_id = "fallback-survives-public-recovery"
+        manager = self.prepare_recoverable_background_failure(execution_id)
+
+        with self.recovery_patches():
+            public = manager.public(execution_id)
+
+        self.assertEqual(public["execution_status"], "interrupted")
+        self.assertEqual(public["phases"][0]["status"], "interrupted")
+        self.assertIn("RuntimeError: worker failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        persisted = manager.get(execution_id)
+        self.assertFalse(persisted["phases"][0]["process_fence_pending"])
+        self.assertIn(execution_id, manager._background_failures)
+
+        listed = manager.list_public()[0]
+        self.assertIn("RuntimeError: worker failed", listed["background_error"])
+        self.assertEqual(listed["background_error_code"], "execution_failed")
+        self.assertIn(execution_id, manager._background_failures)
+
+    def test_background_failure_fallback_survives_listing_recovery(self):
+        execution_id = "fallback-survives-listing-recovery"
+        manager = self.prepare_recoverable_background_failure(execution_id)
+
+        with self.recovery_patches():
+            listed = manager.list_public()[0]
+
+        self.assertEqual(listed["execution_status"], "interrupted")
+        self.assertEqual(listed["phases"][0]["status"], "interrupted")
+        self.assertIn("RuntimeError: worker failed", listed["background_error"])
+        self.assertEqual(listed["background_error_code"], "execution_failed")
+        persisted = manager.get(execution_id)
+        self.assertFalse(persisted["phases"][0]["process_fence_pending"])
+        self.assertIn(execution_id, manager._background_failures)
+
+        public = manager.public(execution_id)
+        self.assertIn("RuntimeError: worker failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertIn(execution_id, manager._background_failures)
+
     def test_background_failure_falls_back_when_replacement_verification_fails(self):
         manager = self.manager()
         execution_id = "unverified-post-replacement-error"
@@ -1951,14 +2040,14 @@ class TestExecutionScheduling(ExecutionTestCase):
         record["execution_status"] = "partial"
         record["partial"] = True
         manager.store.save(record)
-        record_revision = _background_failure_record_revision(record)
+        worker_generation = _background_failure_worker_generation(record)
         manager._background_failures[execution_id] = (
             execution.records.BackgroundFailure(
                 "old worker failure",
                 "execution_failed",
                 "a" * 32,
                 record["output_epoch"],
-                record_revision,
+                worker_generation,
             )
         )
         self.assertEqual(

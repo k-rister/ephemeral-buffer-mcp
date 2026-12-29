@@ -67,7 +67,7 @@ class BackgroundFailure(NamedTuple):
     code: str
     owner_token: str
     output_epoch: Optional[str]
-    record_revision: str
+    worker_generation: str
 
 
 class ExecutionBusyError(RuntimeError):
@@ -149,28 +149,21 @@ def background_execution_error_code(exc: BaseException) -> str:
     return code
 
 
-def _background_failure_record_revision(record: Dict[str, Any]) -> str:
-    """Return a deterministic identity for durable record reconciliation."""
+def _background_failure_worker_generation(record: Dict[str, Any]) -> str:
+    """Return a deterministic worker identity that survives phase recovery."""
     projection = {
         "execution_id": record.get("execution_id"),
         "output_epoch": record.get("output_epoch"),
         "worker_owner": record.get("worker_owner"),
         "worker_scheduled": record.get("worker_scheduled"),
-        "updated_at": record.get("updated_at"),
-        "execution_status": record.get("execution_status"),
-        "partial": record.get("partial"),
         "background_error": record.get("background_error"),
         "background_error_code": record.get("background_error_code"),
         "background_error_code_binding": record.get("background_error_code_binding"),
         "phases": [
             {
                 "name": phase.get("name"),
-                "status": phase.get("status"),
                 "attempts": phase.get("attempts"),
                 "output_generation": phase.get("output_generation"),
-                "error": phase.get("error"),
-                "process_fence_pending": phase.get("process_fence_pending"),
-                "blocked_reason_code": phase.get("blocked_reason_code"),
             }
             for phase in record.get("phases", [])
         ],
