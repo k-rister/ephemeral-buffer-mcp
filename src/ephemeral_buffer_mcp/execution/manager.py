@@ -135,6 +135,105 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 return None
             return failure
 
+    @staticmethod
+    def _record_needs_recovery(record: Dict[str, Any]) -> bool:
+        return any(
+            phase.get("status") == "started"
+            or phase.get("process_fence_pending") is True
+            for phase in record.get("phases", [])
+        )
+
+    @staticmethod
+    def _background_failure_recovery_rebind_allowed(
+        before_record: Dict[str, Any], after_record: Dict[str, Any]
+    ) -> bool:
+        if before_record.get("execution_id") != after_record.get("execution_id"):
+            return False
+        before_epoch = before_record.get("output_epoch")
+        after_epoch = after_record.get("output_epoch")
+        if before_epoch != after_epoch and (
+            before_epoch is not None or after_epoch is None
+        ):
+            return False
+        before_phases = before_record.get("phases")
+        after_phases = after_record.get("phases")
+        if (
+            not isinstance(before_phases, list)
+            or not isinstance(after_phases, list)
+            or len(before_phases) != len(after_phases)
+        ):
+            return False
+        normalized_phases = []
+        for before_phase, after_phase in zip(before_phases, after_phases):
+            if not isinstance(before_phase, dict) or not isinstance(after_phase, dict):
+                return False
+            if before_phase.get("name") != after_phase.get("name") or before_phase.get(
+                "attempts"
+            ) != after_phase.get("attempts"):
+                return False
+            before_generation = before_phase.get("output_generation")
+            after_generation = after_phase.get("output_generation")
+            attempts = before_phase.get("attempts")
+            expected_generation = (
+                attempts
+                if isinstance(attempts, int) and not isinstance(attempts, bool)
+                else 0
+            )
+            if before_generation != after_generation and (
+                before_generation is not None or after_generation != expected_generation
+            ):
+                return False
+            normalized_phase = dict(before_phase)
+            normalized_phase["output_generation"] = after_generation
+            normalized_phases.append(normalized_phase)
+        normalized_record = dict(before_record)
+        normalized_record["output_epoch"] = after_epoch
+        normalized_record["phases"] = normalized_phases
+        return _background_failure_worker_generation(
+            normalized_record
+        ) == _background_failure_worker_generation(after_record)
+
+    def _rebind_background_failure_after_recovery(
+        self,
+        execution_id: str,
+        failure: BackgroundFailure,
+        before_record: Dict[str, Any],
+        after_record: Dict[str, Any],
+    ) -> None:
+        with self._active_lock:
+            if self._background_failures.get(execution_id) != failure:
+                return
+            if not self._worker_owner_matches(
+                after_record, failure.owner_token
+            ) or not self._background_failure_recovery_rebind_allowed(
+                before_record, after_record
+            ):
+                self._background_failures.pop(execution_id, None)
+                return
+            self._background_failures[execution_id] = BackgroundFailure(
+                failure.message,
+                failure.code,
+                failure.owner_token,
+                after_record.get("output_epoch"),
+                _background_failure_worker_generation(after_record),
+            )
+
+    def _recover_record_with_background_failure(
+        self, record: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        matched_failure = self._background_failure_for_record(record)
+        if not self._record_needs_recovery(record):
+            return record
+        recovered_record = self.store.load(record["execution_id"])
+        if matched_failure is not None:
+            self._rebind_background_failure_after_recovery(
+                record["execution_id"],
+                matched_failure,
+                record,
+                recovered_record,
+            )
+        return recovered_record
+
     def _validate_phase(
         self,
         raw_phase: Any,
@@ -639,7 +738,8 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 MAX_EXECUTION_ID_BYTES,
             )
             try:
-                record = self._load(execution_id)
+                record = self.store.load(execution_id, recover=False)
+                record = self._recover_record_with_background_failure(record)
             except ExecutionRecordError as exc:
                 return self.store.inspect_record(execution_id, exc)
             with self._active_lock:
@@ -845,13 +945,31 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 )
             if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
                 raise ValueError("offset must be a non-negative integer")
-            records = self.store.list(limit=limit, offset=offset)
+            records = self.store.list(
+                limit=limit,
+                offset=offset,
+                recover=False,
+            )
             public_records = []
             for record in records:
                 if isinstance(record, ExecutionListDiagnostic):
                     public_records.append(record.response)
                     continue
                 execution_id = record["execution_id"]
+                try:
+                    record = self._recover_record_with_background_failure(record)
+                except ExecutionRecordError as exc:
+                    try:
+                        public_records.append(
+                            ExecutionListDiagnostic(
+                                self.store.inspect_record(execution_id, exc)
+                            ).response
+                        )
+                    except (KeyError, ValueError, OSError):
+                        continue
+                    continue
+                except (KeyError, ValueError, OSError):
+                    continue
                 with self._active_lock:
                     cancellation_event = self._active_cancellations.get(execution_id)
                     tracked_active = cancellation_event is not None

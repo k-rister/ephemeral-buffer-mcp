@@ -16,8 +16,12 @@ from ephemeral_buffer_mcp.execution import (
     ExecutionBusyError,
     PhaseExecutionManager,
 )
-from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
-from ephemeral_buffer_mcp.execution.records import _background_failure_worker_generation
+from ephemeral_buffer_mcp.execution.records import (
+    BackgroundFailure,
+    ExecutionRecordError,
+    _background_error_code_binding,
+    _background_failure_worker_generation,
+)
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -85,6 +89,46 @@ class TestExecutionScheduling(ExecutionTestCase):
         ):
             manager.store.save(record)
         return record
+
+    def prepare_recoverable_legacy_background_failure(self, execution_id):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        record = self.persist_legacy_record(manager, execution_id)
+        record["worker_scheduled"] = True
+        phase = record["phases"][0]
+        phase.update(
+            {
+                "status": "started",
+                "attempts": 1,
+                "output_generation": None,
+                "process_id": 123,
+                "process_group_id": 456,
+                "process_start_time": "start",
+                "process_boot_id": "boot",
+                "process_fence_pending": True,
+                "process_containment": process_control.PROCESS_CONTAINMENT_SUBREAPER,
+            }
+        )
+        manager._refresh_overall_status(record)
+        with patch.object(
+            execution.storage,
+            "_prepare_execution_record_for_save",
+            side_effect=lambda value: dict(value),
+        ):
+            manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("failure save unavailable")
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("legacy worker failed"), "a" * 32
+            )
+
+        fallback = manager._background_failures[execution_id]
+        self.assertIn("RuntimeError: legacy worker failed", fallback.message)
+        self.assertEqual(fallback.code, "execution_failed")
+        self.assertIsNone(fallback.output_epoch)
+        return manager
 
     def test_start_releases_checkpoint_reservation_when_save_fails(self):
         manager = self.manager(Runner())
@@ -1873,6 +1917,230 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertIn("RuntimeError: worker failed", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_failed")
         self.assertIn(execution_id, manager._background_failures)
+
+    def test_legacy_background_failure_fallback_survives_public_recovery_backfill(
+        self,
+    ):
+        execution_id = "legacy-fallback-survives-public-recovery"
+        manager = self.prepare_recoverable_legacy_background_failure(execution_id)
+
+        with self.recovery_patches():
+            public = manager.public(execution_id)
+
+        self.assertEqual(public["execution_status"], "interrupted")
+        self.assertEqual(public["phases"][0]["status"], "interrupted")
+        self.assertIn("RuntimeError: legacy worker failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        durable = manager.store.load(execution_id, recover=False)
+        self.assertFalse(durable["phases"][0]["process_fence_pending"])
+        self.assertIsNotNone(durable["output_epoch"])
+        self.assertEqual(durable["phases"][0]["output_generation"], 1)
+        fallback = manager._background_failures[execution_id]
+        self.assertEqual(fallback.output_epoch, durable["output_epoch"])
+        self.assertEqual(
+            fallback.worker_generation,
+            _background_failure_worker_generation(durable),
+        )
+
+        listed = manager.list_public()[0]
+        self.assertIn("RuntimeError: legacy worker failed", listed["background_error"])
+        self.assertEqual(listed["background_error_code"], "execution_failed")
+        self.assertIn(execution_id, manager._background_failures)
+
+    def test_legacy_background_failure_fallback_survives_listing_recovery_backfill(
+        self,
+    ):
+        execution_id = "legacy-fallback-survives-listing-recovery"
+        manager = self.prepare_recoverable_legacy_background_failure(execution_id)
+
+        with self.recovery_patches():
+            listed = manager.list_public()[0]
+
+        self.assertEqual(listed["execution_status"], "interrupted")
+        self.assertEqual(listed["phases"][0]["status"], "interrupted")
+        self.assertIn("RuntimeError: legacy worker failed", listed["background_error"])
+        self.assertEqual(listed["background_error_code"], "execution_failed")
+        durable = manager.store.load(execution_id, recover=False)
+        self.assertFalse(durable["phases"][0]["process_fence_pending"])
+        self.assertIsNotNone(durable["output_epoch"])
+        self.assertEqual(durable["phases"][0]["output_generation"], 1)
+        fallback = manager._background_failures[execution_id]
+        self.assertEqual(fallback.output_epoch, durable["output_epoch"])
+        self.assertEqual(
+            fallback.worker_generation,
+            _background_failure_worker_generation(durable),
+        )
+
+        public = manager.public(execution_id)
+        self.assertIn("RuntimeError: legacy worker failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertIn(execution_id, manager._background_failures)
+
+    def test_background_failure_fallback_is_discarded_when_recovery_owner_changes(
+        self,
+    ):
+        execution_id = "fallback-discarded-recovery-owner-change"
+        manager = self.prepare_recoverable_background_failure(execution_id)
+        original_load = manager.store.load
+        load_calls = 0
+
+        def change_owner_on_recovery(active_id, **kwargs):
+            nonlocal load_calls
+            load_calls += 1
+            record = original_load(active_id, **kwargs)
+            if load_calls == 2:
+                record["worker_owner"] = "b" * 32
+            return record
+
+        with (
+            self.recovery_patches(),
+            patch.object(manager.store, "load", side_effect=change_owner_on_recovery),
+        ):
+            public = manager.public(execution_id)
+
+        self.assertEqual(load_calls, 2)
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertNotIn(execution_id, manager._background_failures)
+
+    def test_background_failure_recovery_rebind_rejects_identity_changes(self):
+        before = {
+            "execution_id": "same",
+            "output_epoch": "a" * 32,
+            "phases": [{"name": "phase", "attempts": 1, "output_generation": 1}],
+        }
+
+        execution_id_changed = dict(before)
+        execution_id_changed["execution_id"] = "different"
+        self.assertFalse(
+            PhaseExecutionManager._background_failure_recovery_rebind_allowed(
+                before, execution_id_changed
+            )
+        )
+
+        epoch_changed = dict(before)
+        epoch_changed["output_epoch"] = "b" * 32
+        self.assertFalse(
+            PhaseExecutionManager._background_failure_recovery_rebind_allowed(
+                before, epoch_changed
+            )
+        )
+
+        phase_count_changed = dict(before)
+        phase_count_changed["phases"] = [
+            *before["phases"],
+            {"name": "other", "attempts": 1, "output_generation": 1},
+        ]
+        self.assertFalse(
+            PhaseExecutionManager._background_failure_recovery_rebind_allowed(
+                before, phase_count_changed
+            )
+        )
+
+        phase_type_changed = dict(before)
+        phase_type_changed["phases"] = ["not-a-dict"]
+        self.assertFalse(
+            PhaseExecutionManager._background_failure_recovery_rebind_allowed(
+                before, phase_type_changed
+            )
+        )
+
+        phase_name_changed = dict(before)
+        phase_name_changed["phases"] = [
+            {"name": "changed", "attempts": 1, "output_generation": 1}
+        ]
+        self.assertFalse(
+            PhaseExecutionManager._background_failure_recovery_rebind_allowed(
+                before, phase_name_changed
+            )
+        )
+
+        generation_changed = dict(before)
+        generation_changed["phases"] = [
+            {"name": "phase", "attempts": 1, "output_generation": 2}
+        ]
+        self.assertFalse(
+            PhaseExecutionManager._background_failure_recovery_rebind_allowed(
+                before, generation_changed
+            )
+        )
+
+    def test_background_failure_fallback_replacement_wins_during_recovery(self):
+        execution_id = "fallback-replacement-wins-during-recovery"
+        manager = self.prepare_recoverable_background_failure(execution_id)
+        original_failure = manager._background_failures[execution_id]
+        replacement = BackgroundFailure(
+            "RuntimeError: replacement failure",
+            "execution_failed",
+            original_failure.owner_token,
+            original_failure.output_epoch,
+            original_failure.worker_generation,
+        )
+        original_load = manager.store.load
+        load_calls = 0
+
+        def replace_fallback_on_recovery(active_id, **kwargs):
+            nonlocal load_calls
+            load_calls += 1
+            record = original_load(active_id, **kwargs)
+            if load_calls == 2:
+                manager._background_failures[active_id] = replacement
+            return record
+
+        with (
+            self.recovery_patches(),
+            patch.object(
+                manager.store, "load", side_effect=replace_fallback_on_recovery
+            ),
+        ):
+            public = manager.public(execution_id)
+
+        self.assertEqual(load_calls, 2)
+        self.assertIn("RuntimeError: replacement failure", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertEqual(manager._background_failures[execution_id], replacement)
+
+    def test_list_public_preserves_diagnostics_and_skips_uninspectable_records(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        diagnostic_id = "list-diagnostic-record"
+        inspect_failure_id = "list-inspect-failure-record"
+        generic_failure_id = "list-generic-failure-record"
+        for execution_id in (
+            diagnostic_id,
+            inspect_failure_id,
+            generic_failure_id,
+        ):
+            manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        def fail_recovery(record):
+            execution_id = record["execution_id"]
+            if execution_id in {diagnostic_id, inspect_failure_id}:
+                raise ExecutionRecordError("record unavailable")
+            raise ValueError("unexpected record shape")
+
+        def inspect(active_id, _error):
+            if active_id == diagnostic_id:
+                return {
+                    "execution_id": active_id,
+                    "status": "invalid_record",
+                }
+            raise OSError("inspect unavailable")
+
+        with (
+            patch.object(
+                manager,
+                "_recover_record_with_background_failure",
+                side_effect=fail_recovery,
+            ),
+            patch.object(manager.store, "inspect_record", side_effect=inspect),
+        ):
+            listed = manager.list_public()
+
+        self.assertEqual(
+            listed,
+            [{"execution_id": diagnostic_id, "status": "invalid_record"}],
+        )
 
     def test_background_failure_falls_back_when_replacement_verification_fails(self):
         manager = self.manager()

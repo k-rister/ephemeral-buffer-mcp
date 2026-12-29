@@ -338,6 +338,10 @@ journal after archiving and before unlinking state files, so partially removed
 records can be completed by a later retirement retry. The journal reserves the
 execution ID until retry cleanup removes it, preventing a recreated record from
 being deleted by the earlier retirement.
+When a background-failure save fails, the process-local fallback is reconciled
+before automatic recovery. A matching legacy fallback is rebound to the
+backfilled epoch and generation only when the worker and durable failure
+identity remain unchanged.
 
 The shared runtime imports without NumPy, ONNX Runtime, Hugging Face Hub, or
 Tokenizers. The default `ephemeral-buffer-mcp` distribution installs these

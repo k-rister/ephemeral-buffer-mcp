@@ -2010,6 +2010,7 @@ class ExecutionStore:
         *,
         limit: Optional[int] = None,
         offset: int = 0,
+        recover: bool = True,
     ) -> List[Any]:
         """List compact records, tolerating files removed during discovery."""
         with self._lock:
@@ -2156,7 +2157,7 @@ class ExecutionStore:
                 try:
                     execution_id = summary["execution_id"]
                     record = self._read_record(execution_id)
-                    if any(
+                    if recover and any(
                         phase.get("status") == "started"
                         or phase.get("process_fence_pending") is True
                         for phase in record.get("phases", [])
