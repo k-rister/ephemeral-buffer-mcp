@@ -787,10 +787,12 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             payload["execution_in_progress"] = execution_in_progress
             if execution_in_progress:
                 payload["resume"]["available"] = False
-            payload["cancellation_requested"] = cancellation_requested
-            if background_failure is not None:
+                payload.pop("background_error", None)
+                payload.pop("background_error_code", None)
+            elif background_failure is not None:
                 payload["background_error"] = background_failure.message
                 payload["background_error_code"] = background_failure.code
+            payload["cancellation_requested"] = cancellation_requested
 
     def public(
         self, execution_id: str, *, include_output: bool = False

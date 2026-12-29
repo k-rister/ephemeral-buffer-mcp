@@ -153,6 +153,7 @@ def _background_failure_worker_generation(record: Dict[str, Any]) -> str:
     """Return a deterministic worker identity that survives phase recovery."""
     projection = {
         "execution_id": record.get("execution_id"),
+        "created_at": record.get("created_at"),
         "output_epoch": record.get("output_epoch"),
         "worker_owner": record.get("worker_owner"),
         "worker_scheduled": record.get("worker_scheduled"),
