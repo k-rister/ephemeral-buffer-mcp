@@ -67,6 +67,7 @@ class BackgroundFailure(NamedTuple):
     code: str
     owner_token: str
     output_epoch: Optional[str]
+    record_revision: str
 
 
 class ExecutionBusyError(RuntimeError):
@@ -138,6 +139,49 @@ def execution_error_code(exc: BaseException) -> str:
     if isinstance(exc, OSError):
         return "execution_storage_error"
     return "execution_failed"
+
+
+def background_execution_error_code(exc: BaseException) -> str:
+    """Classify failures after a background worker has verified its execution."""
+    code = execution_error_code(exc)
+    if code == "execution_not_found":
+        return "execution_failed"
+    return code
+
+
+def _background_failure_record_revision(record: Dict[str, Any]) -> str:
+    """Return a deterministic identity for durable record reconciliation."""
+    projection = {
+        "execution_id": record.get("execution_id"),
+        "output_epoch": record.get("output_epoch"),
+        "worker_owner": record.get("worker_owner"),
+        "worker_scheduled": record.get("worker_scheduled"),
+        "updated_at": record.get("updated_at"),
+        "execution_status": record.get("execution_status"),
+        "partial": record.get("partial"),
+        "background_error": record.get("background_error"),
+        "background_error_code": record.get("background_error_code"),
+        "background_error_code_binding": record.get("background_error_code_binding"),
+        "phases": [
+            {
+                "name": phase.get("name"),
+                "status": phase.get("status"),
+                "attempts": phase.get("attempts"),
+                "output_generation": phase.get("output_generation"),
+                "error": phase.get("error"),
+                "process_fence_pending": phase.get("process_fence_pending"),
+                "blocked_reason_code": phase.get("blocked_reason_code"),
+            }
+            for phase in record.get("phases", [])
+        ],
+    }
+    canonical = json.dumps(
+        projection,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _background_error_code_binding(message: str, code: str) -> str:

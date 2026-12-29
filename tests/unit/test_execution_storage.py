@@ -19,6 +19,7 @@ from ephemeral_buffer_mcp.execution import (
     PhaseExecutionManager,
 )
 from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
+from ephemeral_buffer_mcp.execution.records import _background_failure_record_revision
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -347,6 +348,7 @@ class TestExecutionStorage(ExecutionTestCase):
         manager.create([self.phase("phase", "phase")], execution_id="epoch-listing")
         record = manager.get("epoch-listing")
         record["worker_owner"] = "a" * 32
+        record["worker_scheduled"] = True
         record["background_error"] = "background failed"
         record["background_error_code"] = "execution_failed"
         record["background_error_code_binding"] = _background_error_code_binding(
@@ -357,6 +359,15 @@ class TestExecutionStorage(ExecutionTestCase):
         listed = manager.store.list()[0]
         self.assertEqual(listed["output_epoch"], record["output_epoch"])
         self.assertEqual(listed["worker_owner"], "a" * 32)
+        self.assertTrue(listed["worker_scheduled"])
+        self.assertEqual(
+            listed["phases"][0]["output_generation"],
+            record["phases"][0]["output_generation"],
+        )
+        self.assertEqual(
+            _background_failure_record_revision(listed),
+            _background_failure_record_revision(record),
+        )
         self.assertEqual(
             listed["background_error_code_binding"],
             record["background_error_code_binding"],

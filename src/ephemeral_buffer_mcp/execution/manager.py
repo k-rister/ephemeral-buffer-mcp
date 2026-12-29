@@ -50,6 +50,7 @@ from .records import (
     ProcessCleanup,
     RESUME_POLICIES,
     _background_error_code_binding,
+    _background_failure_record_revision,
     _blocked_reason,
     _json_copy,
     _max_phase_output_bytes,
@@ -125,9 +126,12 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             failure = self._background_failures.get(execution_id)
             if failure is None:
                 return None
-            if failure.owner_token != record.get(
-                "worker_owner"
-            ) or failure.output_epoch != record.get("output_epoch"):
+            if (
+                not self._worker_owner_matches(record, failure.owner_token)
+                or failure.output_epoch != record.get("output_epoch")
+                or failure.record_revision
+                != _background_failure_record_revision(record)
+            ):
                 self._background_failures.pop(execution_id, None)
                 return None
             expected_binding = _background_error_code_binding(
