@@ -65,6 +65,7 @@ OutputHandler = Callable[[Dict[str, Any], str, Dict[str, Any]], Optional[str]]
 class BackgroundFailure(NamedTuple):
     message: str
     code: str
+    owner_token: str
     output_epoch: Optional[str]
 
 

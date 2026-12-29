@@ -149,6 +149,7 @@ class ExecutionStore:
                 "schema_version",
                 "execution_id",
                 "output_epoch",
+                "worker_owner",
                 "label",
                 "created_at",
                 "updated_at",
@@ -161,6 +162,10 @@ class ExecutionStore:
             compact["background_error"] = record["background_error"]
         if record.get("background_error_code") is not None:
             compact["background_error_code"] = record["background_error_code"]
+        if record.get("background_error_code_binding") is not None:
+            compact["background_error_code_binding"] = record[
+                "background_error_code_binding"
+            ]
         compact["phases"] = [
             {
                 key: phase.get(key)

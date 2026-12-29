@@ -21,6 +21,21 @@ from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
 
 class TestExecutionScheduling(ExecutionTestCase):
+    def persist_legacy_record(self, manager, execution_id):
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["output_epoch"] = None
+        for phase in record["phases"]:
+            phase["output_generation"] = None
+        record["worker_owner"] = "a" * 32
+        with patch.object(
+            execution.storage,
+            "_prepare_execution_record_for_save",
+            side_effect=lambda value: dict(value),
+        ):
+            manager.store.save(record)
+        return record
+
     def test_start_releases_checkpoint_reservation_when_save_fails(self):
         manager = self.manager(Runner())
         initial_id = "initial-save-failure"
@@ -308,6 +323,7 @@ class TestExecutionScheduling(ExecutionTestCase):
             execution.records.BackgroundFailure(
                 "old worker failure",
                 "execution_failed",
+                "a" * 32,
                 manager.get(execution_id)["output_epoch"],
             )
         )
@@ -388,6 +404,55 @@ class TestExecutionScheduling(ExecutionTestCase):
         manager_a._background_failures[execution_id] = stale_failure
         public = manager_a.public(execution_id)
         self.assertEqual(public["execution_status"], "pending")
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+    def test_stale_background_overlay_is_cleared_after_cross_manager_resume(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        manager_a = PhaseExecutionManager(directory.name, command_runner=Runner())
+        manager_b = PhaseExecutionManager(directory.name, command_runner=Runner())
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        execution_id = "cross-manager-resume"
+        manager_a.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager_a.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager_a.store.save(record)
+
+        with patch.object(
+            manager_a.store, "save", side_effect=OSError("disk unavailable")
+        ):
+            manager_a._record_background_failure(
+                execution_id, RuntimeError("first failure"), "a" * 32
+            )
+
+        stale_failure = manager_a._background_failures[execution_id]
+        self.assertEqual(stale_failure.owner_token, "a" * 32)
+        self.assertEqual(stale_failure.output_epoch, record["output_epoch"])
+        self.assertIn(
+            "first failure",
+            manager_a.public(execution_id)["background_error"],
+        )
+
+        completed = manager_b.resume(execution_id)
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertNotIn("background_error", completed)
+        persisted = manager_b.get(execution_id)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertNotIn("background_error", persisted)
+
+        listed = manager_a.list_public()[0]
+        self.assertEqual(listed["execution_id"], execution_id)
+        self.assertEqual(listed["execution_status"], "completed")
+        self.assertNotIn("background_error", listed)
+        self.assertNotIn("background_error_code", listed)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+        manager_a._background_failures[execution_id] = stale_failure
+        public = manager_a.public(execution_id)
+        self.assertEqual(public["execution_status"], "completed")
         self.assertNotIn("background_error", public)
         self.assertNotIn("background_error_code", public)
         self.assertNotIn(execution_id, manager_a._background_failures)
@@ -1478,6 +1543,64 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertIn("RuntimeError: background failed", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_failed")
 
+    def test_background_failure_fallback_preserves_legacy_output_epoch(self):
+        manager = self.manager()
+        execution_id = "legacy-unpersisted-error"
+        record = self.persist_legacy_record(manager, execution_id)
+        original_prepare = execution.storage._prepare_execution_record_for_save
+
+        def mutate_then_fail(saved_record, **kwargs):
+            original_prepare(saved_record)
+            raise OSError("disk unavailable")
+
+        with patch.object(manager.store, "save", side_effect=mutate_then_fail):
+            manager._record_background_failure(
+                execution_id, RuntimeError("legacy background failed"), "a" * 32
+            )
+
+        failure = manager._background_failures[execution_id]
+        self.assertEqual(failure.owner_token, "a" * 32)
+        self.assertIsNone(failure.output_epoch)
+        self.assertIsNone(
+            manager.store.load(execution_id, recover=False)["output_epoch"]
+        )
+        public = manager.public(execution_id)
+        self.assertIn("legacy background failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertEqual(record["output_epoch"], None)
+
+    def test_background_failure_fallback_is_discarded_when_durable_failure_changes(
+        self,
+    ):
+        manager = self.manager()
+        execution_id = "durable-failure-changed"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("disk unavailable")
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("first failure"), "a" * 32
+            )
+
+        self.assertIn(execution_id, manager._background_failures)
+        durable = manager.get(execution_id)
+        durable["background_error"] = "ExecutionQuotaError: newer failure"
+        durable["background_error_code"] = "quota_exceeded"
+        durable["background_error_code_binding"] = _background_error_code_binding(
+            durable["background_error"], durable["background_error_code"]
+        )
+        durable["execution_status"] = "partial"
+        manager.store.save(durable)
+
+        public = manager.public(execution_id)
+        self.assertIn("newer failure", public["background_error"])
+        self.assertEqual(public["background_error_code"], "quota_exceeded")
+        self.assertNotIn(execution_id, manager._background_failures)
+
     def test_background_failure_falls_back_when_replacement_verification_fails(self):
         manager = self.manager()
         execution_id = "unverified-post-replacement-error"
@@ -1516,6 +1639,7 @@ class TestExecutionScheduling(ExecutionTestCase):
         public = manager.public(execution_id)
         self.assertIn("RuntimeError: background failed", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertNotIn(execution_id, manager._background_failures)
 
     def test_background_manager_guards_capacity_and_submission_failures(self):
         manager = self.manager()
@@ -1639,6 +1763,7 @@ class TestExecutionScheduling(ExecutionTestCase):
         manager.create([self.phase("phase", "phase")], execution_id=execution_id)
         record = manager.store.load(execution_id, recover=False)
         record["background_error"] = "old worker failure"
+        record["worker_owner"] = "a" * 32
         record["execution_status"] = "partial"
         record["partial"] = True
         manager.store.save(record)
@@ -1646,6 +1771,7 @@ class TestExecutionScheduling(ExecutionTestCase):
             execution.records.BackgroundFailure(
                 "old worker failure",
                 "execution_failed",
+                "a" * 32,
                 record["output_epoch"],
             )
         )
@@ -1763,6 +1889,35 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(failure.code, "execution_storage_error")
         self.assertEqual(failure.output_epoch, record["output_epoch"])
         public = manager.public("cancel-save-failure")
+        self.assertIn("could not be saved", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_storage_error")
+
+    def test_cancelled_before_start_fallback_preserves_legacy_output_epoch(self):
+        manager = self.manager()
+        execution_id = "legacy-cancel-save-failure"
+        self.persist_legacy_record(manager, execution_id)
+        cancelled_future = Future()
+        cancelled_future.cancel()
+        original_prepare = execution.storage._prepare_execution_record_for_save
+
+        def mutate_then_fail(saved_record, **kwargs):
+            original_prepare(saved_record)
+            raise OSError("cannot checkpoint cancellation")
+
+        with patch.object(manager.store, "save", side_effect=mutate_then_fail):
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                execution._BackgroundCancellation("a" * 32),
+            )
+
+        failure = manager._background_failures[execution_id]
+        self.assertEqual(failure.owner_token, "a" * 32)
+        self.assertIsNone(failure.output_epoch)
+        self.assertIsNone(
+            manager.store.load(execution_id, recover=False)["output_epoch"]
+        )
+        public = manager.public(execution_id)
         self.assertIn("could not be saved", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_storage_error")
 

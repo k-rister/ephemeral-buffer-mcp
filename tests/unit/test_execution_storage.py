@@ -18,6 +18,7 @@ from ephemeral_buffer_mcp.execution import (
     ExecutionStore,
     PhaseExecutionManager,
 )
+from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -345,8 +346,21 @@ class TestExecutionStorage(ExecutionTestCase):
         manager = self.manager()
         manager.create([self.phase("phase", "phase")], execution_id="epoch-listing")
         record = manager.get("epoch-listing")
+        record["worker_owner"] = "a" * 32
+        record["background_error"] = "background failed"
+        record["background_error_code"] = "execution_failed"
+        record["background_error_code_binding"] = _background_error_code_binding(
+            record["background_error"], record["background_error_code"]
+        )
+        record["execution_status"] = "partial"
+        manager.store.save(record)
         listed = manager.store.list()[0]
         self.assertEqual(listed["output_epoch"], record["output_epoch"])
+        self.assertEqual(listed["worker_owner"], "a" * 32)
+        self.assertEqual(
+            listed["background_error_code_binding"],
+            record["background_error_code_binding"],
+        )
 
     def test_phase_output_can_be_paged_by_name_after_all_phase_budget(self):
         manager = self.manager()

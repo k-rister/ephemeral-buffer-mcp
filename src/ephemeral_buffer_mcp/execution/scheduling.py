@@ -283,6 +283,7 @@ class ExecutionSchedulingMixin:
         code = execution_error_code(exc)
         binding = _background_error_code_binding(message, code)
         record: Dict[str, Any] = {}
+        pre_save_output_epoch: Optional[str] = None
         owner_verified = False
         try:
             with self.store.lease(execution_id):
@@ -290,6 +291,7 @@ class ExecutionSchedulingMixin:
                 if not self._worker_owner_matches(record, owner_token):
                     return
                 owner_verified = True
+                pre_save_output_epoch = record.get("output_epoch")
                 record.pop("worker_scheduled", None)
                 record.pop("worker_owner", None)
                 record["background_error"] = message
@@ -305,7 +307,8 @@ class ExecutionSchedulingMixin:
                 failure = BackgroundFailure(
                     message,
                     code,
-                    record.get("output_epoch"),
+                    owner_token,
+                    pre_save_output_epoch,
                 )
                 durable_failure = False
                 try:
@@ -359,12 +362,14 @@ class ExecutionSchedulingMixin:
             release_reservation = True
             owner_verified = False
             record: Dict[str, Any] = {}
+            pre_save_output_epoch: Optional[str] = None
             try:
                 record = self.store.load(execution_id, recover=False)
                 if not self._worker_owner_matches(record, owner_token):
                     release_reservation = False
                     return False
                 owner_verified = True
+                pre_save_output_epoch = record.get("output_epoch")
                 worker_marker_removed = record.pop("worker_scheduled", None) is not None
                 if worker_marker_removed:
                     record.pop("worker_owner", None)
@@ -389,7 +394,8 @@ class ExecutionSchedulingMixin:
                         self._background_failures[execution_id] = BackgroundFailure(
                             message,
                             execution_error_code(exc),
-                            record.get("output_epoch"),
+                            owner_token,
+                            pre_save_output_epoch,
                         )
                 raise
             finally:
