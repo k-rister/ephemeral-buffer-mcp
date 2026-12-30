@@ -745,9 +745,9 @@ class TestExecutionScheduling(ExecutionTestCase):
             release_calls.append(active_id)
             return original_release(active_id)
 
-        def capture_failure_owner(active_id, exc, owner_token):
+        def capture_failure_owner(active_id, exc, owner_token, **kwargs):
             failure_owner_tokens.append(owner_token)
-            return original_record_failure(active_id, exc, owner_token)
+            return original_record_failure(active_id, exc, owner_token, **kwargs)
 
         with (
             patch.object(
@@ -1268,6 +1268,80 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(
             retirement["items"][0]["reason"], "execution is started or fence-pending"
         )
+
+    def test_lease_held_background_failure_does_not_reacquire_lease(self):
+        manager = self.manager()
+        execution_id = "background-failure-lease-held"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        with manager.store.lease(execution_id):
+            with patch.object(
+                manager.store,
+                "lease",
+                side_effect=AssertionError("failure recording reacquired lease"),
+            ):
+                manager._record_background_failure(
+                    execution_id,
+                    RuntimeError("worker failed"),
+                    "a" * 32,
+                    lease_held=True,
+                )
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertIn("worker failed", persisted["background_error"])
+        self.assertEqual(persisted["background_error_code"], "execution_failed")
+        self.assertTrue(manager.retire([execution_id])["items"][0]["eligible"])
+
+    def test_background_failure_persists_before_cross_manager_refresh(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "background-failure-cross-manager-refresh"
+        refreshes_during_worker = []
+
+        def fail_after_marker_removal(record, **kwargs):
+            self.assertNotIn(
+                "worker_scheduled", manager_a.store._read_record(execution_id)
+            )
+            refreshes_during_worker.append(manager_b.public(execution_id))
+            raise RuntimeError("worker failed before phase execution")
+
+        with patch.object(manager_a, "_run", side_effect=fail_after_marker_removal):
+            started = manager_a.start_background(
+                [self.phase("phase", "phase")], execution_id=execution_id
+            )
+            future = manager_a._background_futures[started["execution_id"]]
+            with self.assertRaisesRegex(
+                RuntimeError, "worker failed before phase execution"
+            ):
+                future.result(timeout=30)
+
+        self.assertEqual(len(refreshes_during_worker), 1)
+        active_refresh = refreshes_during_worker[0]
+        self.assertTrue(active_refresh["execution_in_progress"])
+        self.assertFalse(active_refresh["resume"]["available"])
+        self.assertNotIn("background_error", active_refresh)
+        self.assertNotIn("background_error_code", active_refresh)
+
+        persisted = manager_b.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertIn(
+            "worker failed before phase execution", persisted["background_error"]
+        )
+        self.assertEqual(persisted["background_error_code"], "execution_failed")
+
+        completed_refresh = manager_b.public(execution_id)
+        self.assertFalse(completed_refresh["execution_in_progress"])
+        self.assertTrue(completed_refresh["resume"]["available"])
+        self.assertIn(
+            "worker failed before phase execution",
+            completed_refresh["background_error"],
+        )
+        self.assertEqual(completed_refresh["background_error_code"], "execution_failed")
+        self.assertTrue(manager_b.retire([execution_id])["items"][0]["eligible"])
 
     def test_background_failure_preserves_uncertain_process_fence(self):
         manager = self.manager()

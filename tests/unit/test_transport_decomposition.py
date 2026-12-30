@@ -1103,6 +1103,48 @@ class TestTransportDecomposition(unittest.TestCase):
             strict=True,
         )
 
+    def test_direct_list_execution_compaction_preserves_background_error_codes(self):
+        entries = [
+            {
+                "status": "ok",
+                "execution_id": f"execution-{index}",
+                "verbose": "x" * 1024,
+                "background_error": "worker failed",
+                "background_error_code": "quota_exceeded",
+            }
+            for index in range(100)
+        ]
+
+        def list_public(limit=None, offset=None):
+            self.assertEqual(limit, 100)
+            self.assertEqual(offset, 0)
+            return entries
+
+        with patch.object(
+            execution_tools,
+            "_active_execution_manager",
+            return_value=SimpleNamespace(list_public=list_public),
+        ):
+            result = execution_tools.list_executions(limit=100)
+
+        payload = json.loads(result)
+        self.assertTrue(payload["response_truncated"])
+        self.assertEqual(payload["returned_count"], 100)
+        self.assertEqual(payload["omitted_count"], 0)
+        self.assertEqual(
+            payload["executions"][0]["background_error_code"],
+            "quota_exceeded",
+        )
+        self.assertNotIn("background_error", payload["executions"][0])
+        self.assertLessEqual(
+            len(result.encode("utf-8")),
+            execution_tools.EXECUTION_OUTPUT_MAX_BYTES,
+        )
+        execution_tools.PAYLOAD_CONTRACTS["list_executions"].validate_python(
+            payload,
+            strict=True,
+        )
+
     def test_capture_response_fitter_compacts_typed_successes(self):
         summary = {
             "schema_version": 1,

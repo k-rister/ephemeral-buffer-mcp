@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import uuid
 from concurrent.futures import wait as wait_futures
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from typing import Any, Dict, List, Optional
 
 
@@ -203,36 +203,38 @@ class ExecutionSchedulingMixin:
                         slot_published = True
 
                 def run_background():
-                    try:
-                        with self.store.lease(execution_id):
-                            try:
-                                self._reject_pending_retirement(execution_id)
-                                record = self.store.load(execution_id, recover=False)
-                                if record.get("worker_owner") != owner_token:
-                                    return self._public(record)
-                                record.pop("worker_scheduled", None)
-                                self._clear_background_error(record)
-                                if resume and self.store._recover_started(record):
-                                    record["updated_at"] = _now()
-                                self.store.save(record)
-                                completed = self._run(
-                                    record,
-                                    retry_failed=options.get("retry_failed", False),
-                                    confirm_unsafe=options.get("confirm_unsafe", False),
-                                    output_handler=options.get("output_handler"),
-                                    cancellation_event=cancellation_event,
-                                )
-                                completed.pop("worker_owner", None)
-                                completed["updated_at"] = _now()
-                                self.store.save(completed)
-                                return self._public(completed)
-                            except BaseException:
-                                with suppress(Exception):
-                                    self.store.release_checkpoint(execution_id)
-                                raise
-                    except BaseException as exc:
-                        self._record_background_failure(execution_id, exc, owner_token)
-                        raise
+                    with self.store.lease(execution_id):
+                        try:
+                            self._reject_pending_retirement(execution_id)
+                            record = self.store.load(execution_id, recover=False)
+                            if record.get("worker_owner") != owner_token:
+                                return self._public(record)
+                            record.pop("worker_scheduled", None)
+                            self._clear_background_error(record)
+                            if resume and self.store._recover_started(record):
+                                record["updated_at"] = _now()
+                            self.store.save(record)
+                            completed = self._run(
+                                record,
+                                retry_failed=options.get("retry_failed", False),
+                                confirm_unsafe=options.get("confirm_unsafe", False),
+                                output_handler=options.get("output_handler"),
+                                cancellation_event=cancellation_event,
+                            )
+                            completed.pop("worker_owner", None)
+                            completed["updated_at"] = _now()
+                            self.store.save(completed)
+                            return self._public(completed)
+                        except BaseException as exc:
+                            with suppress(Exception):
+                                self.store.release_checkpoint(execution_id)
+                            self._record_background_failure(
+                                execution_id,
+                                exc,
+                                owner_token,
+                                lease_held=True,
+                            )
+                            raise
 
                 try:
                     future = self._background_executor.submit(run_background)
@@ -279,6 +281,8 @@ class ExecutionSchedulingMixin:
         execution_id: str,
         exc: BaseException,
         owner_token: str,
+        *,
+        lease_held: bool = False,
     ) -> None:
         message = _bounded_error(f"{type(exc).__name__}: {exc}")
         code = background_execution_error_code(exc)
@@ -289,7 +293,8 @@ class ExecutionSchedulingMixin:
         expected_post_save_worker_generation = ""
         owner_verified = False
         try:
-            with self.store.lease(execution_id):
+            lease = nullcontext() if lease_held else self.store.lease(execution_id)
+            with lease:
                 record = self.store.load(execution_id, recover=False)
                 if not self._worker_owner_matches(record, owner_token):
                     return

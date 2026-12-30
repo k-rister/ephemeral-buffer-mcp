@@ -2646,12 +2646,14 @@ class TestExecutionTools(unittest.TestCase):
 
     def test_mcp_execution_list_preserves_omissions_from_legacy_compaction(self):
         entries = []
-        for index in range(100):
+        for index in range(300):
             entry = self.public_execution_payload(f"large-label-{index}", ["phase"])
+            entry["execution_id"] = f"execution-{index}-" + ("i" * 180)
             entry["label"] = f"label-{index}-" + ("x" * 1_024)
             entry["execution_status"] = "completed"
             entry["execution_in_progress"] = False
             entries.append(entry)
+        entries.insert(0, None)
 
         async def run_inline(
             _ticket,
@@ -2797,11 +2799,10 @@ class TestExecutionTools(unittest.TestCase):
         self.assertEqual(diagnostic["status"], "invalid_record")
         self.assertIsNone(diagnostic["execution_id"])
         self.assertEqual(diagnostic["record_file_id"], "unrecoverable-listing-id")
-        self.assertEqual(diagnostic["error"]["code"], "malformed_record")
         self.assertEqual(diagnostic["reason_code"], "MALFORMED_JSON")
         self.assertEqual(payload["executions"][-2]["status"], "unsupported_record")
         self.assertEqual(
-            payload["executions"][-2]["error"]["code"], "unsupported_schema_version"
+            payload["executions"][-2]["reason_code"], "UNSUPPORTED_SCHEMA_VERSION"
         )
 
     def test_mcp_execution_list_accepts_diagnostic_without_recoverable_id(self):
@@ -2861,8 +2862,8 @@ class TestExecutionTools(unittest.TestCase):
         ):
             response = json.loads(server.list_executions())
         self.assertTrue(response["response_truncated"])
-        self.assertEqual(response["returned_count"], 0)
-        self.assertEqual(response["omitted_count"], 2)
+        self.assertEqual(response["returned_count"], 1)
+        self.assertEqual(response["omitted_count"], 1)
 
     def test_execution_tools_are_registered_with_async_mcp_adapters(self):
         names = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
