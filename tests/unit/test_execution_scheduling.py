@@ -2120,6 +2120,39 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertNotIn("background_error_code", listed)
         self.assertNotIn(execution_id, manager_a._background_failures)
 
+    def test_ownerless_legacy_fallback_requires_creation_identity(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "ownerless-legacy-without-creation-id"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["output_epoch"] = None
+        record.pop("creation_id", None)
+        for phase in record["phases"]:
+            phase["output_generation"] = None
+        with patch.object(
+            execution.storage,
+            "_prepare_execution_record_for_save",
+            side_effect=lambda value: dict(value),
+        ):
+            manager.store.save(record)
+
+        with patch.object(
+            manager.store, "save", side_effect=OSError("failure save unavailable")
+        ):
+            manager._record_background_failure(
+                execution_id, RuntimeError("ownerless legacy failure"), ""
+            )
+
+        fallback = manager._background_failures[execution_id]
+        self.assertEqual(fallback.owner_token, "")
+        self.assertIsNone(fallback.output_epoch)
+
+        public = manager.public(execution_id)
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertNotIn(execution_id, manager._background_failures)
+
     def test_legacy_ownerless_failure_rebind_rejects_cross_manager_recreation(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -2135,6 +2168,7 @@ class TestExecutionScheduling(ExecutionTestCase):
         record = manager_a.get(execution_id)
         record["created_at"] = "2024-01-01T00:00:00+00:00"
         record["output_epoch"] = None
+        record.pop("creation_id", None)
         phase = record["phases"][0]
         phase.update(
             {
@@ -2183,7 +2217,10 @@ class TestExecutionScheduling(ExecutionTestCase):
         )
         recreated = manager_b.get(execution_id)
         self.assertEqual(recreated["phases"][0]["attempts"], 0)
-        self.assertNotEqual(recreated["created_at"], record["created_at"])
+        self.assertNotEqual(recreated["creation_id"], record.get("creation_id"))
+        recreated["created_at"] = record["created_at"]
+        manager_b.store.save(recreated)
+        self.assertEqual(recreated["created_at"], record["created_at"])
 
         listed = manager_a.list_public()[0]
         self.assertEqual(listed["execution_status"], "pending")
@@ -2347,6 +2384,60 @@ class TestExecutionScheduling(ExecutionTestCase):
         deadline = time.monotonic() + 30
         while (
             execution_id in manager._background_futures and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+
+    def test_cross_manager_durable_marker_suppresses_failure_while_worker_is_queued(
+        self,
+    ):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        manager_a = PhaseExecutionManager(directory.name, command_runner=Runner())
+        manager_b = PhaseExecutionManager(directory.name, command_runner=Runner())
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        execution_id = "cross-manager-queued-worker"
+        manager_a.create(
+            [self.phase("phase", "phase")],
+            execution_id=execution_id,
+        )
+        record = manager_a.get(execution_id)
+        record["worker_owner"] = "a" * 32
+        manager_a.store.save(record)
+        manager_a._record_background_failure(
+            execution_id, RuntimeError("old worker failed"), "a" * 32
+        )
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+        queued_futures = []
+
+        def defer_submit(work, *args, **kwargs):
+            future = Future()
+            queued_futures.append(future)
+            return future
+
+        with patch.object(
+            manager_b._background_executor, "submit", side_effect=defer_submit
+        ):
+            manager_b.resume_background(execution_id)
+
+        public = manager_a.public(execution_id)
+        listed = manager_a.list_public()[0]
+        self.assertTrue(public["execution_in_progress"])
+        self.assertFalse(public["resume"]["available"])
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertTrue(listed["execution_in_progress"])
+        self.assertFalse(listed["resume"]["available"])
+        self.assertNotIn("background_error", listed)
+        self.assertNotIn("background_error_code", listed)
+
+        for future in queued_futures:
+            future.cancel()
+        deadline = time.monotonic() + 30
+        while (
+            execution_id in manager_b._background_futures
+            and time.monotonic() < deadline
         ):
             time.sleep(0.01)
 

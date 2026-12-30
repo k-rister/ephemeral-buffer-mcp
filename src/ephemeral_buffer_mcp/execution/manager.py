@@ -235,11 +235,12 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         execution_id = record["execution_id"]
         with self._active_lock:
             failure = self._background_failures.get(execution_id)
-            if (
-                failure is None
-                or failure.output_epoch is not None
-                or record.get("output_epoch") is None
-            ):
+            if failure is None:
+                return
+            if not failure.owner_token and record.get("creation_id") is None:
+                self._background_failures.pop(execution_id, None)
+                return
+            if failure.output_epoch is not None or record.get("output_epoch") is None:
                 return
             pre_backfill_record = self._legacy_pre_backfill_record_view(record)
             rebind_allowed = (
@@ -406,6 +407,7 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         return {
             "schema_version": EXECUTION_SCHEMA_VERSION,
             "execution_id": execution_id,
+            "creation_id": uuid.uuid4().hex,
             "output_epoch": uuid.uuid4().hex,
             "label": label,
             "created_at": _now(),
@@ -782,8 +784,15 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             cancellation_event = self._active_cancellations.get(execution_id)
             tracked_active = cancellation_event is not None
             cancellation_requested = tracked_active and cancellation_event.is_set()
-            execution_in_progress = tracked_active or self.store.is_locked(execution_id)
             background_failure = self._background_failure_for_record(record)
+            execution_in_progress = (
+                tracked_active
+                or self.store.is_locked(execution_id)
+                or (
+                    record.get("worker_scheduled") is True
+                    and background_failure is None
+                )
+            )
             payload["execution_in_progress"] = execution_in_progress
             if execution_in_progress:
                 payload["resume"]["available"] = False

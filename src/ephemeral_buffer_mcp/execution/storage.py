@@ -148,6 +148,7 @@ class ExecutionStore:
             for key in (
                 "schema_version",
                 "execution_id",
+                "creation_id",
                 "output_epoch",
                 "worker_owner",
                 "worker_scheduled",

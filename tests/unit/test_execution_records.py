@@ -549,6 +549,7 @@ class TestExecutionRecords(ExecutionTestCase):
             ("empty background code", background_code("")),
             ("oversized background code", background_code("x" * 65)),
             ("resume policy", record_value("resume_policy", "always")),
+            ("invalid creation id", record_value("creation_id", "not-hex")),
             ("missing output epoch", lambda record: record.pop("output_epoch")),
             ("invalid output epoch", record_value("output_epoch", "not-hex")),
             ("empty phases", record_value("phases", [])),

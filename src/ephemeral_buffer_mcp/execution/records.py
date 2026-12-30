@@ -53,6 +53,7 @@ ARCHIVE_DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 JSON_OUTPUT_EXPANSION_BOUND = 6
 WORKER_OWNER_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 OUTPUT_EPOCH_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+CREATION_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 OUTPUT_GENERATION_PATTERN = re.compile(r"^[0-9a-f]{32}:[0-9a-f]{32}:(?:0|[1-9][0-9]*)$")
 MAX_OUTPUT_GENERATION_BYTES = 96
 CommandRunner = Callable[
@@ -153,6 +154,7 @@ def _background_failure_worker_generation(record: Dict[str, Any]) -> str:
     """Return a deterministic worker identity that survives phase recovery."""
     projection = {
         "execution_id": record.get("execution_id"),
+        "creation_id": record.get("creation_id"),
         "created_at": record.get("created_at"),
         "output_epoch": record.get("output_epoch"),
         "worker_owner": record.get("worker_owner"),
@@ -478,6 +480,15 @@ def _validate_execution_record(
         raise _record_error(
             execution_id,
             "output_epoch must be null or a 32-character hexadecimal token",
+        )
+    creation_id = record.get("creation_id")
+    if creation_id is not None and (
+        not isinstance(creation_id, str)
+        or CREATION_ID_PATTERN.fullmatch(creation_id) is None
+    ):
+        raise _record_error(
+            execution_id,
+            "creation_id must be null or a 32-character lowercase hexadecimal token",
         )
     if record.get("resume_policy") not in RESUME_POLICIES:
         raise _record_error(execution_id, "resume_policy is invalid")
