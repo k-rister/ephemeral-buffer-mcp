@@ -3,7 +3,7 @@
 import tempfile
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -98,6 +98,96 @@ class TestExecutionScheduling(ExecutionTestCase):
             execution_id in manager._background_futures and time.monotonic() < deadline
         ):
             time.sleep(0.01)
+
+    def assert_refresh_handoff(self, execution_id, refresh):
+        manager_a, manager_b = self.shared_managers()
+        manager_a.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager_a.get(execution_id)
+        record["phases"][0].update(
+            {
+                "status": "started",
+                "attempts": 1,
+                "output_generation": 1,
+                "process_fence_pending": True,
+            }
+        )
+        manager_a._refresh_overall_status(record)
+        manager_a.store.save(record)
+
+        manager_b.process_cleanup = lambda: None
+        manager_b._background_executor.shutdown(wait=True)
+        manager_b._background_executor = ThreadPoolExecutor(max_workers=1)
+        blocker_started = threading.Event()
+        blocker_release = threading.Event()
+
+        def blocker():
+            blocker_started.set()
+            self.assertTrue(blocker_release.wait(30))
+
+        blocker_future = manager_b._background_executor.submit(blocker)
+        self.assertTrue(blocker_started.wait(30))
+
+        with patch.object(
+            manager_b,
+            "public",
+            return_value={"execution_id": execution_id},
+        ):
+            manager_b.resume_background(execution_id)
+
+        original_a_lease = manager_a.store.lease
+        original_b_lease = manager_b.store.lease
+        refresh_lease_acquired = threading.Event()
+        worker_attempted_lease = threading.Event()
+
+        @contextmanager
+        def held_refresh_lease(active_id):
+            if active_id != execution_id:
+                with original_a_lease(active_id):
+                    yield
+                return
+            with original_a_lease(active_id):
+                refresh_lease_acquired.set()
+                self.assertTrue(worker_attempted_lease.wait(30))
+                yield
+
+        @contextmanager
+        def worker_lease(active_id):
+            if (
+                active_id == execution_id
+                and refresh_lease_acquired.is_set()
+                and not worker_attempted_lease.is_set()
+            ):
+                worker_attempted_lease.set()
+                raise ExecutionBusyError("simulated refresh lease handoff")
+            with original_b_lease(active_id):
+                yield
+
+        refresh_errors = []
+
+        def call_refresh():
+            try:
+                refresh(manager_a)
+            except BaseException as exc:
+                refresh_errors.append(exc)
+
+        refresh_thread = threading.Thread(target=call_refresh)
+        with (
+            patch.object(manager_a.store, "lease", side_effect=held_refresh_lease),
+            patch.object(manager_b.store, "lease", side_effect=worker_lease),
+        ):
+            refresh_thread.start()
+            self.assertTrue(refresh_lease_acquired.wait(30))
+            blocker_release.set()
+            refresh_thread.join(30)
+
+        self.assertEqual(refresh_errors, [])
+        worker_future = manager_b._background_futures[execution_id]
+        worker_future.result(timeout=30)
+        blocker_future.result(timeout=30)
+        completed = manager_a.public(execution_id)
+        self.assertEqual(completed["execution_status"], "completed")
+        self.assertNotIn("background_error", completed)
+        self.assertNotIn("background_error_code", completed)
 
     def create_record_with_durable_failure(self, manager, execution_id):
         manager.create([self.phase("phase", "phase")], execution_id=execution_id)
@@ -1522,6 +1612,39 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(manager.public(execution_id)["execution_status"], "completed")
         self.assertNotIn("worker_scheduled", manager.store._read_record(execution_id))
 
+    def test_background_worker_lease_times_out_after_handoff_window(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        current_time = 0.0
+        sleep_count = 0
+
+        def advance_time(_duration):
+            nonlocal current_time, sleep_count
+            current_time += 1.0
+            sleep_count += 1
+
+        def current_monotonic_time():
+            return current_time
+
+        with (
+            patch.object(
+                manager.store,
+                "lease",
+                side_effect=ExecutionBusyError("lease remains busy"),
+            ),
+            patch.object(
+                execution.scheduling.time,
+                "monotonic",
+                side_effect=current_monotonic_time,
+            ),
+            patch.object(execution.scheduling.time, "sleep", side_effect=advance_time),
+        ):
+            with self.assertRaisesRegex(ExecutionBusyError, "lease remains busy"):
+                with manager._background_worker_lease("worker-lease-timeout"):
+                    pass
+
+        self.assertEqual(sleep_count, 30)
+
     def test_unsubmitted_background_cleanup_is_cancellation_slot_owned(self):
         manager = self.manager()
         execution_id = "unsubmitted-background-slot-owner"
@@ -2644,6 +2767,134 @@ class TestExecutionScheduling(ExecutionTestCase):
             and time.monotonic() < deadline
         ):
             time.sleep(0.01)
+
+    def test_public_refresh_hands_lease_to_queued_worker(self):
+        self.assert_refresh_handoff(
+            "public-refresh-queued-worker-handoff",
+            lambda manager: manager.public("public-refresh-queued-worker-handoff"),
+        )
+
+    def test_list_refresh_hands_lease_to_queued_worker(self):
+        self.assert_refresh_handoff(
+            "list-refresh-queued-worker-handoff",
+            lambda manager: manager.list_public()[0],
+        )
+
+    def test_public_and_list_do_not_take_lease_from_started_worker(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        runner_started = threading.Event()
+        runner_release = threading.Event()
+
+        def blocking_runner(command, cwd, max_output_bytes, timeout_seconds):
+            runner_started.set()
+            self.assertTrue(runner_release.wait(30))
+            return f"output:{command}", 0, False, len(command), False
+
+        manager_a = PhaseExecutionManager(directory.name, command_runner=Runner())
+        manager_b = PhaseExecutionManager(
+            directory.name,
+            command_runner=blocking_runner,
+        )
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        execution_id = "public-list-started-worker-lease-handoff"
+        manager_a.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        manager_b.resume_background(execution_id)
+        self.assertTrue(runner_started.wait(30))
+        future = manager_b._background_futures[execution_id]
+
+        with patch.object(
+            manager_a.store,
+            "lease",
+            side_effect=AssertionError("inspection refresh acquired the worker lease"),
+        ):
+            public = manager_a.public(execution_id)
+            listed = manager_a.list_public()[0]
+
+        for payload in (public, listed):
+            self.assertTrue(payload["execution_in_progress"])
+            self.assertFalse(payload["resume"]["available"])
+            self.assertNotIn("background_error", payload)
+            self.assertNotIn("background_error_code", payload)
+
+        runner_release.set()
+        future.result(timeout=30)
+
+    def test_public_and_list_refresh_load_each_record_once(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "single-load-public-list-refresh"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+
+        original_load = manager.store.load
+        original_list = manager.store.list
+        load_calls = []
+        list_calls = []
+
+        def count_load(*args, **kwargs):
+            load_calls.append(args)
+            return original_load(*args, **kwargs)
+
+        def count_list(*args, **kwargs):
+            list_calls.append(args)
+            return original_list(*args, **kwargs)
+
+        with (
+            patch.object(manager.store, "load", side_effect=count_load),
+            patch.object(manager.store, "list", side_effect=count_list),
+        ):
+            public = manager.public(execution_id)
+            listed = manager.list_public()[0]
+
+        self.assertEqual(public["execution_id"], execution_id)
+        self.assertEqual(listed["execution_id"], execution_id)
+        self.assertEqual(len(load_calls), 1)
+        self.assertEqual(len(list_calls), 1)
+
+    def test_public_and_list_refresh_use_snapshot_when_summary_is_unavailable(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "summary-unavailable-public-list-refresh"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        manager.store._summary_path(execution_id).unlink()
+
+        public = manager.public(execution_id)
+        listed = manager.list_public()[0]
+
+        self.assertEqual(public["execution_id"], execution_id)
+        self.assertEqual(public["execution_status"], "pending")
+        self.assertEqual(listed["execution_id"], execution_id)
+        self.assertEqual(listed["execution_status"], "pending")
+
+    def test_public_refresh_returns_snapshot_when_recovery_lease_becomes_busy(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "recovery-lease-busy-refresh"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["phases"][0]["status"] = "started"
+        manager._refresh_overall_status(record)
+        manager.store.save(record)
+
+        with (
+            patch.object(manager.store, "is_locked", return_value=False),
+            patch.object(
+                manager.store,
+                "lease",
+                side_effect=ExecutionBusyError("recovery lease is busy"),
+            ),
+        ):
+            public = manager.public(execution_id)
+
+        self.assertEqual(public["execution_id"], execution_id)
+        self.assertTrue(public["execution_in_progress"])
+        self.assertFalse(public["resume"]["available"])
+        self.assertEqual(
+            manager.store.load(execution_id, recover=False)["phases"][0]["status"],
+            "started",
+        )
 
     def test_public_refreshes_stale_snapshot_after_cross_manager_queued_reservation(
         self,

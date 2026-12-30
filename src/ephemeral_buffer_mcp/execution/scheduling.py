@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from concurrent.futures import wait as wait_futures
-from contextlib import nullcontext, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from typing import Any, Dict, List, Optional
 
 
@@ -45,6 +46,26 @@ class ExecutionSchedulingMixin:
         if owner_token:
             return record_owner == owner_token
         return record_owner is None
+
+    @contextmanager
+    def _background_worker_lease(self, execution_id: str):
+        """Acquire the worker lease, tolerating a brief inspection handoff."""
+        deadline = time.monotonic() + 30.0
+        while True:
+            lease_stack = ExitStack()
+            try:
+                lease_stack.enter_context(self.store.lease(execution_id))
+            except ExecutionBusyError:
+                lease_stack.close()
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+                continue
+            try:
+                yield
+            finally:
+                lease_stack.close()
+            return
 
     def _clear_worker_scheduled(self, execution_id: str) -> None:
         with self.store.lease(execution_id):
@@ -203,7 +224,7 @@ class ExecutionSchedulingMixin:
                         slot_published = True
 
                 def run_background():
-                    with self.store.lease(execution_id):
+                    with self._background_worker_lease(execution_id):
                         try:
                             self._reject_pending_retirement(execution_id)
                             record = self.store.load(execution_id, recover=False)

@@ -140,6 +140,29 @@ class ExecutionStore:
     def _summary_path(self, execution_id: str) -> Path:
         return self.state_dir / f"{self._filename(execution_id)[:-5]}.summary.json"
 
+    def compact_record(self, execution_id: str) -> Optional[Dict[str, Any]]:
+        """Return a compact current record from its summary, or None if unavailable."""
+        summary_path = self._summary_path(execution_id)
+        try:
+            self._reject_symlink(summary_path, "summary file")
+            with summary_path.open("r", encoding="utf-8") as stream:
+                summary = json.load(stream)
+            if (
+                not isinstance(summary, dict)
+                or summary.get("execution_id") != execution_id
+            ):
+                return None
+            return self._compact_listing_record(summary)
+        except (
+            FileNotFoundError,
+            OSError,
+            ValueError,
+            json.JSONDecodeError,
+            UnicodeError,
+            RecursionError,
+        ):
+            return None
+
     @staticmethod
     def _compact_listing_record(record: Dict[str, Any]) -> Dict[str, Any]:
         """Keep only fields needed to build a compact public list entry."""

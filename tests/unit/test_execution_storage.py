@@ -99,6 +99,26 @@ class TestExecutionStorage(ExecutionTestCase):
 
         self.assertEqual(loaded["phases"][0]["status"], "started")
 
+    def test_compact_record_rejects_summary_with_mismatched_execution(self):
+        manager = self.manager()
+        execution_id = "compact-summary-mismatched-execution"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        summary_path = manager.store._summary_path(execution_id)
+        summary_path.write_text(
+            json.dumps({"execution_id": "other-execution"}),
+            encoding="utf-8",
+        )
+
+        self.assertIsNone(manager.store.compact_record(execution_id))
+
+    def test_compact_record_returns_none_for_unavailable_summary(self):
+        manager = self.manager()
+        execution_id = "compact-summary-unavailable"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        manager.store._summary_path(execution_id).unlink()
+
+        self.assertIsNone(manager.store.compact_record(execution_id))
+
     def test_validation_and_duplicate_boundaries(self):
         with self.assertRaisesRegex(ValueError, "at least 512"):
             self.manager(max_output_bytes=511)
