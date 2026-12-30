@@ -857,72 +857,13 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             return snapshot_payload
 
         current_compact = self.store.compact_record(execution_id)
-        if current_compact is None:
-            current_compact = snapshot_compact
-        current_identity = self._compact_record_identity(current_compact)
-        record_changed = current_identity != snapshot_identity
-        worker_marker_present = current_compact.get("worker_scheduled") is True
-        needs_recovery = self._record_needs_recovery(current_compact)
+        summary_changed = (
+            current_compact is None
+            or self._compact_record_identity(current_compact) != snapshot_identity
+        )
+        snapshot_needs_recovery = self._record_needs_recovery(record)
 
-        if worker_marker_present or needs_recovery:
-            if self.store.is_locked(execution_id):
-                self._finalize_public_payload(
-                    snapshot_payload,
-                    record,
-                    execution_id,
-                    inspect_fallback=False,
-                    force_active=True,
-                )
-                return snapshot_payload
-
-        if worker_marker_present and not needs_recovery:
-            self._rebind_legacy_background_failure_after_backfill(current_compact)
-            if self._background_failure_for_record(current_compact) is None:
-                current_record = (
-                    record
-                    if not record_changed
-                    else current_compact
-                    if compact
-                    else self.store.load(execution_id, recover=False)
-                )
-                payload = (
-                    snapshot_payload
-                    if not record_changed
-                    else self._public(
-                        current_record,
-                        include_output=include_output,
-                        compact=compact,
-                        execution_in_progress=False,
-                    )
-                )
-                self._finalize_public_payload(
-                    payload,
-                    current_record,
-                    execution_id,
-                    inspect_fallback=False,
-                    force_active=True,
-                )
-                return payload
-
-        if record_changed and not needs_recovery:
-            current_record = self.store.load(execution_id, recover=False)
-            current_record = self._recover_record_with_background_failure(
-                current_record,
-            )
-            payload = self._public(
-                current_record,
-                include_output=include_output,
-                compact=compact,
-                execution_in_progress=False,
-            )
-            self._finalize_public_payload(
-                payload,
-                current_record,
-                execution_id,
-            )
-            return payload
-
-        if not record_changed and not needs_recovery:
+        if not summary_changed and not snapshot_needs_recovery:
             self._recover_record_with_background_failure(record)
             self._finalize_public_payload(
                 snapshot_payload,
