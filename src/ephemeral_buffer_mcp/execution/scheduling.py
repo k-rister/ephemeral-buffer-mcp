@@ -286,6 +286,7 @@ class ExecutionSchedulingMixin:
         record: Dict[str, Any] = {}
         pre_save_output_epoch: Optional[str] = None
         pre_save_worker_generation = ""
+        expected_post_save_worker_generation = ""
         owner_verified = False
         try:
             with self.store.lease(execution_id):
@@ -306,6 +307,9 @@ class ExecutionSchedulingMixin:
                     record["execution_status"] = "partial"
                     record["partial"] = True
                 record["updated_at"] = _now()
+                expected_post_save_worker_generation = (
+                    _background_failure_worker_generation(record)
+                )
                 self.store.save(record)
         except BaseException:
             if owner_verified:
@@ -323,6 +327,8 @@ class ExecutionSchedulingMixin:
                         persisted.get("background_error") == message
                         and persisted.get("background_error_code") == code
                         and persisted.get("background_error_code_binding") == binding
+                        and _background_failure_worker_generation(persisted)
+                        == expected_post_save_worker_generation
                     )
                 except BaseException:
                     durable_failure = False

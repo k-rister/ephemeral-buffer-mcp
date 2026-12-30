@@ -75,6 +75,59 @@ class TestExecutionScheduling(ExecutionTestCase):
         ):
             yield
 
+    def shared_managers(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        manager_a = PhaseExecutionManager(
+            directory.name,
+            command_runner=Runner(),
+        )
+        manager_b = PhaseExecutionManager(
+            directory.name,
+            command_runner=Runner(),
+        )
+        self.addCleanup(manager_a.shutdown, 1)
+        self.addCleanup(manager_b.shutdown, 1)
+        return manager_a, manager_b
+
+    def cancel_queued_futures(self, manager, execution_id, futures):
+        for future in futures:
+            future.cancel()
+        deadline = time.monotonic() + 30
+        while (
+            execution_id in manager._background_futures and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+
+    def create_record_with_durable_failure(self, manager, execution_id):
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["background_error"] = "RuntimeError: durable failure"
+        record["background_error_code"] = "execution_failed"
+        record["background_error_code_binding"] = _background_error_code_binding(
+            record["background_error"],
+            record["background_error_code"],
+        )
+        record["execution_status"] = "partial"
+        record["partial"] = True
+        manager.store.save(record)
+        return record
+
+    def prepare_ownerless_fallback(self, manager, execution_id):
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        with patch.object(
+            manager.store,
+            "save",
+            side_effect=OSError("failure save unavailable"),
+        ):
+            manager._record_background_failure(
+                execution_id,
+                RuntimeError("current worker failed"),
+                "",
+            )
+        self.assertIn(execution_id, manager._background_failures)
+        return manager.get(execution_id)
+
     def persist_legacy_record(self, manager, execution_id):
         manager.create([self.phase("phase", "phase")], execution_id=execution_id)
         record = manager.get(execution_id)
@@ -1941,6 +1994,57 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(public["background_error_code"], "execution_storage_error")
         self.assertIn(execution_id, manager._background_failures)
 
+    def test_background_failure_fallback_survives_identical_stale_durable_error(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "current-fallback-over-identical-stale-error"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        message = "OSError: simulated durable save failure"
+        code = "execution_storage_error"
+        durable = manager.get(execution_id)
+        durable["background_error"] = message
+        durable["background_error_code"] = code
+        durable["background_error_code_binding"] = _background_error_code_binding(
+            message,
+            code,
+        )
+        durable["execution_status"] = "partial"
+        durable["partial"] = True
+        manager.store.save(durable)
+
+        original_save = manager.store.save
+        save_calls = 0
+
+        def fail_clear_and_failure_saves(record, **kwargs):
+            nonlocal save_calls
+            save_calls += 1
+            if save_calls in (2, 3):
+                raise OSError("simulated durable save failure")
+            return original_save(record, **kwargs)
+
+        with patch.object(
+            manager.store, "save", side_effect=fail_clear_and_failure_saves
+        ):
+            started = manager.resume_background(execution_id)
+            deadline = time.monotonic() + 30
+            while (
+                started["execution_id"] in manager._background_futures
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+
+        self.assertEqual(save_calls, 3)
+        persisted = manager.get(execution_id)
+        self.assertEqual(persisted["background_error"], message)
+        self.assertEqual(persisted["background_error_code"], code)
+        self.assertIs(persisted["worker_scheduled"], True)
+        self.assertIn(execution_id, manager._background_failures)
+
+        public = manager.public(execution_id)
+        self.assertIn(message, public["background_error"])
+        self.assertEqual(public["background_error_code"], code)
+        self.assertIn(execution_id, manager._background_failures)
+
         listed = manager.list_public()[0]
         self.assertIn(
             "OSError: simulated durable save failure", listed["background_error"]
@@ -1993,6 +2097,32 @@ class TestExecutionScheduling(ExecutionTestCase):
         public = manager.public(execution_id)
         self.assertIn("RuntimeError: worker failed", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertIn(execution_id, manager._background_failures)
+
+    def test_public_recovery_runs_under_refresh_lease(self):
+        execution_id = "public-recovery-under-refresh-lease"
+        manager = self.prepare_recoverable_background_failure(execution_id)
+        original_load = manager.store.load
+        load_calls = 0
+
+        def count_loads(active_id, **kwargs):
+            nonlocal load_calls
+            load_calls += 1
+            return original_load(active_id, **kwargs)
+
+        with (
+            self.recovery_patches(),
+            patch.object(manager.store, "load", side_effect=count_loads),
+        ):
+            public = manager.public(execution_id)
+
+        self.assertEqual(load_calls, 2)
+        self.assertEqual(public["execution_status"], "interrupted")
+        self.assertEqual(public["phases"][0]["status"], "interrupted")
+        self.assertIn("RuntimeError: worker failed", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        persisted = manager.get(execution_id)
+        self.assertFalse(persisted["phases"][0]["process_fence_pending"])
         self.assertIn(execution_id, manager._background_failures)
 
     def test_legacy_background_failure_fallback_survives_public_recovery_backfill(
@@ -2441,6 +2571,130 @@ class TestExecutionScheduling(ExecutionTestCase):
         ):
             time.sleep(0.01)
 
+    def test_public_refreshes_stale_snapshot_after_cross_manager_queued_reservation(
+        self,
+    ):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "public-stale-snapshot-queued-reservation"
+        stale_record = self.create_record_with_durable_failure(
+            manager_a,
+            execution_id,
+        )
+        original_load = manager_a.store.load
+        public_loaded = threading.Event()
+        reservation_queued = threading.Event()
+        first_public_load = True
+
+        def load_stale_record(active_id, **kwargs):
+            nonlocal first_public_load
+            if active_id == execution_id and first_public_load:
+                first_public_load = False
+                public_loaded.set()
+                self.assertTrue(reservation_queued.wait(30))
+                return dict(stale_record)
+            return original_load(active_id, **kwargs)
+
+        public_results = []
+        public_errors = []
+
+        def call_public():
+            try:
+                public_results.append(manager_a.public(execution_id))
+            except BaseException as exc:
+                public_errors.append(exc)
+
+        public_thread = threading.Thread(target=call_public)
+        queued_futures = []
+
+        def defer_submit(work, *args, **kwargs):
+            future = Future()
+            queued_futures.append(future)
+            return future
+
+        with (
+            patch.object(manager_a.store, "load", side_effect=load_stale_record),
+            patch.object(
+                manager_b._background_executor, "submit", side_effect=defer_submit
+            ),
+        ):
+            public_thread.start()
+            self.assertTrue(public_loaded.wait(30))
+            manager_b.resume_background(execution_id)
+            reservation_queued.set()
+            public_thread.join(30)
+
+        self.assertEqual(public_errors, [])
+        self.assertEqual(len(public_results), 1)
+        public = public_results[0]
+        self.assertTrue(public["execution_in_progress"])
+        self.assertFalse(public["resume"]["available"])
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertIs(manager_a.get(execution_id)["worker_scheduled"], True)
+        self.cancel_queued_futures(manager_b, execution_id, queued_futures)
+
+    def test_list_public_refreshes_stale_snapshot_after_cross_manager_queued_reservation(
+        self,
+    ):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "list-stale-snapshot-queued-reservation"
+        stale_record = self.create_record_with_durable_failure(
+            manager_a,
+            execution_id,
+        )
+        original_list = manager_a.store.list
+        list_loaded = threading.Event()
+        reservation_queued = threading.Event()
+        first_list = True
+
+        def list_stale_record(*args, **kwargs):
+            nonlocal first_list
+            if first_list:
+                first_list = False
+                list_loaded.set()
+                self.assertTrue(reservation_queued.wait(30))
+                return [dict(stale_record)]
+            return original_list(*args, **kwargs)
+
+        list_results = []
+        list_errors = []
+
+        def call_list():
+            try:
+                list_results.append(manager_a.list_public())
+            except BaseException as exc:
+                list_errors.append(exc)
+
+        list_thread = threading.Thread(target=call_list)
+        queued_futures = []
+
+        def defer_submit(work, *args, **kwargs):
+            future = Future()
+            queued_futures.append(future)
+            return future
+
+        with (
+            patch.object(manager_a.store, "list", side_effect=list_stale_record),
+            patch.object(
+                manager_b._background_executor, "submit", side_effect=defer_submit
+            ),
+        ):
+            list_thread.start()
+            self.assertTrue(list_loaded.wait(30))
+            manager_b.resume_background(execution_id)
+            reservation_queued.set()
+            list_thread.join(30)
+
+        self.assertEqual(list_errors, [])
+        self.assertEqual(len(list_results), 1)
+        listed = list_results[0][0]
+        self.assertTrue(listed["execution_in_progress"])
+        self.assertFalse(listed["resume"]["available"])
+        self.assertNotIn("background_error", listed)
+        self.assertNotIn("background_error_code", listed)
+        self.assertIs(manager_a.get(execution_id)["worker_scheduled"], True)
+        self.cancel_queued_futures(manager_b, execution_id, queued_futures)
+
     def test_public_suppresses_fallback_during_independent_resume_reservation(self):
         manager = self.manager()
         self.addCleanup(manager.shutdown, 1)
@@ -2541,32 +2795,241 @@ class TestExecutionScheduling(ExecutionTestCase):
         ):
             time.sleep(0.01)
 
+    def test_public_busy_lease_does_not_evict_fallback_from_stale_snapshot(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "public-busy-lease-stale-fallback"
+        stale_record = self.prepare_ownerless_fallback(manager_a, execution_id)
+        original_load = manager_a.store.load
+        public_loaded = threading.Event()
+        replacement_saved = threading.Event()
+        public_finished = threading.Event()
+        first_public_load = True
+
+        def load_stale_record(active_id, **kwargs):
+            nonlocal first_public_load
+            if active_id == execution_id and first_public_load:
+                first_public_load = False
+                public_loaded.set()
+                self.assertTrue(replacement_saved.wait(30))
+                return dict(stale_record)
+            return original_load(active_id, **kwargs)
+
+        public_results = []
+        public_errors = []
+
+        def call_public():
+            try:
+                public_results.append(manager_a.public(execution_id))
+            except BaseException as exc:
+                public_errors.append(exc)
+            finally:
+                public_finished.set()
+
+        public_thread = threading.Thread(target=call_public)
+        with patch.object(manager_a.store, "load", side_effect=load_stale_record):
+            public_thread.start()
+            with manager_b.store.lease(execution_id):
+                self.assertTrue(public_loaded.wait(30))
+                replacement = manager_b.get(execution_id)
+                replacement["worker_scheduled"] = True
+                replacement["worker_owner"] = "b" * 32
+                manager_b.store.save(replacement)
+                replacement_saved.set()
+                self.assertTrue(public_finished.wait(30))
+            public_thread.join(30)
+
+        self.assertEqual(public_errors, [])
+        self.assertEqual(len(public_results), 1)
+        public = public_results[0]
+        self.assertTrue(public["execution_in_progress"])
+        self.assertFalse(public["resume"]["available"])
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertIn(execution_id, manager_a._background_failures)
+
+        refreshed = manager_a.public(execution_id)
+        self.assertTrue(refreshed["execution_in_progress"])
+        self.assertFalse(refreshed["resume"]["available"])
+        self.assertNotIn("background_error", refreshed)
+        self.assertNotIn("background_error_code", refreshed)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+    def test_list_public_busy_lease_does_not_evict_fallback_from_stale_snapshot(
+        self,
+    ):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "list-busy-lease-stale-fallback"
+        stale_record = self.prepare_ownerless_fallback(manager_a, execution_id)
+        original_list = manager_a.store.list
+        list_loaded = threading.Event()
+        replacement_saved = threading.Event()
+        list_finished = threading.Event()
+        first_list = True
+
+        def list_stale_record(*args, **kwargs):
+            nonlocal first_list
+            if first_list:
+                first_list = False
+                list_loaded.set()
+                self.assertTrue(replacement_saved.wait(30))
+                return [dict(stale_record)]
+            return original_list(*args, **kwargs)
+
+        list_results = []
+        list_errors = []
+
+        def call_list():
+            try:
+                list_results.append(manager_a.list_public())
+            except BaseException as exc:
+                list_errors.append(exc)
+            finally:
+                list_finished.set()
+
+        list_thread = threading.Thread(target=call_list)
+        with patch.object(manager_a.store, "list", side_effect=list_stale_record):
+            list_thread.start()
+            with manager_b.store.lease(execution_id):
+                self.assertTrue(list_loaded.wait(30))
+                replacement = manager_b.get(execution_id)
+                replacement["worker_scheduled"] = True
+                replacement["worker_owner"] = "b" * 32
+                manager_b.store.save(replacement)
+                replacement_saved.set()
+                self.assertTrue(list_finished.wait(30))
+            list_thread.join(30)
+
+        self.assertEqual(list_errors, [])
+        self.assertEqual(len(list_results), 1)
+        listed = list_results[0][0]
+        self.assertTrue(listed["execution_in_progress"])
+        self.assertFalse(listed["resume"]["available"])
+        self.assertNotIn("background_error", listed)
+        self.assertNotIn("background_error_code", listed)
+        self.assertIn(execution_id, manager_a._background_failures)
+
+        refreshed = manager_a.list_public()[0]
+        self.assertTrue(refreshed["execution_in_progress"])
+        self.assertFalse(refreshed["resume"]["available"])
+        self.assertNotIn("background_error", refreshed)
+        self.assertNotIn("background_error_code", refreshed)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
+    def test_public_refreshes_recreated_record_before_fallback_reconciliation(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "public-stale-snapshot-recreated-record"
+        stale_record = self.prepare_ownerless_fallback(manager_a, execution_id)
+        original_load = manager_a.store.load
+        public_loaded = threading.Event()
+        recreation_finished = threading.Event()
+        first_public_load = True
+
+        def load_stale_record(active_id, **kwargs):
+            nonlocal first_public_load
+            if active_id == execution_id and first_public_load:
+                first_public_load = False
+                public_loaded.set()
+                self.assertTrue(recreation_finished.wait(30))
+                return dict(stale_record)
+            return original_load(active_id, **kwargs)
+
+        public_results = []
+        public_errors = []
+
+        def call_public():
+            try:
+                public_results.append(manager_a.public(execution_id))
+            except BaseException as exc:
+                public_errors.append(exc)
+
+        public_thread = threading.Thread(target=call_public)
+        with (
+            patch.object(manager_a.store, "load", side_effect=load_stale_record),
+            tempfile.TemporaryDirectory() as archive_directory,
+        ):
+            public_thread.start()
+            self.assertTrue(public_loaded.wait(30))
+            manager_b.retire(
+                [execution_id],
+                archive_path=str(Path(archive_directory) / "recreated.tar"),
+                dry_run=False,
+            )
+            manager_b.create(
+                [self.phase("phase", "phase")],
+                execution_id=execution_id,
+            )
+            recreation_finished.set()
+            public_thread.join(30)
+
+        self.assertEqual(public_errors, [])
+        self.assertEqual(len(public_results), 1)
+        public = public_results[0]
+        self.assertEqual(public["execution_status"], "pending")
+        self.assertFalse(public["execution_in_progress"])
+        self.assertTrue(public["resume"]["available"])
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertNotIn(execution_id, manager_a._background_failures)
+
     def test_background_failure_fallback_is_discarded_when_recovery_owner_changes(
         self,
     ):
         execution_id = "fallback-discarded-recovery-owner-change"
         manager = self.prepare_recoverable_background_failure(execution_id)
-        original_load = manager.store.load
-        load_calls = 0
+        original_recover_started = manager.store._recover_started
 
-        def change_owner_on_recovery(active_id, **kwargs):
-            nonlocal load_calls
-            load_calls += 1
-            record = original_load(active_id, **kwargs)
-            if load_calls == 2:
-                record["worker_owner"] = "b" * 32
-            return record
+        def change_owner_during_recovery(record):
+            changed = original_recover_started(record)
+            record["worker_owner"] = "b" * 32
+            return changed
 
         with (
             self.recovery_patches(),
-            patch.object(manager.store, "load", side_effect=change_owner_on_recovery),
+            patch.object(
+                manager.store,
+                "_recover_started",
+                side_effect=change_owner_during_recovery,
+            ),
         ):
             public = manager.public(execution_id)
 
-        self.assertEqual(load_calls, 2)
         self.assertNotIn("background_error", public)
         self.assertNotIn("background_error_code", public)
         self.assertNotIn(execution_id, manager._background_failures)
+
+    def test_background_failure_recovery_rebind_preserves_replacement_during_recovery(
+        self,
+    ):
+        execution_id = "fallback-replacement-during-recovery"
+        manager = self.prepare_recoverable_background_failure(execution_id)
+        original_failure = manager._background_failures[execution_id]
+        replacement = BackgroundFailure(
+            "RuntimeError: replacement failure",
+            "execution_failed",
+            original_failure.owner_token,
+            original_failure.output_epoch,
+            original_failure.worker_generation,
+        )
+        original_recover_started = manager.store._recover_started
+
+        def replace_fallback_during_recovery(record):
+            changed = original_recover_started(record)
+            manager._background_failures[execution_id] = replacement
+            return changed
+
+        with (
+            self.recovery_patches(),
+            patch.object(
+                manager.store,
+                "_recover_started",
+                side_effect=replace_fallback_during_recovery,
+            ),
+        ):
+            public = manager.public(execution_id)
+
+        self.assertIn("RuntimeError: replacement failure", public["background_error"])
+        self.assertEqual(public["background_error_code"], "execution_failed")
+        self.assertEqual(manager._background_failures[execution_id], replacement)
 
     def test_background_failure_recovery_rebind_rejects_identity_changes(self):
         before = {

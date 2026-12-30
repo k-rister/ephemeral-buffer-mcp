@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import uuid
@@ -269,7 +270,10 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         matched_failure = self._background_failure_for_record(record)
         if not self._record_needs_recovery(record):
             return record
-        recovered_record = self.store.load(record["execution_id"])
+        recovered_record = record
+        if self.store._recover_started(recovered_record):
+            recovered_record["updated_at"] = _now()
+            self.store.save(recovered_record)
         if matched_failure is not None:
             self._rebind_background_failure_after_recovery(
                 record["execution_id"],
@@ -778,16 +782,25 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         payload: Dict[str, Any],
         record: Dict[str, Any],
         execution_id: str,
+        *,
+        inspect_fallback: bool = True,
+        own_lease: bool = False,
+        force_active: bool = False,
     ) -> None:
         """Refresh activity and fallback overlays immediately before publication."""
         with self._active_lock:
             cancellation_event = self._active_cancellations.get(execution_id)
             tracked_active = cancellation_event is not None
             cancellation_requested = tracked_active and cancellation_event.is_set()
-            background_failure = self._background_failure_for_record(record)
+            background_failure = (
+                self._background_failure_for_record(record)
+                if inspect_fallback
+                else None
+            )
             execution_in_progress = (
-                tracked_active
-                or self.store.is_locked(execution_id)
+                force_active
+                or tracked_active
+                or (not own_lease and self.store.is_locked(execution_id))
                 or (
                     record.get("worker_scheduled") is True
                     and background_failure is None
@@ -803,6 +816,82 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                 payload["background_error_code"] = background_failure.code
             payload["cancellation_requested"] = cancellation_requested
 
+    @staticmethod
+    def _public_record_identity(record: Dict[str, Any]) -> str:
+        return json.dumps(
+            record,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+
+    def _public_with_refreshed_record(
+        self,
+        record: Dict[str, Any],
+        *,
+        include_output: bool = False,
+        compact: bool = False,
+    ) -> Dict[str, Any]:
+        execution_id = record["execution_id"]
+        snapshot_payload = self._public(
+            record,
+            include_output=include_output,
+            compact=compact,
+            execution_in_progress=False,
+        )
+        snapshot_identity = self._public_record_identity(record)
+        with self._active_lock:
+            locally_active = (
+                execution_id in self._active_cancellations
+                or execution_id in self._background_futures
+            )
+        if locally_active:
+            self._finalize_public_payload(
+                snapshot_payload,
+                record,
+                execution_id,
+                inspect_fallback=False,
+                force_active=True,
+            )
+            return snapshot_payload
+
+        lease_stack = ExitStack()
+        try:
+            lease_stack.enter_context(self.store.lease(execution_id))
+        except ExecutionBusyError:
+            lease_stack.close()
+            self._finalize_public_payload(
+                snapshot_payload,
+                record,
+                execution_id,
+                inspect_fallback=False,
+                force_active=True,
+            )
+            return snapshot_payload
+
+        with lease_stack:
+            current_record = self.store.load(execution_id, recover=False)
+            current_record = self._recover_record_with_background_failure(
+                current_record,
+            )
+            payload = (
+                self._public(
+                    current_record,
+                    include_output=include_output,
+                    compact=compact,
+                    execution_in_progress=False,
+                )
+                if snapshot_identity != self._public_record_identity(current_record)
+                else snapshot_payload
+            )
+            self._finalize_public_payload(
+                payload,
+                current_record,
+                execution_id,
+                own_lease=True,
+            )
+            return payload
+
     def public(
         self, execution_id: str, *, include_output: bool = False
     ) -> Dict[str, Any]:
@@ -815,15 +904,12 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             )
             try:
                 record = self.store.load(execution_id, recover=False)
-                record = self._recover_record_with_background_failure(record)
+                payload = self._public_with_refreshed_record(
+                    record,
+                    include_output=include_output,
+                )
             except ExecutionRecordError as exc:
                 return self.store.inspect_record(execution_id, exc)
-            payload = self._public(
-                record,
-                include_output=include_output,
-                execution_in_progress=False,
-            )
-            self._finalize_public_payload(payload, record, execution_id)
             return payload
 
     def output(
@@ -1021,7 +1107,10 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     continue
                 execution_id = record["execution_id"]
                 try:
-                    record = self._recover_record_with_background_failure(record)
+                    public_record = self._public_with_refreshed_record(
+                        record,
+                        compact=True,
+                    )
                 except ExecutionRecordError as exc:
                     try:
                         public_records.append(
@@ -1034,12 +1123,6 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
                     continue
                 except (KeyError, ValueError, OSError):
                     continue
-                public_record = self._public(
-                    record,
-                    compact=True,
-                    execution_in_progress=False,
-                )
-                self._finalize_public_payload(public_record, record, execution_id)
                 public_records.append(public_record)
             return public_records
 

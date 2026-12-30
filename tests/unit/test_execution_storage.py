@@ -85,6 +85,20 @@ class TestExecutionStorage(ExecutionTestCase):
         with self.assertRaisesRegex(ValueError, "record-count lock file"):
             manager.store.save({"execution_id": "lock-symlink"})
 
+    def test_recovering_load_returns_current_record_when_lease_is_busy(self):
+        manager = self.manager()
+        execution_id = "recovering-load-lease-busy"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["phases"][0]["status"] = "started"
+        manager._refresh_overall_status(record)
+        manager.store.save(record)
+
+        with manager.store.lease(execution_id):
+            loaded = manager.store.load(execution_id)
+
+        self.assertEqual(loaded["phases"][0]["status"], "started")
+
     def test_validation_and_duplicate_boundaries(self):
         with self.assertRaisesRegex(ValueError, "at least 512"):
             self.manager(max_output_bytes=511)
