@@ -1489,6 +1489,70 @@ class TestExecutionScheduling(ExecutionTestCase):
         )
         self.assertEqual(lease_calls, [execution_id, execution_id])
 
+    def test_background_done_callback_retries_after_transient_load_failure(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "transient-load-failure-done-callback"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        owner_token = "a" * 32
+        record["worker_owner"] = owner_token
+        manager.store.save(record)
+
+        original_load = manager.store.load
+        load_calls = []
+
+        def load_with_transient_failure(*args, **kwargs):
+            load_calls.append(args)
+            if len(load_calls) == 1:
+                raise OSError("transient load failure")
+            return original_load(*args, **kwargs)
+
+        with (
+            patch.object(
+                manager.store, "load", side_effect=load_with_transient_failure
+            ),
+        ):
+            handled = manager._record_background_failure(
+                execution_id,
+                RuntimeError("worker failed before phase execution"),
+                owner_token,
+                lease_held=True,
+            )
+
+            self.assertFalse(handled)
+            future = Future()
+            future.set_exception(RuntimeError("worker failed before phase execution"))
+            cancellation_event = execution._BackgroundCancellation(owner_token)
+            manager._background_futures[execution_id] = future
+            manager._active_cancellations[execution_id] = cancellation_event
+
+            manager._finish_background(
+                execution_id,
+                future,
+                cancellation_event,
+                failure_recording_handled=handled,
+            )
+
+        self.assertEqual(len(load_calls), 2)
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertIn(
+            "worker failed before phase execution", persisted["background_error"]
+        )
+        self.assertEqual(persisted["background_error_code"], "execution_failed")
+        with manager._active_lock:
+            self.assertNotIn(execution_id, manager._background_failures)
+
+        public = manager.public(execution_id)
+        self.assertFalse(public["execution_in_progress"])
+        self.assertTrue(public["resume"]["available"])
+        self.assertIn(
+            "worker failed before phase execution", public["background_error"]
+        )
+        self.assertEqual(public["background_error_code"], "execution_failed")
+
     def test_background_failure_preserves_uncertain_process_fence(self):
         manager = self.manager()
         execution_id = "background-failure-process-fence"
@@ -2953,6 +3017,31 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(listed["execution_status"], "pending")
         self.assertEqual(len(load_calls), 3)
         self.assertEqual(len(list_calls), 1)
+
+    def test_public_and_list_reload_authoritative_record_from_malformed_summary(
+        self,
+    ):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "malformed-summary-public-list-refresh"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        summary_path = manager.store._summary_path(execution_id)
+
+        for phases in (None, [1]):
+            with self.subTest(phases=phases):
+                summary_path.write_text(
+                    json.dumps({"execution_id": execution_id, "phases": phases}),
+                    encoding="utf-8",
+                )
+                public = manager.public(execution_id)
+                listed = manager.list_public()[0]
+
+                self.assertEqual(public["execution_id"], execution_id)
+                self.assertEqual(public["execution_status"], "pending")
+                self.assertFalse(public["execution_in_progress"])
+                self.assertEqual(listed["execution_id"], execution_id)
+                self.assertEqual(listed["execution_status"], "pending")
+                self.assertFalse(listed["execution_in_progress"])
 
     def test_public_and_list_reload_authoritative_terminal_record_from_stale_summary(
         self,

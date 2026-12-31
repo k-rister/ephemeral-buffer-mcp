@@ -190,7 +190,7 @@ class ExecutionSchedulingMixin:
             marker_cleanup_required = not resume
             worker_submitted = False
             slot_published = False
-            failure_recording_attempted = False
+            failure_recording_handled = False
             owner_token = owner_token if owner_token is not None else uuid.uuid4().hex
             cancellation_event = _BackgroundCancellation(owner_token)
             try:
@@ -225,7 +225,7 @@ class ExecutionSchedulingMixin:
                         slot_published = True
 
                 def run_background():
-                    nonlocal failure_recording_attempted
+                    nonlocal failure_recording_handled
 
                     with self._background_worker_lease(execution_id):
                         try:
@@ -252,13 +252,12 @@ class ExecutionSchedulingMixin:
                         except BaseException as exc:
                             with suppress(Exception):
                                 self.store.release_checkpoint(execution_id)
-                            self._record_background_failure(
+                            failure_recording_handled = self._record_background_failure(
                                 execution_id,
                                 exc,
                                 owner_token,
                                 lease_held=True,
                             )
-                            failure_recording_attempted = True
                             raise
 
                 try:
@@ -274,7 +273,7 @@ class ExecutionSchedulingMixin:
                             active_id,
                             active_future,
                             active_cancellation,
-                            failure_recording_attempted=failure_recording_attempted,
+                            failure_recording_handled=failure_recording_handled,
                         )
                     )
                 )
@@ -311,7 +310,7 @@ class ExecutionSchedulingMixin:
         owner_token: str,
         *,
         lease_held: bool = False,
-    ) -> None:
+    ) -> bool:
         message = _bounded_error(f"{type(exc).__name__}: {exc}")
         code = background_execution_error_code(exc)
         binding = _background_error_code_binding(message, code)
@@ -325,7 +324,7 @@ class ExecutionSchedulingMixin:
             with lease:
                 record = self.store.load(execution_id, recover=False)
                 if not self._worker_owner_matches(record, owner_token):
-                    return
+                    return True
                 owner_verified = True
                 pre_save_output_epoch = record.get("output_epoch")
                 pre_save_worker_generation = _background_failure_worker_generation(
@@ -344,6 +343,7 @@ class ExecutionSchedulingMixin:
                     _background_failure_worker_generation(record)
                 )
                 self.store.save(record)
+            return True
         except BaseException:
             if owner_verified:
                 failure = BackgroundFailure(
@@ -370,7 +370,8 @@ class ExecutionSchedulingMixin:
                         self._background_failures.pop(execution_id, None)
                     else:
                         self._background_failures[execution_id] = failure
-            return
+                return True
+            return False
 
     def _finish_background(
         self,
@@ -378,7 +379,7 @@ class ExecutionSchedulingMixin:
         future,
         cancellation_event: threading.Event,
         *,
-        failure_recording_attempted: Optional[bool] = None,
+        failure_recording_handled: bool = False,
     ) -> None:
         owner_token = getattr(cancellation_event, "owner_token", "")
         if future.cancelled():
@@ -388,7 +389,7 @@ class ExecutionSchedulingMixin:
                 pass
         else:
             error = future.exception()
-            if error is not None and failure_recording_attempted is not True:
+            if error is not None and not failure_recording_handled:
                 with self._active_lock:
                     recorded = execution_id in self._background_failures
                 if not recorded:

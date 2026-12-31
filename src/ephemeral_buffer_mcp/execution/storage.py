@@ -152,6 +152,11 @@ class ExecutionStore:
                 or summary.get("execution_id") != execution_id
             ):
                 return None
+            phases = summary.get("phases")
+            if not isinstance(phases, list) or not all(
+                isinstance(phase, dict) for phase in phases
+            ):
+                return None
             return self._compact_listing_record(summary)
         except (
             FileNotFoundError,
