@@ -48,15 +48,23 @@ class ExecutionSchedulingMixin:
         return record_owner is None
 
     @contextmanager
-    def _background_worker_lease(self, execution_id: str):
+    def _background_worker_lease(
+        self,
+        execution_id: str,
+        cancellation_event: Optional[threading.Event] = None,
+    ):
         """Acquire the worker lease, tolerating a brief inspection handoff."""
         deadline = time.monotonic() + 30.0
         while True:
+            if cancellation_event is not None and cancellation_event.is_set():
+                raise ExecutionBusyError("execution lease handoff was cancelled")
             lease_stack = ExitStack()
             try:
                 lease_stack.enter_context(self.store.lease(execution_id))
             except ExecutionBusyError:
                 lease_stack.close()
+                if cancellation_event is not None and cancellation_event.is_set():
+                    raise ExecutionBusyError("execution lease handoff was cancelled")
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.01)
@@ -226,8 +234,13 @@ class ExecutionSchedulingMixin:
 
                 def run_background():
                     nonlocal failure_recording_handled
+                    lease_held = False
 
-                    with self._background_worker_lease(execution_id):
+                    with self._background_worker_lease(
+                        execution_id,
+                        cancellation_event,
+                    ):
+                        lease_held = True
                         try:
                             self._reject_pending_retirement(execution_id)
                             record = self.store.load(execution_id, recover=False)
@@ -256,7 +269,7 @@ class ExecutionSchedulingMixin:
                                 execution_id,
                                 exc,
                                 owner_token,
-                                lease_held=True,
+                                lease_held=lease_held,
                             )
                             raise
 
@@ -438,6 +451,34 @@ class ExecutionSchedulingMixin:
                 return True
             except BaseException as exc:
                 if owner_verified:
+                    expected_record = dict(record)
+                    expected_phases = record.get("phases")
+                    if isinstance(expected_phases, list):
+                        expected_record["phases"] = [
+                            dict(phase)
+                            for phase in expected_phases
+                            if isinstance(phase, dict)
+                        ]
+                    committed_record: Optional[Dict[str, Any]] = None
+                    try:
+                        persisted = self.store.load(execution_id, recover=False)
+                        if persisted == expected_record:
+                            committed_record = persisted
+                    except BaseException:
+                        committed_record = None
+
+                    if committed_record is None:
+                        fallback_owner_token = owner_token
+                        fallback_output_epoch = pre_save_output_epoch
+                        fallback_worker_generation = pre_save_worker_generation
+                    else:
+                        fallback_owner_token = (
+                            committed_record.get("worker_owner") or ""
+                        )
+                        fallback_output_epoch = committed_record.get("output_epoch")
+                        fallback_worker_generation = (
+                            _background_failure_worker_generation(committed_record)
+                        )
                     with self._active_lock:
                         message = _bounded_error(
                             "CancelledError: execution was cancelled before its worker started; "
@@ -446,9 +487,9 @@ class ExecutionSchedulingMixin:
                         self._background_failures[execution_id] = BackgroundFailure(
                             message,
                             background_execution_error_code(exc),
-                            owner_token,
-                            pre_save_output_epoch,
-                            pre_save_worker_generation,
+                            fallback_owner_token,
+                            fallback_output_epoch,
+                            fallback_worker_generation,
                         )
                 raise
             finally:

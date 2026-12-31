@@ -1765,6 +1765,99 @@ class TestExecutionScheduling(ExecutionTestCase):
 
         self.assertEqual(sleep_count, 30)
 
+    def test_background_worker_lease_checks_cancelled_before_first_attempt(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        cancellation_event = threading.Event()
+        cancellation_event.set()
+
+        with patch.object(
+            manager.store,
+            "lease",
+            side_effect=AssertionError("lease should not be attempted"),
+        ):
+            with self.assertRaisesRegex(
+                ExecutionBusyError, "execution lease handoff was cancelled"
+            ):
+                with manager._background_worker_lease(
+                    "worker-lease-already-cancelled",
+                    cancellation_event,
+                ):
+                    pass
+
+    def test_background_worker_lease_aborts_immediately_when_cancelled(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        cancellation_event = threading.Event()
+        lease_attempts = 0
+        sleep_count = 0
+
+        @contextmanager
+        def busy_then_cancelled(active_id):
+            nonlocal lease_attempts
+            lease_attempts += 1
+            cancellation_event.set()
+            raise ExecutionBusyError("lease remains busy")
+
+        def count_sleep(_duration):
+            nonlocal sleep_count
+            sleep_count += 1
+
+        with (
+            patch.object(manager.store, "lease", side_effect=busy_then_cancelled),
+            patch.object(execution.scheduling.time, "sleep", side_effect=count_sleep),
+        ):
+            with self.assertRaisesRegex(
+                ExecutionBusyError, "execution lease handoff was cancelled"
+            ):
+                with manager._background_worker_lease(
+                    "worker-lease-cancelled",
+                    cancellation_event,
+                ):
+                    pass
+
+        self.assertEqual(lease_attempts, 1)
+        self.assertEqual(sleep_count, 0)
+
+    def test_shutdown_cancels_worker_waiting_for_cross_manager_lease(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "shutdown-cross-manager-lease-handoff"
+        owner_token = "b" * 32
+        manager_b.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager_b.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = owner_token
+        manager_b.store.save(record)
+
+        original_lease = manager_b.store.lease
+        worker_attempted_lease = threading.Event()
+
+        @contextmanager
+        def tracked_lease(active_id):
+            if active_id == execution_id:
+                worker_attempted_lease.set()
+            with original_lease(active_id):
+                yield
+
+        with (
+            manager_a.store.lease(execution_id),
+            patch.object(manager_b.store, "lease", side_effect=tracked_lease),
+        ):
+            manager_b._submit_background(
+                execution_id,
+                resume=False,
+                options={},
+                owner_token=owner_token,
+            )
+            self.assertTrue(worker_attempted_lease.wait(timeout=5))
+
+            report = manager_b.shutdown(0.1)
+
+        self.assertEqual(report["unfinished_execution_ids"], [])
+        self.assertEqual(report["unfinished_execution_count"], 0)
+        self.assertNotIn(execution_id, manager_b._background_futures)
+        self.assertNotIn(execution_id, manager_b._active_cancellations)
+
     def test_unsubmitted_background_cleanup_is_cancellation_slot_owned(self):
         manager = self.manager()
         execution_id = "unsubmitted-background-slot-owner"
@@ -4312,6 +4405,114 @@ class TestExecutionScheduling(ExecutionTestCase):
         public = manager.public(execution_id)
         self.assertIn("could not be saved", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_storage_error")
+
+    def test_cancelled_before_start_fallback_rebinds_after_committed_save_failure(
+        self,
+    ):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "cancel-save-committed-fsync-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+
+        original_save = manager.store.save
+        cancelled_future = Future()
+        cancelled_future.cancel()
+
+        def save_then_raise(saved_record, **kwargs):
+            original_save(saved_record, **kwargs)
+            raise OSError("directory sync failed")
+
+        with patch.object(manager.store, "save", side_effect=save_then_raise):
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                execution._BackgroundCancellation("a" * 32),
+            )
+
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertEqual(persisted["phases"][0]["status"], "interrupted")
+
+        failure = manager._background_failures[execution_id]
+        self.assertIn("directory sync failed", failure.message)
+        self.assertEqual(failure.code, "execution_storage_error")
+        self.assertEqual(failure.owner_token, "")
+        self.assertEqual(failure.output_epoch, persisted["output_epoch"])
+        self.assertEqual(
+            failure.worker_generation,
+            _background_failure_worker_generation(persisted),
+        )
+
+        public = manager.public(execution_id)
+        listed = next(
+            item
+            for item in manager.list_public()
+            if item.get("execution_id") == execution_id
+        )
+        for payload in (public, listed):
+            self.assertIn("directory sync failed", payload["background_error"])
+            self.assertEqual(
+                payload["background_error_code"], "execution_storage_error"
+            )
+
+    def test_cancelled_before_start_fallback_preserves_pre_save_identity_when_verify_fails(
+        self,
+    ):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "cancel-save-committed-verify-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        pre_save_output_epoch = record["output_epoch"]
+        pre_save_worker_generation = _background_failure_worker_generation(record)
+
+        original_save = manager.store.save
+        original_load = manager.store.load
+        cancelled_future = Future()
+        cancelled_future.cancel()
+        load_attempts = 0
+
+        def save_then_raise(saved_record, **kwargs):
+            original_save(saved_record, **kwargs)
+            raise OSError("directory sync failed")
+
+        def load_once_then_fail(active_id, recover=True):
+            nonlocal load_attempts
+            load_attempts += 1
+            if load_attempts == 1:
+                return original_load(active_id, recover=recover)
+            raise OSError("verification load failed")
+
+        with (
+            patch.object(manager.store, "save", side_effect=save_then_raise),
+            patch.object(manager.store, "load", side_effect=load_once_then_fail),
+        ):
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                execution._BackgroundCancellation("a" * 32),
+            )
+
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+
+        failure = manager._background_failures[execution_id]
+        self.assertIn("directory sync failed", failure.message)
+        self.assertEqual(failure.code, "execution_storage_error")
+        self.assertEqual(failure.owner_token, "a" * 32)
+        self.assertEqual(failure.output_epoch, pre_save_output_epoch)
+        self.assertEqual(failure.worker_generation, pre_save_worker_generation)
+        self.assertNotIn("background_error", manager.public(execution_id))
 
     def test_background_shutdown_cancels_active_work_and_reports_unfinished_ids(self):
         manager = self.manager()
