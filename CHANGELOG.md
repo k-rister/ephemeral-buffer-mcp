@@ -13,10 +13,12 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   persistence fails and post-save identity matches, clear stale overlays before
   execution-ID reuse, and discard orphaned or stale codes after a mixed-version
   rollback. Retry failure recording when storage fails before owner verification,
+  perform owner-verified cleanup when cancellation wins the pre-lease race,
   treat malformed compact summaries as unavailable so authoritative records
-  remain readable, abort worker lease handoff promptly during shutdown, and
-  retain cancellation diagnostics when an interrupted save commits before its
-  final sync fails.
+  remain readable, reject symlinks, FIFOs, and oversized summary files through
+  bounded regular-file reads, abort worker lease handoff promptly during
+  shutdown, and retain cancellation diagnostics when an interrupted save commits
+  before its final sync fails.
 - Bind `get_execution_output` continuations to a durable phase attempt with
   phase-scoped `output_generation`, reject stale tokens after retries,
   execution-ID reuse, or cross-phase continuation, fit every response-budget

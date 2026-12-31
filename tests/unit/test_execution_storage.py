@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import stat
 import tarfile
 import tempfile
 import threading
@@ -132,6 +133,43 @@ class TestExecutionStorage(ExecutionTestCase):
                     encoding="utf-8",
                 )
                 self.assertIsNone(manager.store.compact_record(execution_id))
+
+    def test_compact_record_rejects_unsafe_or_oversized_summaries(self):
+        manager = self.manager()
+        execution_id = "compact-summary-unsafe"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        summary_path = manager.store._summary_path(execution_id)
+
+        summary_path.unlink()
+        os.mkfifo(summary_path)
+        self.assertIsNone(manager.store.compact_record(execution_id))
+        summary_path.unlink()
+
+        valid_prefix = json.dumps({"execution_id": execution_id, "phases": []}).encode(
+            "utf-8"
+        )
+        with summary_path.open("wb") as stream:
+            stream.write(valid_prefix)
+            stream.truncate(execution.storage.MAX_EXECUTION_STATE_BYTES + 1)
+        self.assertIsNone(manager.store.compact_record(execution_id))
+        summary_path.unlink()
+
+        summary_path.write_bytes(b"x" * 17)
+        with (
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 16),
+            patch.object(
+                execution.storage.os,
+                "fstat",
+                return_value=SimpleNamespace(st_mode=stat.S_IFREG, st_size=0),
+            ),
+        ):
+            self.assertIsNone(manager.store.compact_record(execution_id))
+        summary_path.unlink()
+
+        symlink_target = manager.store.state_dir / "compact-summary-target"
+        symlink_target.write_text("{}", encoding="utf-8")
+        summary_path.symlink_to(symlink_target)
+        self.assertIsNone(manager.store.compact_record(execution_id))
 
     def test_validation_and_duplicate_boundaries(self):
         with self.assertRaisesRegex(ValueError, "at least 512"):

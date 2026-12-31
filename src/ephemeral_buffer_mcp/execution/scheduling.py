@@ -39,6 +39,10 @@ class _BackgroundCancellation(threading.Event):
         self.owner_token = owner_token
 
 
+class _BackgroundLeaseCancelled(ExecutionBusyError):
+    """Cancellation observed while the worker lease was being acquired."""
+
+
 class ExecutionSchedulingMixin:
     @staticmethod
     def _worker_owner_matches(record: Dict[str, Any], owner_token: str) -> bool:
@@ -57,14 +61,16 @@ class ExecutionSchedulingMixin:
         deadline = time.monotonic() + 30.0
         while True:
             if cancellation_event is not None and cancellation_event.is_set():
-                raise ExecutionBusyError("execution lease handoff was cancelled")
+                raise _BackgroundLeaseCancelled("execution lease handoff was cancelled")
             lease_stack = ExitStack()
             try:
                 lease_stack.enter_context(self.store.lease(execution_id))
-            except ExecutionBusyError:
+            except ExecutionBusyError as exc:
                 lease_stack.close()
                 if cancellation_event is not None and cancellation_event.is_set():
-                    raise ExecutionBusyError("execution lease handoff was cancelled")
+                    raise _BackgroundLeaseCancelled(
+                        "execution lease handoff was cancelled"
+                    ) from exc
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.01)
@@ -236,42 +242,49 @@ class ExecutionSchedulingMixin:
                     nonlocal failure_recording_handled
                     lease_held = False
 
-                    with self._background_worker_lease(
-                        execution_id,
-                        cancellation_event,
-                    ):
-                        lease_held = True
-                        try:
-                            self._reject_pending_retirement(execution_id)
-                            record = self.store.load(execution_id, recover=False)
-                            if record.get("worker_owner") != owner_token:
-                                return self._public(record)
-                            record.pop("worker_scheduled", None)
-                            self._clear_background_error(record)
-                            if resume and self.store._recover_started(record):
-                                record["updated_at"] = _now()
-                            self.store.save(record)
-                            completed = self._run(
-                                record,
-                                retry_failed=options.get("retry_failed", False),
-                                confirm_unsafe=options.get("confirm_unsafe", False),
-                                output_handler=options.get("output_handler"),
-                                cancellation_event=cancellation_event,
-                            )
-                            completed.pop("worker_owner", None)
-                            completed["updated_at"] = _now()
-                            self.store.save(completed)
-                            return self._public(completed)
-                        except BaseException as exc:
-                            with suppress(Exception):
-                                self.store.release_checkpoint(execution_id)
-                            failure_recording_handled = self._record_background_failure(
-                                execution_id,
-                                exc,
-                                owner_token,
-                                lease_held=lease_held,
-                            )
-                            raise
+                    try:
+                        with self._background_worker_lease(
+                            execution_id,
+                            cancellation_event,
+                        ):
+                            lease_held = True
+                            try:
+                                self._reject_pending_retirement(execution_id)
+                                record = self.store.load(execution_id, recover=False)
+                                if record.get("worker_owner") != owner_token:
+                                    return self._public(record)
+                                record.pop("worker_scheduled", None)
+                                self._clear_background_error(record)
+                                if resume and self.store._recover_started(record):
+                                    record["updated_at"] = _now()
+                                self.store.save(record)
+                                completed = self._run(
+                                    record,
+                                    retry_failed=options.get("retry_failed", False),
+                                    confirm_unsafe=options.get("confirm_unsafe", False),
+                                    output_handler=options.get("output_handler"),
+                                    cancellation_event=cancellation_event,
+                                )
+                                completed.pop("worker_owner", None)
+                                completed["updated_at"] = _now()
+                                self.store.save(completed)
+                                return self._public(completed)
+                            except BaseException as exc:
+                                with suppress(Exception):
+                                    self.store.release_checkpoint(execution_id)
+                                failure_recording_handled = (
+                                    self._record_background_failure(
+                                        execution_id,
+                                        exc,
+                                        owner_token,
+                                        lease_held=lease_held,
+                                    )
+                                )
+                                raise
+                    except _BackgroundLeaseCancelled:
+                        failure_recording_handled = True
+                        self._record_cancelled_before_start(execution_id, owner_token)
+                        return None
 
                 try:
                     future = self._background_executor.submit(run_background)

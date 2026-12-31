@@ -4377,6 +4377,69 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertIn("could not be saved", public["background_error"])
         self.assertEqual(public["background_error_code"], "execution_storage_error")
 
+    def test_pre_lease_cancellation_cleans_up_without_busy_failure(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "pre-lease-cancellation-cleanup"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+
+        original_lease = manager.store.lease
+        lease_attempts = 0
+
+        def lease_busy_once_then_delegate(active_id):
+            nonlocal lease_attempts
+            lease_attempts += 1
+            if lease_attempts == 1:
+                manager._active_cancellations[active_id].set()
+                raise ExecutionBusyError("execution lease busy")
+            return original_lease(active_id)
+
+        submitted = {}
+
+        def capture_submit(run_background):
+            future = Future()
+            submitted["future"] = future
+            submitted["run"] = run_background
+            return future
+
+        with (
+            patch.object(
+                manager._background_executor,
+                "submit",
+                side_effect=capture_submit,
+            ),
+            patch.object(
+                manager.store,
+                "lease",
+                side_effect=lease_busy_once_then_delegate,
+            ),
+        ):
+            manager._submit_background(
+                execution_id,
+                resume=False,
+                options={},
+                owner_token="a" * 32,
+            )
+            submitted["run"]()
+            submitted["future"].set_result(None)
+
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertEqual(persisted["phases"][0]["status"], "interrupted")
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertFalse(manager.store._reservation_path(execution_id).exists())
+        self.assertNotIn(execution_id, manager._background_failures)
+        self.assertNotIn(execution_id, manager._background_futures)
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertNotIn("background_error", manager.public(execution_id))
+
     def test_cancelled_before_start_fallback_preserves_legacy_output_epoch(self):
         manager = self.manager()
         execution_id = "legacy-cancel-save-failure"

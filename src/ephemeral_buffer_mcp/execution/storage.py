@@ -143,10 +143,30 @@ class ExecutionStore:
     def compact_record(self, execution_id: str) -> Optional[Dict[str, Any]]:
         """Return a compact current record from its summary, or None if unavailable."""
         summary_path = self._summary_path(execution_id)
+        descriptor: Optional[int] = None
         try:
-            self._reject_symlink(summary_path, "summary file")
-            with summary_path.open("r", encoding="utf-8") as stream:
-                summary = json.load(stream)
+            descriptor = os.open(
+                summary_path,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode):
+                return None
+            if metadata.st_size > MAX_EXECUTION_STATE_BYTES:
+                return None
+
+            chunks = []
+            remaining = MAX_EXECUTION_STATE_BYTES + 1
+            while remaining:
+                chunk = os.read(descriptor, min(remaining, 65536))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            raw_summary = b"".join(chunks)
+            if len(raw_summary) > MAX_EXECUTION_STATE_BYTES:
+                return None
+            summary = json.loads(raw_summary.decode("utf-8"))
             if (
                 not isinstance(summary, dict)
                 or summary.get("execution_id") != execution_id
@@ -162,11 +182,13 @@ class ExecutionStore:
             FileNotFoundError,
             OSError,
             ValueError,
-            json.JSONDecodeError,
             UnicodeError,
             RecursionError,
         ):
             return None
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
 
     @staticmethod
     def _compact_listing_record(record: Dict[str, Any]) -> Dict[str, Any]:
