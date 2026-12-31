@@ -856,22 +856,6 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             )
             return snapshot_payload
 
-        current_compact = self.store.compact_record(execution_id)
-        summary_changed = (
-            current_compact is None
-            or self._compact_record_identity(current_compact) != snapshot_identity
-        )
-        snapshot_needs_recovery = self._record_needs_recovery(record)
-
-        if not summary_changed and not snapshot_needs_recovery:
-            self._recover_record_with_background_failure(record)
-            self._finalize_public_payload(
-                snapshot_payload,
-                record,
-                execution_id,
-            )
-            return snapshot_payload
-
         lease_stack = ExitStack()
         try:
             lease_stack.enter_context(self.store.lease(execution_id))
@@ -887,6 +871,23 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
             return snapshot_payload
 
         with lease_stack:
+            current_compact = self.store.compact_record(execution_id)
+            summary_changed = (
+                current_compact is None
+                or self._compact_record_identity(current_compact) != snapshot_identity
+            )
+            snapshot_needs_recovery = self._record_needs_recovery(record)
+
+            if not summary_changed and not snapshot_needs_recovery:
+                self._recover_record_with_background_failure(record)
+                self._finalize_public_payload(
+                    snapshot_payload,
+                    record,
+                    execution_id,
+                    own_lease=True,
+                )
+                return snapshot_payload
+
             current_record = self.store.load(execution_id, recover=False)
             current_record = self._recover_record_with_background_failure(
                 current_record,

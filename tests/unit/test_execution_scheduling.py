@@ -1443,6 +1443,52 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertEqual(completed_refresh["background_error_code"], "execution_failed")
         self.assertTrue(manager_b.retire([execution_id])["items"][0]["eligible"])
 
+    def test_background_done_callback_does_not_reacquire_lease_after_handled_failure(
+        self,
+    ):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "handled-failure-done-callback"
+        original_lease = manager.store.lease
+        lease_calls = []
+
+        @contextmanager
+        def counted_lease(active_id):
+            lease_calls.append(active_id)
+            with original_lease(active_id):
+                yield
+
+        with (
+            patch.object(manager.store, "lease", side_effect=counted_lease),
+            patch.object(
+                manager,
+                "_run",
+                side_effect=RuntimeError("worker failed before phase execution"),
+            ),
+        ):
+            started = manager.start_background(
+                [self.phase("phase", "phase")],
+                execution_id=execution_id,
+            )
+            future = manager._background_futures[started["execution_id"]]
+            with self.assertRaisesRegex(
+                RuntimeError, "worker failed before phase execution"
+            ):
+                future.result(timeout=30)
+
+        deadline = time.monotonic() + 30
+        while execution_id in manager._background_futures:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.01)
+
+        persisted = manager.store._read_record(execution_id)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertIn(
+            "worker failed before phase execution", persisted["background_error"]
+        )
+        self.assertEqual(lease_calls, [execution_id, execution_id])
+
     def test_background_failure_preserves_uncertain_process_fence(self):
         manager = self.manager()
         execution_id = "background-failure-process-fence"
@@ -3228,6 +3274,156 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertFalse(listed["resume"]["available"])
         self.assertNotIn("background_error", listed)
         self.assertNotIn("background_error_code", listed)
+        self.assertIs(manager_a.get(execution_id)["worker_scheduled"], True)
+        self.cancel_queued_futures(manager_b, execution_id, queued_futures)
+
+    def test_public_rechecks_unchanged_summary_under_lease_after_reservation(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "public-unchanged-summary-recheck-under-lease"
+        stale_record = self.create_record_with_durable_failure(
+            manager_a,
+            execution_id,
+        )
+        queued_futures = []
+
+        def defer_submit(work, *args, **kwargs):
+            future = Future()
+            queued_futures.append(future)
+            return future
+
+        with patch.object(
+            manager_b._background_executor,
+            "submit",
+            side_effect=defer_submit,
+        ):
+            manager_b.resume_background(execution_id)
+
+        original_load = manager_a.store.load
+        original_compact = manager_a.store.compact_record
+        original_lease = manager_a.store.lease
+        lease_held = threading.Event()
+        first_load = True
+        load_calls = []
+
+        def load_stale_once(active_id, **kwargs):
+            nonlocal first_load
+            load_calls.append(active_id)
+            if active_id == execution_id and first_load:
+                first_load = False
+                return dict(stale_record)
+            return original_load(active_id, **kwargs)
+
+        @contextmanager
+        def tracked_lease(active_id):
+            self.assertEqual(active_id, execution_id)
+            with original_lease(active_id):
+                lease_held.set()
+                try:
+                    yield
+                finally:
+                    lease_held.clear()
+
+        def compact_with_lease_aware_summary(active_id):
+            self.assertEqual(active_id, execution_id)
+            if lease_held.is_set():
+                return original_compact(active_id)
+            return manager_a.store._compact_listing_record(stale_record)
+
+        with (
+            patch.object(manager_a.store, "load", side_effect=load_stale_once),
+            patch.object(
+                manager_a.store,
+                "compact_record",
+                side_effect=compact_with_lease_aware_summary,
+            ),
+            patch.object(manager_a.store, "lease", side_effect=tracked_lease),
+        ):
+            public = manager_a.public(execution_id)
+
+        self.assertTrue(public["execution_in_progress"])
+        self.assertFalse(public["resume"]["available"])
+        self.assertNotIn("background_error", public)
+        self.assertNotIn("background_error_code", public)
+        self.assertEqual(load_calls, [execution_id, execution_id])
+        self.assertIs(manager_a.get(execution_id)["worker_scheduled"], True)
+        self.cancel_queued_futures(manager_b, execution_id, queued_futures)
+
+    def test_list_rechecks_unchanged_summary_under_lease_after_reservation(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "list-unchanged-summary-recheck-under-lease"
+        stale_record = self.create_record_with_durable_failure(
+            manager_a,
+            execution_id,
+        )
+        queued_futures = []
+
+        def defer_submit(work, *args, **kwargs):
+            future = Future()
+            queued_futures.append(future)
+            return future
+
+        with patch.object(
+            manager_b._background_executor,
+            "submit",
+            side_effect=defer_submit,
+        ):
+            manager_b.resume_background(execution_id)
+
+        original_list = manager_a.store.list
+        original_load = manager_a.store.load
+        original_compact = manager_a.store.compact_record
+        original_lease = manager_a.store.lease
+        lease_held = threading.Event()
+        first_list = True
+        list_calls = []
+        load_calls = []
+
+        def list_stale_once(*args, **kwargs):
+            nonlocal first_list
+            list_calls.append(args)
+            if first_list:
+                first_list = False
+                return [dict(stale_record)]
+            return original_list(*args, **kwargs)
+
+        def count_load(active_id, **kwargs):
+            load_calls.append(active_id)
+            return original_load(active_id, **kwargs)
+
+        @contextmanager
+        def tracked_lease(active_id):
+            self.assertEqual(active_id, execution_id)
+            with original_lease(active_id):
+                lease_held.set()
+                try:
+                    yield
+                finally:
+                    lease_held.clear()
+
+        def compact_with_lease_aware_summary(active_id):
+            self.assertEqual(active_id, execution_id)
+            if lease_held.is_set():
+                return original_compact(active_id)
+            return manager_a.store._compact_listing_record(stale_record)
+
+        with (
+            patch.object(manager_a.store, "list", side_effect=list_stale_once),
+            patch.object(manager_a.store, "load", side_effect=count_load),
+            patch.object(
+                manager_a.store,
+                "compact_record",
+                side_effect=compact_with_lease_aware_summary,
+            ),
+            patch.object(manager_a.store, "lease", side_effect=tracked_lease),
+        ):
+            listed = manager_a.list_public()[0]
+
+        self.assertTrue(listed["execution_in_progress"])
+        self.assertFalse(listed["resume"]["available"])
+        self.assertNotIn("background_error", listed)
+        self.assertNotIn("background_error_code", listed)
+        self.assertEqual(len(list_calls), 1)
+        self.assertEqual(load_calls, [execution_id])
         self.assertIs(manager_a.get(execution_id)["worker_scheduled"], True)
         self.cancel_queued_futures(manager_b, execution_id, queued_futures)
 

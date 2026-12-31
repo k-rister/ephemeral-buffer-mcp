@@ -190,6 +190,7 @@ class ExecutionSchedulingMixin:
             marker_cleanup_required = not resume
             worker_submitted = False
             slot_published = False
+            failure_recording_attempted = False
             owner_token = owner_token if owner_token is not None else uuid.uuid4().hex
             cancellation_event = _BackgroundCancellation(owner_token)
             try:
@@ -224,6 +225,8 @@ class ExecutionSchedulingMixin:
                         slot_published = True
 
                 def run_background():
+                    nonlocal failure_recording_attempted
+
                     with self._background_worker_lease(execution_id):
                         try:
                             self._reject_pending_retirement(execution_id)
@@ -255,6 +258,7 @@ class ExecutionSchedulingMixin:
                                 owner_token,
                                 lease_held=True,
                             )
+                            failure_recording_attempted = True
                             raise
 
                 try:
@@ -267,7 +271,10 @@ class ExecutionSchedulingMixin:
                 future.add_done_callback(
                     lambda done, active_id=execution_id, active_future=future, active_cancellation=cancellation_event: (
                         self._finish_background(
-                            active_id, active_future, active_cancellation
+                            active_id,
+                            active_future,
+                            active_cancellation,
+                            failure_recording_attempted=failure_recording_attempted,
                         )
                     )
                 )
@@ -370,6 +377,8 @@ class ExecutionSchedulingMixin:
         execution_id: str,
         future,
         cancellation_event: threading.Event,
+        *,
+        failure_recording_attempted: Optional[bool] = None,
     ) -> None:
         owner_token = getattr(cancellation_event, "owner_token", "")
         if future.cancelled():
@@ -379,7 +388,7 @@ class ExecutionSchedulingMixin:
                 pass
         else:
             error = future.exception()
-            if error is not None:
+            if error is not None and failure_recording_attempted is not True:
                 with self._active_lock:
                     recorded = execution_id in self._background_failures
                 if not recorded:

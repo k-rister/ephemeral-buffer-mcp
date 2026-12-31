@@ -362,7 +362,7 @@ requested name. If a background task fails outside normal phase handling,
 successful inspection and non-compacted listing payloads use the same stable
 classification in `background_error_code` alongside readable
 `background_error`. When a list response is compacted to fit the transport
-budget, each summary retains `background_error_code` but omits
+budget, each summary retains `background_error_code` but may omit
 `background_error`; use `get_execution` to retrieve the readable message.
 Records from older builds may omit the code. An orphaned or message-mismatched
 code is ignored and removed on the next successful save. Use `error.code` and
