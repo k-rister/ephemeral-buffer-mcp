@@ -7,6 +7,7 @@ import time
 import uuid
 from concurrent.futures import wait as wait_futures
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from enum import Enum
 from typing import Any, Dict, List, Optional
 
 
@@ -49,6 +50,14 @@ _BACKGROUND_LEASE_WAIT_SECONDS = 30.0
 
 class _BackgroundLeaseTimeout(ExecutionBusyError):
     """The worker lease could not be acquired before the shared deadline."""
+
+
+class _CancelledCleanupResult(Enum):
+    COMPLETED = "completed"
+    OWNER_MISMATCH = "owner-mismatch"
+    FALLBACK_RECORDED = "fallback-recorded"
+    RETRY_REQUIRED = "retry-required"
+    TIMEOUT = "timeout"
 
 
 class ExecutionSchedulingMixin:
@@ -295,15 +304,18 @@ class ExecutionSchedulingMixin:
                                 )
                                 raise
                     except _BackgroundLeaseCancelled:
-                        failure_recording_handled = True
-                        try:
-                            self._record_cancelled_before_start(
-                                execution_id,
-                                owner_token,
-                                deadline=lease_deadline,
-                            )
-                        except _BackgroundLeaseTimeout:
+                        cleanup_result = self._record_cancelled_before_start(
+                            execution_id,
+                            owner_token,
+                            deadline=lease_deadline,
+                        )
+                        if cleanup_result in {
+                            _CancelledCleanupResult.RETRY_REQUIRED,
+                            _CancelledCleanupResult.TIMEOUT,
+                        }:
                             cancellation_event.cleanup_pending = True
+                        else:
+                            failure_recording_handled = True
                         return None
 
                 try:
@@ -430,18 +442,19 @@ class ExecutionSchedulingMixin:
         lease_deadline: Optional[float] = None,
     ) -> None:
         owner_token = getattr(cancellation_event, "owner_token", "")
-        if future.cancelled():
-            try:
-                self._record_cancelled_before_start(
-                    execution_id,
-                    owner_token,
-                    deadline=lease_deadline,
-                )
-            except _BackgroundLeaseTimeout:
+        if future.cancelled() or getattr(cancellation_event, "cleanup_pending", False):
+            cleanup_result = self._record_cancelled_before_start(
+                execution_id,
+                owner_token,
+                deadline=lease_deadline,
+            )
+            if cleanup_result in {
+                _CancelledCleanupResult.RETRY_REQUIRED,
+                _CancelledCleanupResult.TIMEOUT,
+            }:
                 cancellation_event.cleanup_pending = True
                 return
-            except BaseException:
-                pass
+            cancellation_event.cleanup_pending = False
         else:
             error = future.exception()
             if error is not None and not failure_recording_handled:
@@ -449,8 +462,6 @@ class ExecutionSchedulingMixin:
                     recorded = execution_id in self._background_failures
                 if not recorded:
                     self._record_background_failure(execution_id, error, owner_token)
-        if getattr(cancellation_event, "cleanup_pending", False):
-            return
         with self._active_lock:
             if self._background_futures.get(execution_id) is future:
                 self._background_futures.pop(execution_id, None)
@@ -463,84 +474,110 @@ class ExecutionSchedulingMixin:
         owner_token: str,
         *,
         deadline: Optional[float] = None,
-    ) -> bool:
+    ) -> _CancelledCleanupResult:
         """Persist shutdown cancellation for work whose queued future never ran."""
-        with self._background_worker_lease(execution_id, deadline=deadline):
-            release_reservation = True
-            owner_verified = False
-            record: Dict[str, Any] = {}
-            pre_save_output_epoch: Optional[str] = None
-            pre_save_worker_generation = ""
-            try:
-                record = self.store.load(execution_id, recover=False)
-                if not self._worker_owner_matches(record, owner_token):
-                    release_reservation = False
-                    return False
-                owner_verified = True
-                pre_save_output_epoch = record.get("output_epoch")
-                pre_save_worker_generation = _background_failure_worker_generation(
-                    record
-                )
-                worker_marker_removed = record.pop("worker_scheduled", None) is not None
-                if worker_marker_removed:
-                    record.pop("worker_owner", None)
-                phase = self._first_incomplete(record)
-                phase_interrupted = phase is not None and phase["status"] == "pending"
-                if phase_interrupted:
-                    phase["status"] = "interrupted"
-                    phase["error"] = "execution cancelled before the phase started"
-                    _phase_event(phase, "interrupted", reason="requested cancellation")
-                    self._refresh_overall_status(record)
-                if worker_marker_removed or phase_interrupted:
-                    record["updated_at"] = _now()
-                    self.store.save(record)
-                return True
-            except BaseException as exc:
-                if owner_verified:
-                    expected_record = dict(record)
-                    expected_phases = record.get("phases")
-                    if isinstance(expected_phases, list):
-                        expected_record["phases"] = [
-                            dict(phase)
-                            for phase in expected_phases
-                            if isinstance(phase, dict)
-                        ]
-                    committed_record: Optional[Dict[str, Any]] = None
-                    try:
-                        persisted = self.store.load(execution_id, recover=False)
-                        if persisted == expected_record:
-                            committed_record = persisted
-                    except BaseException:
-                        committed_record = None
-
-                    if committed_record is None:
-                        fallback_owner_token = owner_token
-                        fallback_output_epoch = pre_save_output_epoch
-                        fallback_worker_generation = pre_save_worker_generation
+        result = _CancelledCleanupResult.RETRY_REQUIRED
+        release_reservation = False
+        owner_verified = False
+        record: Dict[str, Any] = {}
+        pre_save_output_epoch: Optional[str] = None
+        pre_save_worker_generation = ""
+        try:
+            with self._background_worker_lease(execution_id, deadline=deadline):
+                release_reservation = True
+                try:
+                    record = self.store.load(execution_id, recover=False)
+                    if not self._worker_owner_matches(record, owner_token):
+                        release_reservation = False
+                        result = _CancelledCleanupResult.OWNER_MISMATCH
                     else:
-                        fallback_owner_token = (
-                            committed_record.get("worker_owner") or ""
+                        owner_verified = True
+                        pre_save_output_epoch = record.get("output_epoch")
+                        pre_save_worker_generation = (
+                            _background_failure_worker_generation(record)
                         )
-                        fallback_output_epoch = committed_record.get("output_epoch")
-                        fallback_worker_generation = (
-                            _background_failure_worker_generation(committed_record)
+                        worker_marker_removed = (
+                            record.pop("worker_scheduled", None) is not None
                         )
-                    with self._active_lock:
-                        message = _bounded_error(
-                            "CancelledError: execution was cancelled before its worker started; "
-                            f"the interrupted state could not be saved: {type(exc).__name__}: {exc}"
+                        if worker_marker_removed:
+                            record.pop("worker_owner", None)
+                        phase = self._first_incomplete(record)
+                        phase_interrupted = (
+                            phase is not None and phase["status"] == "pending"
                         )
-                        self._background_failures[execution_id] = BackgroundFailure(
-                            message,
-                            background_execution_error_code(exc),
-                            fallback_owner_token,
-                            fallback_output_epoch,
-                            fallback_worker_generation,
-                        )
-                raise
-            finally:
-                if release_reservation:
+                        if phase_interrupted:
+                            phase["status"] = "interrupted"
+                            phase["error"] = (
+                                "execution cancelled before the phase started"
+                            )
+                            _phase_event(
+                                phase,
+                                "interrupted",
+                                reason="requested cancellation",
+                            )
+                            self._refresh_overall_status(record)
+                        if worker_marker_removed or phase_interrupted:
+                            record["updated_at"] = _now()
+                            self.store.save(record)
+                        result = _CancelledCleanupResult.COMPLETED
+                except BaseException as exc:
+                    if owner_verified:
+                        expected_record = dict(record)
+                        expected_phases = record.get("phases")
+                        if isinstance(expected_phases, list):
+                            expected_record["phases"] = [
+                                dict(phase)
+                                for phase in expected_phases
+                                if isinstance(phase, dict)
+                            ]
+                        committed_record: Optional[Dict[str, Any]] = None
+                        try:
+                            persisted = self.store.load(execution_id, recover=False)
+                            if persisted == expected_record:
+                                committed_record = persisted
+                        except BaseException:
+                            committed_record = None
+
+                        if committed_record is None:
+                            fallback_owner_token = owner_token
+                            fallback_output_epoch = pre_save_output_epoch
+                            fallback_worker_generation = pre_save_worker_generation
+                        else:
+                            fallback_owner_token = (
+                                committed_record.get("worker_owner") or ""
+                            )
+                            fallback_output_epoch = committed_record.get("output_epoch")
+                            fallback_worker_generation = (
+                                _background_failure_worker_generation(committed_record)
+                            )
+                        with self._active_lock:
+                            message = _bounded_error(
+                                "CancelledError: execution was cancelled before its worker started; "
+                                f"the interrupted state could not be saved: {type(exc).__name__}: {exc}"
+                            )
+                            self._background_failures[execution_id] = BackgroundFailure(
+                                message,
+                                background_execution_error_code(exc),
+                                fallback_owner_token,
+                                fallback_output_epoch,
+                                fallback_worker_generation,
+                            )
+                        result = _CancelledCleanupResult.FALLBACK_RECORDED
+        except _BackgroundLeaseTimeout:
+            result = _CancelledCleanupResult.TIMEOUT
+        except BaseException:
+            result = _CancelledCleanupResult.RETRY_REQUIRED
+        finally:
+            if release_reservation and result in {
+                _CancelledCleanupResult.COMPLETED,
+                _CancelledCleanupResult.OWNER_MISMATCH,
+                _CancelledCleanupResult.FALLBACK_RECORDED,
+            }:
+                try:
                     self.store.release_checkpoint(execution_id)
+                except BaseException:
+                    result = _CancelledCleanupResult.RETRY_REQUIRED
+        return result
 
     def start_background(
         self,

@@ -25,6 +25,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   cancellation cleanup. If cleanup cannot acquire the lease before that deadline,
   keep the worker slot and cancellation mapping so shutdown reports unfinished
   work and a fresh manager can resume the execution.
+- Retry pre-start cancellation cleanup after unverified storage failures. Keep
+  the worker slot, cancellation mapping, checkpoint reservation, and active
+  capacity accounting until owner-verified cleanup durably interrupts the
+  pending phase and releases the worker owner.
 - Report retained cleanup-pending background slots as active capacity so
   `get_execution_capacity` matches admission and headroom.
 - Bind `get_execution_output` continuations to a durable phase attempt with

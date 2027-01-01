@@ -567,6 +567,10 @@ Pre-start cancellation uses the same 30-second deadline as the worker lease
 handoff. If cleanup cannot acquire the lease before that deadline, the manager
 keeps the worker slot and cancellation mapping, shutdown reports the execution
 as unfinished, and a fresh manager can resume it after the lease is released.
+The completion callback also retries cleanup after an unverified storage
+failure, such as a transient record load. Until owner-verified cleanup succeeds,
+the worker slot, cancellation mapping, checkpoint reservation, and active
+capacity count remain retained.
 
 Execution IDs are limited to 256 UTF-8 bytes, labels to 1 KiB, working
 directories to 4 KiB, and each phase command to 16 KiB. Phase names are limited
