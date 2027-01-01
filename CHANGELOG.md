@@ -25,6 +25,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   cancellation cleanup. If cleanup cannot acquire the lease before that deadline,
   keep the worker slot and cancellation mapping so shutdown reports unfinished
   work and a fresh manager can resume the execution.
+- Report retained cleanup-pending background slots as active capacity so
+  `get_execution_capacity` matches admission and headroom.
 - Bind `get_execution_output` continuations to a durable phase attempt with
   phase-scoped `output_generation`, reject stale tokens after retries,
   execution-ID reuse, or cross-phase continuation, fit every response-budget

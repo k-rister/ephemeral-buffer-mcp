@@ -1144,15 +1144,26 @@ class PhaseExecutionManager(ExecutionRecoveryMixin, ExecutionSchedulingMixin):
         """Return storage diagnostics and bounded in-process execution admission."""
         capacity = self.store.capacity()
         with self._active_lock:
-            futures = list(self._background_futures.values())
+            futures = dict(self._background_futures)
+            cancellations = dict(self._active_cancellations)
         capacity.update(
             {
                 "background_execution_limit": MAX_BACKGROUND_EXECUTIONS,
                 "background_execution_active": sum(
-                    future.running() for future in futures
+                    future.running()
+                    or (
+                        future.done()
+                        and getattr(
+                            cancellations.get(execution_id),
+                            "cleanup_pending",
+                            False,
+                        )
+                    )
+                    for execution_id, future in futures.items()
                 ),
                 "background_execution_queued": sum(
-                    not future.running() and not future.done() for future in futures
+                    not future.running() and not future.done()
+                    for future in futures.values()
                 ),
             }
         )

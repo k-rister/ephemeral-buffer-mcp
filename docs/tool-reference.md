@@ -653,7 +653,9 @@ automatic expiry. Use `get_execution_capacity()` to inspect usage, then call
 `retire_executions(execution_ids)` to preview which records can be retired and
 how many bytes their record/summary pairs occupy. Actual retirement requires
 `dry_run=False` and a new `archive_path` outside the state directory. Active,
-started, scheduled-worker, or fence-pending records are refused. After the
+started, scheduled-worker, or fence-pending records are refused. Retained
+cleanup-pending slots are reported as active because they still occupy
+in-process admission capacity. After the
 archive is durable, EB records a private retirement journal before removing
 state files; if removal partially fails, retrying the same execution IDs can
 finish cleanup using that journal and archive. The journal records the archive

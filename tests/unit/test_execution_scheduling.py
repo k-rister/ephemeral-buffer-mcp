@@ -14,6 +14,7 @@ import ephemeral_buffer_mcp.execution as execution
 import ephemeral_buffer_mcp.process_control as process_control
 from ephemeral_buffer_mcp.capture_utils import BoundedCommandResult
 from ephemeral_buffer_mcp.execution import (
+    MAX_BACKGROUND_EXECUTIONS,
     ExecutionBusyError,
     PhaseExecutionManager,
 )
@@ -4632,6 +4633,16 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertTrue(public["execution_in_progress"])
         self.assertFalse(public["resume"]["available"])
 
+        capacity = manager_a.capacity()
+        self.assertEqual(capacity["background_execution_active"], 1)
+        self.assertEqual(capacity["background_execution_queued"], 0)
+        self.assertEqual(
+            capacity["background_execution_limit"]
+            - capacity["background_execution_active"]
+            - capacity["background_execution_queued"],
+            MAX_BACKGROUND_EXECUTIONS - 1,
+        )
+
         report = manager_a.shutdown(0.1)
         self.assertEqual(report["unfinished_execution_ids"], [execution_id])
         self.assertEqual(report["unfinished_execution_count"], 1)
@@ -4685,6 +4696,10 @@ class TestExecutionScheduling(ExecutionTestCase):
         persisted = manager.store.load(execution_id, recover=False)
         self.assertIn("worker_scheduled", persisted)
         self.assertEqual(persisted["worker_owner"], "a" * 32)
+
+        capacity = manager.capacity()
+        self.assertEqual(capacity["background_execution_active"], 1)
+        self.assertEqual(capacity["background_execution_queued"], 0)
 
     def test_cancelled_before_start_fallback_preserves_legacy_output_epoch(self):
         manager = self.manager()
