@@ -39,6 +39,8 @@ class _BackgroundCancellation(threading.Event):
         super().__init__()
         self.owner_token = owner_token
         self.cleanup_pending = False
+        self.reservation_release_pending = False
+        self.shutdown_deadline: Optional[float] = None
 
 
 class _BackgroundLeaseCancelled(ExecutionBusyError):
@@ -58,6 +60,7 @@ class _CancelledCleanupResult(Enum):
     FALLBACK_RECORDED = "fallback-recorded"
     RETRY_REQUIRED = "retry-required"
     TIMEOUT = "timeout"
+    RELEASE_PENDING = "release-pending"
 
 
 class ExecutionSchedulingMixin:
@@ -67,6 +70,25 @@ class ExecutionSchedulingMixin:
         if owner_token:
             return record_owner == owner_token
         return record_owner is None
+
+    @staticmethod
+    def _mark_cancellation_cleanup(
+        cancellation_event: threading.Event,
+        cleanup_result: _CancelledCleanupResult,
+    ) -> bool:
+        """Record cleanup progress and report whether local state is retained."""
+        if cleanup_result is _CancelledCleanupResult.RELEASE_PENDING:
+            cancellation_event.cleanup_pending = True
+            cancellation_event.reservation_release_pending = True
+            return True
+        if cleanup_result in {
+            _CancelledCleanupResult.RETRY_REQUIRED,
+            _CancelledCleanupResult.TIMEOUT,
+        }:
+            cancellation_event.cleanup_pending = True
+            return True
+        cancellation_event.cleanup_pending = False
+        return False
 
     @contextmanager
     def _background_worker_lease(
@@ -309,13 +331,13 @@ class ExecutionSchedulingMixin:
                             owner_token,
                             deadline=lease_deadline,
                         )
-                        if cleanup_result in {
+                        self._mark_cancellation_cleanup(
+                            cancellation_event, cleanup_result
+                        )
+                        failure_recording_handled = cleanup_result not in {
                             _CancelledCleanupResult.RETRY_REQUIRED,
                             _CancelledCleanupResult.TIMEOUT,
-                        }:
-                            cancellation_event.cleanup_pending = True
-                        else:
-                            failure_recording_handled = True
+                        }
                         return None
 
                 try:
@@ -443,18 +465,31 @@ class ExecutionSchedulingMixin:
     ) -> None:
         owner_token = getattr(cancellation_event, "owner_token", "")
         if future.cancelled() or getattr(cancellation_event, "cleanup_pending", False):
-            cleanup_result = self._record_cancelled_before_start(
-                execution_id,
-                owner_token,
-                deadline=lease_deadline,
-            )
-            if cleanup_result in {
-                _CancelledCleanupResult.RETRY_REQUIRED,
-                _CancelledCleanupResult.TIMEOUT,
-            }:
-                cancellation_event.cleanup_pending = True
-                return
-            cancellation_event.cleanup_pending = False
+            if getattr(cancellation_event, "reservation_release_pending", False):
+                try:
+                    self.store.release_checkpoint(execution_id)
+                except BaseException:
+                    return
+                cancellation_event.reservation_release_pending = False
+                cancellation_event.cleanup_pending = False
+            else:
+                cleanup_deadline = lease_deadline
+                shutdown_deadline = getattr(
+                    cancellation_event, "shutdown_deadline", None
+                )
+                if shutdown_deadline is not None:
+                    cleanup_deadline = (
+                        shutdown_deadline
+                        if cleanup_deadline is None
+                        else min(cleanup_deadline, shutdown_deadline)
+                    )
+                cleanup_result = self._record_cancelled_before_start(
+                    execution_id,
+                    owner_token,
+                    deadline=cleanup_deadline,
+                )
+                if self._mark_cancellation_cleanup(cancellation_event, cleanup_result):
+                    return
         else:
             error = future.exception()
             if error is not None and not failure_recording_handled:
@@ -479,6 +514,7 @@ class ExecutionSchedulingMixin:
         result = _CancelledCleanupResult.RETRY_REQUIRED
         release_reservation = False
         owner_verified = False
+        durable_cleanup_settled = False
         record: Dict[str, Any] = {}
         pre_save_output_epoch: Optional[str] = None
         pre_save_worker_generation = ""
@@ -520,6 +556,7 @@ class ExecutionSchedulingMixin:
                             record["updated_at"] = _now()
                             self.store.save(record)
                         result = _CancelledCleanupResult.COMPLETED
+                        durable_cleanup_settled = True
                 except BaseException as exc:
                     if owner_verified:
                         expected_record = dict(record)
@@ -543,6 +580,7 @@ class ExecutionSchedulingMixin:
                             fallback_output_epoch = pre_save_output_epoch
                             fallback_worker_generation = pre_save_worker_generation
                         else:
+                            durable_cleanup_settled = True
                             fallback_owner_token = (
                                 committed_record.get("worker_owner") or ""
                             )
@@ -576,7 +614,11 @@ class ExecutionSchedulingMixin:
                 try:
                     self.store.release_checkpoint(execution_id)
                 except BaseException:
-                    result = _CancelledCleanupResult.RETRY_REQUIRED
+                    result = (
+                        _CancelledCleanupResult.RELEASE_PENDING
+                        if durable_cleanup_settled
+                        else _CancelledCleanupResult.RETRY_REQUIRED
+                    )
         return result
 
     def start_background(
@@ -678,10 +720,12 @@ class ExecutionSchedulingMixin:
         with self._retirement_lock:
             with self._active_lock:
                 self._closing = True
+                shutdown_deadline = time.monotonic() + max(0.0, grace_seconds)
                 cancellations = list(self._active_cancellations.values())
                 background_work = list(self._background_futures.items())
                 futures = [future for _execution_id, future in background_work]
                 for cancellation_event in cancellations:
+                    cancellation_event.shutdown_deadline = shutdown_deadline
                     cancellation_event.set()
         _done, not_done = wait_futures(futures, timeout=max(0.0, grace_seconds))
         self._background_executor.shutdown(wait=not not_done, cancel_futures=True)

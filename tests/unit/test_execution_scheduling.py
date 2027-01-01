@@ -4660,6 +4660,95 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertNotIn("worker_scheduled", persisted)
         self.assertNotIn("worker_owner", persisted)
 
+    def test_shutdown_cancellation_cleanup_is_bounded_by_grace_deadline(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "shutdown-cancellation-grace-deadline"
+        manager_a.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager_a.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager_a.store.save(record)
+        with manager_a.store.lease(execution_id):
+            manager_a.store.reserve_checkpoint(execution_id, 1024)
+
+        submitted = {}
+
+        def capture_submit(run_background):
+            future = Future()
+            submitted["future"] = future
+            return future
+
+        def cancel_queued_work(**_kwargs):
+            submitted["future"].cancel()
+
+        lease_acquired = threading.Event()
+        lease_release = threading.Event()
+
+        def hold_lease():
+            with manager_b.store.lease(execution_id):
+                lease_acquired.set()
+                self.assertTrue(lease_release.wait(30))
+
+        lease_thread = threading.Thread(target=hold_lease)
+        lease_thread.start()
+        self.assertTrue(lease_acquired.wait(30))
+
+        busy_wait_calls = 0
+
+        def record_busy_wait(_duration):
+            nonlocal busy_wait_calls
+            busy_wait_calls += 1
+
+        with (
+            patch.object(
+                manager_a._background_executor,
+                "submit",
+                side_effect=capture_submit,
+            ),
+            patch.object(
+                manager_a._background_executor,
+                "shutdown",
+                side_effect=cancel_queued_work,
+            ),
+            patch.object(
+                execution.scheduling.time,
+                "sleep",
+                side_effect=record_busy_wait,
+            ),
+        ):
+            manager_a._submit_background(
+                execution_id,
+                resume=False,
+                options={},
+                owner_token="a" * 32,
+            )
+            self.assertIn(execution_id, manager_a._background_futures)
+            shutdown_started = time.perf_counter()
+            report = manager_a.shutdown(0)
+            shutdown_elapsed = time.perf_counter() - shutdown_started
+
+        lease_release.set()
+        lease_thread.join(30)
+        self.assertFalse(lease_thread.is_alive())
+
+        self.assertLess(shutdown_elapsed, 5.0)
+        self.assertEqual(busy_wait_calls, 0)
+        self.assertEqual(report["unfinished_execution_ids"], [execution_id])
+        self.assertEqual(report["unfinished_execution_count"], 1)
+        cancellation_event = manager_a._active_cancellations[execution_id]
+        self.assertTrue(cancellation_event.cleanup_pending)
+        self.assertFalse(cancellation_event.reservation_release_pending)
+        self.assertIn(execution_id, manager_a._background_futures)
+        self.assertIn(execution_id, manager_a._active_cancellations)
+        persisted = manager_a.store.load(execution_id, recover=False)
+        self.assertIn("worker_scheduled", persisted)
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertTrue(manager_a.store._reservation_path(execution_id).exists())
+
+        capacity = manager_a.capacity()
+        self.assertEqual(capacity["background_execution_active"], 1)
+        self.assertEqual(capacity["background_execution_queued"], 0)
+
     def test_pre_lease_cancellation_transient_load_failure_retries_cleanup(self):
         manager_a, manager_b = self.shared_managers()
         execution_id = "pre-lease-cancellation-transient-load"
@@ -4753,6 +4842,78 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertTrue(public["resume"]["available"])
         self.assertNotIn("background_error", public)
 
+    def test_pre_lease_cancellation_release_failure_retries_release_from_callback(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "pre-lease-cancellation-release-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+
+        submitted = {}
+
+        def capture_submit(run_background):
+            future = Future()
+            submitted["future"] = future
+            submitted["run"] = run_background
+            return future
+
+        original_release = manager.store.release_checkpoint
+        release_calls = 0
+
+        def fail_first_release(active_id):
+            nonlocal release_calls
+            release_calls += 1
+            if release_calls == 1:
+                raise OSError("reservation release failed")
+            return original_release(active_id)
+
+        with (
+            patch.object(
+                manager._background_executor,
+                "submit",
+                side_effect=capture_submit,
+            ),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=fail_first_release,
+            ),
+        ):
+            manager._submit_background(
+                execution_id,
+                resume=False,
+                options={},
+                owner_token="a" * 32,
+            )
+            manager._active_cancellations[execution_id].set()
+            worker_thread = threading.Thread(target=submitted["run"])
+            worker_thread.start()
+            worker_thread.join(30)
+            self.assertFalse(worker_thread.is_alive())
+
+            cancellation_event = manager._active_cancellations[execution_id]
+            self.assertTrue(cancellation_event.cleanup_pending)
+            self.assertTrue(cancellation_event.reservation_release_pending)
+            self.assertIn(execution_id, manager._background_futures)
+
+            submitted["future"].set_result(None)
+
+        self.assertEqual(release_calls, 2)
+        self.assertFalse(cancellation_event.cleanup_pending)
+        self.assertFalse(cancellation_event.reservation_release_pending)
+        self.assertNotIn(execution_id, manager._background_futures)
+        self.assertNotIn(execution_id, manager._active_cancellations)
+        self.assertFalse(manager.store._reservation_path(execution_id).exists())
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+
     def test_cancelled_future_cleanup_timeout_retains_active_slot(self):
         manager = self.manager()
         self.addCleanup(manager.shutdown, 1)
@@ -4837,12 +4998,135 @@ class TestExecutionScheduling(ExecutionTestCase):
 
         self.assertIs(
             result,
-            execution.scheduling._CancelledCleanupResult.RETRY_REQUIRED,
+            execution.scheduling._CancelledCleanupResult.RELEASE_PENDING,
         )
         persisted = manager.store.load(execution_id, recover=False)
         self.assertNotIn("worker_scheduled", persisted)
         self.assertNotIn("worker_owner", persisted)
         self.assertTrue(manager.store._reservation_path(execution_id).exists())
+
+    def test_cancelled_cleanup_reservation_release_failure_retries_release_only(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "cancelled-cleanup-reservation-release-retry"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+
+        cancelled_future = Future()
+        cancelled_future.cancel()
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
+        manager._background_futures[execution_id] = cancelled_future
+        manager._active_cancellations[execution_id] = cancellation_event
+
+        original_load = manager.store.load
+        original_release = manager.store.release_checkpoint
+        load_calls = 0
+        release_failures_remaining = 2
+
+        def track_load(active_id, recover=True):
+            nonlocal load_calls
+            load_calls += 1
+            return original_load(active_id, recover=recover)
+
+        def fail_first_two_releases(active_id):
+            nonlocal release_failures_remaining
+            if release_failures_remaining > 0:
+                release_failures_remaining -= 1
+                raise OSError("reservation release failed")
+            return original_release(active_id)
+
+        with (
+            patch.object(manager.store, "load", side_effect=track_load),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=fail_first_two_releases,
+            ),
+        ):
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                cancellation_event,
+            )
+            self.assertEqual(load_calls, 1)
+            self.assertTrue(cancellation_event.cleanup_pending)
+            self.assertTrue(cancellation_event.reservation_release_pending)
+            self.assertIn(execution_id, manager._background_futures)
+            self.assertIn(execution_id, manager._active_cancellations)
+
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                cancellation_event,
+            )
+            self.assertEqual(load_calls, 1)
+            self.assertTrue(cancellation_event.cleanup_pending)
+            self.assertTrue(cancellation_event.reservation_release_pending)
+            self.assertIn(execution_id, manager._background_futures)
+            self.assertIn(execution_id, manager._active_cancellations)
+
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                cancellation_event,
+            )
+            self.assertEqual(load_calls, 1)
+            self.assertFalse(cancellation_event.cleanup_pending)
+            self.assertFalse(cancellation_event.reservation_release_pending)
+            self.assertNotIn(execution_id, manager._background_futures)
+            self.assertNotIn(execution_id, manager._active_cancellations)
+
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertEqual(persisted["phases"][0]["status"], "interrupted")
+        self.assertFalse(manager.store._reservation_path(execution_id).exists())
+
+    def test_unverified_cancelled_cleanup_release_failure_requires_full_retry(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "cancelled-cleanup-unverified-release-failure"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+
+        with (
+            patch.object(
+                manager.store,
+                "save",
+                side_effect=OSError("cannot checkpoint cancellation"),
+            ),
+            patch.object(
+                manager.store,
+                "release_checkpoint",
+                side_effect=OSError("reservation release failed"),
+            ),
+        ):
+            result = manager._record_cancelled_before_start(
+                execution_id,
+                "a" * 32,
+            )
+
+        self.assertIs(
+            result,
+            execution.scheduling._CancelledCleanupResult.RETRY_REQUIRED,
+        )
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertIn("worker_scheduled", persisted)
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+        self.assertTrue(manager.store._reservation_path(execution_id).exists())
+        failure = manager._background_failures[execution_id]
+        self.assertIn("could not be saved", failure.message)
 
     def test_cancelled_before_start_fallback_preserves_legacy_output_epoch(self):
         manager = self.manager()

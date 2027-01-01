@@ -29,6 +29,13 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   the worker slot, cancellation mapping, checkpoint reservation, and active
   capacity accounting until owner-verified cleanup durably interrupts the
   pending phase and releases the worker owner.
+- Bound shutdown-triggered pre-start cancellation cleanup by the configured
+  grace deadline instead of the full worker lease deadline. A busy
+  cross-manager lease now leaves the worker slot, cancellation mapping, durable
+  worker marker, checkpoint reservation, and active capacity count retained as
+  reported unfinished work. After durable cancellation cleanup clears the
+  worker owner, a failed checkpoint reservation release retries only the
+  release step so an owner-mismatch recheck cannot leak the reservation.
 - Report retained cleanup-pending background slots as active capacity so
   `get_execution_capacity` matches admission and headroom.
 - Bind `get_execution_output` continuations to a durable phase attempt with
