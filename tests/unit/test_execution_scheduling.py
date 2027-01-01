@@ -1831,13 +1831,24 @@ class TestExecutionScheduling(ExecutionTestCase):
 
         original_lease = manager_b.store.lease
         worker_attempted_lease = threading.Event()
+        cleanup_started = threading.Event()
+        lease_attempts = 0
 
         @contextmanager
         def tracked_lease(active_id):
+            nonlocal lease_attempts
             if active_id == execution_id:
+                lease_attempts += 1
                 worker_attempted_lease.set()
+                if lease_attempts == 2:
+                    cleanup_started.set()
             with original_lease(active_id):
                 yield
+
+        shutdown_result = {}
+
+        def call_shutdown():
+            shutdown_result["report"] = manager_b.shutdown(0.1)
 
         with (
             manager_a.store.lease(execution_id),
@@ -1851,12 +1862,22 @@ class TestExecutionScheduling(ExecutionTestCase):
             )
             self.assertTrue(worker_attempted_lease.wait(timeout=5))
 
-            report = manager_b.shutdown(0.1)
+            shutdown_thread = threading.Thread(target=call_shutdown)
+            shutdown_thread.start()
+            self.assertTrue(cleanup_started.wait(timeout=30))
 
+        shutdown_thread.join(timeout=30)
+        self.assertFalse(shutdown_thread.is_alive())
+        report = shutdown_result["report"]
         self.assertEqual(report["unfinished_execution_ids"], [])
         self.assertEqual(report["unfinished_execution_count"], 0)
         self.assertNotIn(execution_id, manager_b._background_futures)
         self.assertNotIn(execution_id, manager_b._active_cancellations)
+        persisted = manager_b.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertEqual(persisted["phases"][0]["status"], "interrupted")
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
 
     def test_unsubmitted_background_cleanup_is_cancellation_slot_owned(self):
         manager = self.manager()
@@ -4439,6 +4460,90 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertNotIn(execution_id, manager._background_futures)
         self.assertNotIn(execution_id, manager._active_cancellations)
         self.assertNotIn("background_error", manager.public(execution_id))
+
+    def test_pre_lease_cancellation_waits_for_cross_manager_lease(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "pre-lease-cancellation-cross-manager-lease"
+        manager_a.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager_a.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager_a.store.save(record)
+        with manager_a.store.lease(execution_id):
+            manager_a.store.reserve_checkpoint(execution_id, 1024)
+
+        submitted = {}
+
+        def capture_submit(run_background):
+            future = Future()
+            submitted["future"] = future
+            submitted["run"] = run_background
+            return future
+
+        lease_acquired = threading.Event()
+        lease_release = threading.Event()
+
+        def hold_lease():
+            with manager_b.store.lease(execution_id):
+                lease_acquired.set()
+                self.assertTrue(lease_release.wait(30))
+
+        lease_thread = threading.Thread(target=hold_lease)
+        lease_thread.start()
+        self.assertTrue(lease_acquired.wait(30))
+
+        cleanup_started = threading.Event()
+        original_lease = manager_a.store.lease
+
+        def tracked_lease(active_id):
+            if active_id == execution_id and not cleanup_started.is_set():
+                cleanup_started.set()
+            return original_lease(active_id)
+
+        with (
+            patch.object(
+                manager_a._background_executor,
+                "submit",
+                side_effect=capture_submit,
+            ),
+            patch.object(
+                manager_a.store,
+                "lease",
+                side_effect=tracked_lease,
+            ),
+        ):
+            manager_a._submit_background(
+                execution_id,
+                resume=False,
+                options={},
+                owner_token="a" * 32,
+            )
+            manager_a._active_cancellations[execution_id].set()
+            worker_thread = threading.Thread(target=submitted["run"])
+            worker_thread.start()
+            self.assertTrue(cleanup_started.wait(30))
+            lease_release.set()
+            worker_thread.join(30)
+            submitted["future"].set_result(None)
+
+        lease_thread.join(30)
+        self.assertFalse(lease_thread.is_alive())
+        self.assertFalse(worker_thread.is_alive())
+
+        persisted = manager_a.store.load(execution_id, recover=False)
+        self.assertEqual(persisted["execution_status"], "interrupted")
+        self.assertEqual(persisted["phases"][0]["status"], "interrupted")
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+        self.assertFalse(manager_a.store._reservation_path(execution_id).exists())
+        self.assertNotIn(execution_id, manager_a._background_failures)
+        self.assertNotIn(execution_id, manager_a._background_futures)
+        self.assertNotIn(execution_id, manager_a._active_cancellations)
+
+        public = manager_b.public(execution_id)
+        self.assertFalse(public["execution_in_progress"])
+        self.assertTrue(public["resume"]["available"])
+        self.assertNotIn("background_error", public)
 
     def test_cancelled_before_start_fallback_preserves_legacy_output_epoch(self):
         manager = self.manager()

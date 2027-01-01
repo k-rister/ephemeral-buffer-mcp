@@ -14,6 +14,8 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   execution-ID reuse, and discard orphaned or stale codes after a mixed-version
   rollback. Retry failure recording when storage fails before owner verification,
   perform owner-verified cleanup when cancellation wins the pre-lease race,
+  wait for a busy execution lease while persisting that cleanup so cross-manager
+  refreshes cannot strand active worker state or checkpoint reservations,
   treat malformed compact summaries as unavailable so authoritative records
   remain readable, reject symlinks, FIFOs, and oversized summary files through
   bounded regular-file reads, abort worker lease handoff promptly during

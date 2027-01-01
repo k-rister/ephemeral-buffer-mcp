@@ -432,7 +432,7 @@ class ExecutionSchedulingMixin:
         owner_token: str,
     ) -> bool:
         """Persist shutdown cancellation for work whose queued future never ran."""
-        with self.store.lease(execution_id):
+        with self._background_worker_lease(execution_id):
             release_reservation = True
             owner_verified = False
             record: Dict[str, Any] = {}
