@@ -4545,6 +4545,147 @@ class TestExecutionScheduling(ExecutionTestCase):
         self.assertTrue(public["resume"]["available"])
         self.assertNotIn("background_error", public)
 
+    def test_pre_lease_cancellation_timeout_retains_active_slot(self):
+        manager_a, manager_b = self.shared_managers()
+        execution_id = "pre-lease-cancellation-timeout"
+        manager_a.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager_a.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager_a.store.save(record)
+        with manager_a.store.lease(execution_id):
+            manager_a.store.reserve_checkpoint(execution_id, 1024)
+
+        submitted = {}
+
+        def capture_submit(run_background):
+            future = Future()
+            submitted["future"] = future
+            submitted["run"] = run_background
+            return future
+
+        lease_acquired = threading.Event()
+        lease_release = threading.Event()
+
+        def hold_lease():
+            with manager_b.store.lease(execution_id):
+                lease_acquired.set()
+                self.assertTrue(lease_release.wait(30))
+
+        lease_thread = threading.Thread(target=hold_lease)
+        lease_thread.start()
+        self.assertTrue(lease_acquired.wait(30))
+
+        current_time = 0.0
+        sleep_count = 0
+
+        def advance_time(_duration):
+            nonlocal current_time, sleep_count
+            current_time += 1.0
+            sleep_count += 1
+
+        def current_monotonic_time():
+            return current_time
+
+        with (
+            patch.object(
+                manager_a._background_executor,
+                "submit",
+                side_effect=capture_submit,
+            ),
+            patch.object(
+                execution.scheduling.time,
+                "monotonic",
+                side_effect=current_monotonic_time,
+            ),
+            patch.object(
+                execution.scheduling.time,
+                "sleep",
+                side_effect=advance_time,
+            ),
+        ):
+            manager_a._submit_background(
+                execution_id,
+                resume=False,
+                options={},
+                owner_token="a" * 32,
+            )
+            manager_a._active_cancellations[execution_id].set()
+            worker_thread = threading.Thread(target=submitted["run"])
+            worker_thread.start()
+            worker_thread.join(30)
+            self.assertFalse(worker_thread.is_alive())
+            submitted["future"].set_result(None)
+
+        lease_release.set()
+        lease_thread.join(30)
+        self.assertFalse(lease_thread.is_alive())
+
+        self.assertEqual(sleep_count, 30)
+        self.assertIn(execution_id, manager_a._background_futures)
+        self.assertIn(execution_id, manager_a._active_cancellations)
+        persisted = manager_a.store.load(execution_id, recover=False)
+        self.assertIn("worker_scheduled", persisted)
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+
+        public = manager_b.public(execution_id)
+        self.assertTrue(public["execution_in_progress"])
+        self.assertFalse(public["resume"]["available"])
+
+        report = manager_a.shutdown(0.1)
+        self.assertEqual(report["unfinished_execution_ids"], [execution_id])
+        self.assertEqual(report["unfinished_execution_count"], 1)
+        self.assertIn(execution_id, manager_a._background_futures)
+        self.assertIn(execution_id, manager_a._active_cancellations)
+
+        manager_c = PhaseExecutionManager(
+            manager_a.store.state_dir,
+            command_runner=Runner(),
+        )
+        self.addCleanup(manager_c.shutdown, 1)
+        resumed = manager_c.resume(execution_id)
+        self.assertEqual(resumed["execution_status"], "completed")
+        persisted = manager_c.store.load(execution_id, recover=False)
+        self.assertNotIn("worker_scheduled", persisted)
+        self.assertNotIn("worker_owner", persisted)
+
+    def test_cancelled_future_cleanup_timeout_retains_active_slot(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+        execution_id = "cancelled-future-cleanup-timeout"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["worker_scheduled"] = True
+        record["worker_owner"] = "a" * 32
+        manager.store.save(record)
+        with manager.store.lease(execution_id):
+            manager.store.reserve_checkpoint(execution_id, 1024)
+
+        cancelled_future = Future()
+        cancelled_future.cancel()
+        cancellation_event = execution._BackgroundCancellation("a" * 32)
+        manager._background_futures[execution_id] = cancelled_future
+        manager._active_cancellations[execution_id] = cancellation_event
+
+        with patch.object(
+            manager.store,
+            "lease",
+            side_effect=ExecutionBusyError("lease remains busy"),
+        ):
+            manager._finish_background(
+                execution_id,
+                cancelled_future,
+                cancellation_event,
+                lease_deadline=0.0,
+            )
+
+        self.assertTrue(cancellation_event.cleanup_pending)
+        self.assertIn(execution_id, manager._background_futures)
+        self.assertIn(execution_id, manager._active_cancellations)
+        persisted = manager.store.load(execution_id, recover=False)
+        self.assertIn("worker_scheduled", persisted)
+        self.assertEqual(persisted["worker_owner"], "a" * 32)
+
     def test_cancelled_before_start_fallback_preserves_legacy_output_epoch(self):
         manager = self.manager()
         execution_id = "legacy-cancel-save-failure"

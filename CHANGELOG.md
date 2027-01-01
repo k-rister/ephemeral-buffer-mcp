@@ -21,6 +21,10 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
   bounded regular-file reads, abort worker lease handoff promptly during
   shutdown, and retain cancellation diagnostics when an interrupted save commits
   before its final sync fails.
+- Share one 30-second lease deadline between background handoff and pre-start
+  cancellation cleanup. If cleanup cannot acquire the lease before that deadline,
+  keep the worker slot and cancellation mapping so shutdown reports unfinished
+  work and a fresh manager can resume the execution.
 - Bind `get_execution_output` continuations to a durable phase attempt with
   phase-scoped `output_generation`, reject stale tokens after retries,
   execution-ID reuse, or cross-phase continuation, fit every response-budget

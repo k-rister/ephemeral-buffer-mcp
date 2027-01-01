@@ -563,6 +563,10 @@ Failed scheduling cleanup is tied to the worker's cancellation slot, so one
 submission cannot remove a replacement submission's retirement guard. Cleanup
 is also tied to a durable per-submission owner token, so one manager cannot
 remove another manager's marker while that manager still has work queued.
+Pre-start cancellation uses the same 30-second deadline as the worker lease
+handoff. If cleanup cannot acquire the lease before that deadline, the manager
+keeps the worker slot and cancellation mapping, shutdown reports the execution
+as unfinished, and a fresh manager can resume it after the lease is released.
 
 Execution IDs are limited to 256 UTF-8 bytes, labels to 1 KiB, working
 directories to 4 KiB, and each phase command to 16 KiB. Phase names are limited

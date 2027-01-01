@@ -37,10 +37,18 @@ class _BackgroundCancellation(threading.Event):
     def __init__(self, owner_token: str) -> None:
         super().__init__()
         self.owner_token = owner_token
+        self.cleanup_pending = False
 
 
 class _BackgroundLeaseCancelled(ExecutionBusyError):
     """Cancellation observed while the worker lease was being acquired."""
+
+
+_BACKGROUND_LEASE_WAIT_SECONDS = 30.0
+
+
+class _BackgroundLeaseTimeout(ExecutionBusyError):
+    """The worker lease could not be acquired before the shared deadline."""
 
 
 class ExecutionSchedulingMixin:
@@ -56,9 +64,12 @@ class ExecutionSchedulingMixin:
         self,
         execution_id: str,
         cancellation_event: Optional[threading.Event] = None,
+        *,
+        deadline: Optional[float] = None,
     ):
         """Acquire the worker lease, tolerating a brief inspection handoff."""
-        deadline = time.monotonic() + 30.0
+        if deadline is None:
+            deadline = time.monotonic() + _BACKGROUND_LEASE_WAIT_SECONDS
         while True:
             if cancellation_event is not None and cancellation_event.is_set():
                 raise _BackgroundLeaseCancelled("execution lease handoff was cancelled")
@@ -72,7 +83,7 @@ class ExecutionSchedulingMixin:
                         "execution lease handoff was cancelled"
                     ) from exc
                 if time.monotonic() >= deadline:
-                    raise
+                    raise _BackgroundLeaseTimeout(str(exc)) from exc
                 time.sleep(0.01)
                 continue
             try:
@@ -207,6 +218,7 @@ class ExecutionSchedulingMixin:
             failure_recording_handled = False
             owner_token = owner_token if owner_token is not None else uuid.uuid4().hex
             cancellation_event = _BackgroundCancellation(owner_token)
+            lease_deadline = time.monotonic() + _BACKGROUND_LEASE_WAIT_SECONDS
             try:
                 if resume:
                     marker_cleanup_required = True
@@ -246,6 +258,7 @@ class ExecutionSchedulingMixin:
                         with self._background_worker_lease(
                             execution_id,
                             cancellation_event,
+                            deadline=lease_deadline,
                         ):
                             lease_held = True
                             try:
@@ -283,7 +296,14 @@ class ExecutionSchedulingMixin:
                                 raise
                     except _BackgroundLeaseCancelled:
                         failure_recording_handled = True
-                        self._record_cancelled_before_start(execution_id, owner_token)
+                        try:
+                            self._record_cancelled_before_start(
+                                execution_id,
+                                owner_token,
+                                deadline=lease_deadline,
+                            )
+                        except _BackgroundLeaseTimeout:
+                            cancellation_event.cleanup_pending = True
                         return None
 
                 try:
@@ -293,16 +313,17 @@ class ExecutionSchedulingMixin:
                     raise
                 worker_submitted = True
                 self._background_futures[execution_id] = future
-                future.add_done_callback(
-                    lambda done, active_id=execution_id, active_future=future, active_cancellation=cancellation_event: (
-                        self._finish_background(
-                            active_id,
-                            active_future,
-                            active_cancellation,
-                            failure_recording_handled=failure_recording_handled,
-                        )
+
+                def finish_background(done) -> None:
+                    self._finish_background(
+                        execution_id,
+                        future,
+                        cancellation_event,
+                        failure_recording_handled=failure_recording_handled,
+                        lease_deadline=lease_deadline,
                     )
-                )
+
+                future.add_done_callback(finish_background)
             except BaseException:
                 if worker_submitted:
                     self._remove_unsubmitted_background_slot(
@@ -406,11 +427,19 @@ class ExecutionSchedulingMixin:
         cancellation_event: threading.Event,
         *,
         failure_recording_handled: bool = False,
+        lease_deadline: Optional[float] = None,
     ) -> None:
         owner_token = getattr(cancellation_event, "owner_token", "")
         if future.cancelled():
             try:
-                self._record_cancelled_before_start(execution_id, owner_token)
+                self._record_cancelled_before_start(
+                    execution_id,
+                    owner_token,
+                    deadline=lease_deadline,
+                )
+            except _BackgroundLeaseTimeout:
+                cancellation_event.cleanup_pending = True
+                return
             except BaseException:
                 pass
         else:
@@ -420,6 +449,8 @@ class ExecutionSchedulingMixin:
                     recorded = execution_id in self._background_failures
                 if not recorded:
                     self._record_background_failure(execution_id, error, owner_token)
+        if getattr(cancellation_event, "cleanup_pending", False):
+            return
         with self._active_lock:
             if self._background_futures.get(execution_id) is future:
                 self._background_futures.pop(execution_id, None)
@@ -430,9 +461,11 @@ class ExecutionSchedulingMixin:
         self,
         execution_id: str,
         owner_token: str,
+        *,
+        deadline: Optional[float] = None,
     ) -> bool:
         """Persist shutdown cancellation for work whose queued future never ran."""
-        with self._background_worker_lease(execution_id):
+        with self._background_worker_lease(execution_id, deadline=deadline):
             release_reservation = True
             owner_verified = False
             record: Dict[str, Any] = {}
