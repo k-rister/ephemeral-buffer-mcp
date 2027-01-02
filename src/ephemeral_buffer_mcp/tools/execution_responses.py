@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import json
 import math
 from contextvars import copy_context
@@ -10,12 +9,9 @@ from typing import Any, Dict, Optional
 
 from ..execution.records import (
     MAX_STRUCTURED_METRICS_BYTES,
-    ExecutionBusyError,
-    ExecutionDiskSpaceError,
     ExecutionOutputGenerationError,
-    ExecutionPhaseNotFoundError,
-    ExecutionQuotaError,
     ExecutionRecordError,
+    execution_error_code,
 )
 from ..response_budgets import EXECUTION_OUTPUT_MAX_BYTES
 from ..tool_response import (
@@ -101,35 +97,14 @@ def _execution_error_json(
 def _execution_exception_json(exc: Exception) -> str:
     """Map execution exceptions to stable codes without inspecting messages."""
     details = None
-    if isinstance(exc, ExecutionBusyError):
-        code = "execution_busy"
-    elif isinstance(exc, ExecutionRecordError):
-        code = (
-            "unsupported_schema_version"
-            if exc.reason_code == "UNSUPPORTED_SCHEMA_VERSION"
-            else "malformed_record"
-        )
+    code = execution_error_code(exc)
+    if isinstance(exc, ExecutionRecordError):
         details = _execution_record_error_details(
             exc.reason_code,
             exc.schema_version,
         )
-    elif isinstance(exc, ExecutionQuotaError):
-        code = "quota_exceeded"
-    elif isinstance(exc, ExecutionDiskSpaceError):
-        code = "disk_full"
-    elif isinstance(exc, ExecutionPhaseNotFoundError):
-        code = "phase_not_found"
     elif isinstance(exc, ExecutionOutputGenerationError):
-        code = exc.code
         details = exc.details
-    elif isinstance(exc, KeyError):
-        code = "execution_not_found"
-    elif isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-        code = "disk_full"
-    elif isinstance(exc, OSError):
-        code = "execution_storage_error"
-    else:
-        code = "execution_failed"
     return _execution_error_json(code, str(exc), details=details)
 
 
@@ -231,6 +206,7 @@ def _execution_json(
                             "execution_in_progress",
                             "cancellation_requested",
                             "background_error",
+                            "background_error_code",
                             "updated_at",
                             "completed_phase_count",
                             "phase_count",
@@ -278,6 +254,7 @@ def _execution_json(
                         "summary",
                         "created_at",
                         "background_error",
+                        "background_error_code",
                         "updated_at",
                         "resume",
                         "completed_phase_count",
@@ -363,6 +340,7 @@ def _compact_execution_public_payload(payload: Dict[str, Any]) -> Dict[str, Any]
             "summary",
             "created_at",
             "background_error",
+            "background_error_code",
             "updated_at",
             "resume",
             "completed_phase_count",
@@ -414,6 +392,7 @@ def _compact_execution_list_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             "partial",
             "execution_in_progress",
             "cancellation_requested",
+            "background_error_code",
             "completed_phase_count",
             "phase_count",
             "reason_code",

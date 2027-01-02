@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import stat
 import tarfile
 import tempfile
 import threading
@@ -18,6 +19,8 @@ from ephemeral_buffer_mcp.execution import (
     ExecutionStore,
     PhaseExecutionManager,
 )
+from ephemeral_buffer_mcp.execution.records import _background_error_code_binding
+from ephemeral_buffer_mcp.execution.records import _background_failure_worker_generation
 
 from tests.unit.execution_test_helpers import ExecutionTestCase, Runner
 
@@ -82,6 +85,91 @@ class TestExecutionStorage(ExecutionTestCase):
         record_lock.symlink_to(lock_target)
         with self.assertRaisesRegex(ValueError, "record-count lock file"):
             manager.store.save({"execution_id": "lock-symlink"})
+
+    def test_recovering_load_returns_current_record_when_lease_is_busy(self):
+        manager = self.manager()
+        execution_id = "recovering-load-lease-busy"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        record = manager.get(execution_id)
+        record["phases"][0]["status"] = "started"
+        manager._refresh_overall_status(record)
+        manager.store.save(record)
+
+        with manager.store.lease(execution_id):
+            loaded = manager.store.load(execution_id)
+
+        self.assertEqual(loaded["phases"][0]["status"], "started")
+
+    def test_compact_record_rejects_summary_with_mismatched_execution(self):
+        manager = self.manager()
+        execution_id = "compact-summary-mismatched-execution"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        summary_path = manager.store._summary_path(execution_id)
+        summary_path.write_text(
+            json.dumps({"execution_id": "other-execution"}),
+            encoding="utf-8",
+        )
+
+        self.assertIsNone(manager.store.compact_record(execution_id))
+
+    def test_compact_record_returns_none_for_unavailable_summary(self):
+        manager = self.manager()
+        execution_id = "compact-summary-unavailable"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        manager.store._summary_path(execution_id).unlink()
+
+        self.assertIsNone(manager.store.compact_record(execution_id))
+
+    def test_compact_record_returns_none_for_malformed_summary_phases(self):
+        manager = self.manager()
+        execution_id = "compact-summary-malformed-phases"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        summary_path = manager.store._summary_path(execution_id)
+
+        for phases in (None, [1]):
+            with self.subTest(phases=phases):
+                summary_path.write_text(
+                    json.dumps({"execution_id": execution_id, "phases": phases}),
+                    encoding="utf-8",
+                )
+                self.assertIsNone(manager.store.compact_record(execution_id))
+
+    def test_compact_record_rejects_unsafe_or_oversized_summaries(self):
+        manager = self.manager()
+        execution_id = "compact-summary-unsafe"
+        manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+        summary_path = manager.store._summary_path(execution_id)
+
+        summary_path.unlink()
+        os.mkfifo(summary_path)
+        self.assertIsNone(manager.store.compact_record(execution_id))
+        summary_path.unlink()
+
+        valid_prefix = json.dumps({"execution_id": execution_id, "phases": []}).encode(
+            "utf-8"
+        )
+        with summary_path.open("wb") as stream:
+            stream.write(valid_prefix)
+            stream.truncate(execution.storage.MAX_EXECUTION_STATE_BYTES + 1)
+        self.assertIsNone(manager.store.compact_record(execution_id))
+        summary_path.unlink()
+
+        summary_path.write_bytes(b"x" * 17)
+        with (
+            patch.object(execution.storage, "MAX_EXECUTION_STATE_BYTES", 16),
+            patch.object(
+                execution.storage.os,
+                "fstat",
+                return_value=SimpleNamespace(st_mode=stat.S_IFREG, st_size=0),
+            ),
+        ):
+            self.assertIsNone(manager.store.compact_record(execution_id))
+        summary_path.unlink()
+
+        symlink_target = manager.store.state_dir / "compact-summary-target"
+        symlink_target.write_text("{}", encoding="utf-8")
+        summary_path.symlink_to(symlink_target)
+        self.assertIsNone(manager.store.compact_record(execution_id))
 
     def test_validation_and_duplicate_boundaries(self):
         with self.assertRaisesRegex(ValueError, "at least 512"):
@@ -340,6 +428,36 @@ class TestExecutionStorage(ExecutionTestCase):
         listed = manager.list_public()[0]
         self.assertEqual(listed["execution_id"], "lookup")
         self.assertNotIn("events", listed["phases"][0])
+
+    def test_compact_listing_retains_output_epoch_for_overlay_matching(self):
+        manager = self.manager()
+        manager.create([self.phase("phase", "phase")], execution_id="epoch-listing")
+        record = manager.get("epoch-listing")
+        record["worker_owner"] = "a" * 32
+        record["worker_scheduled"] = True
+        record["background_error"] = "background failed"
+        record["background_error_code"] = "execution_failed"
+        record["background_error_code_binding"] = _background_error_code_binding(
+            record["background_error"], record["background_error_code"]
+        )
+        record["execution_status"] = "partial"
+        manager.store.save(record)
+        listed = manager.store.list()[0]
+        self.assertEqual(listed["output_epoch"], record["output_epoch"])
+        self.assertEqual(listed["worker_owner"], "a" * 32)
+        self.assertTrue(listed["worker_scheduled"])
+        self.assertEqual(
+            listed["phases"][0]["output_generation"],
+            record["phases"][0]["output_generation"],
+        )
+        self.assertEqual(
+            _background_failure_worker_generation(listed),
+            _background_failure_worker_generation(record),
+        )
+        self.assertEqual(
+            listed["background_error_code_binding"],
+            record["background_error_code_binding"],
+        )
 
     def test_phase_output_can_be_paged_by_name_after_all_phase_budget(self):
         manager = self.manager()

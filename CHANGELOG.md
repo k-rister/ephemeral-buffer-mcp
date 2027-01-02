@@ -4,6 +4,41 @@ Breaking changes are marked with the `Breaking:` prefix on the affected entry.
 
 ## Unreleased
 
+- Release a verified background worker's durable owner after terminal failure,
+  keep replacement-owner, active-lease, and process-fence guards, and persist
+  stable `background_error_code` values alongside readable background errors,
+  retain the code in compact responses, bind it to its originating message with
+  an internal durable digest, refresh public execution state under a
+  nonblocking lease, retain a process-local failure overlay only when
+  persistence fails and post-save identity matches, clear stale overlays before
+  execution-ID reuse, and discard orphaned or stale codes after a mixed-version
+  rollback. Retry failure recording when storage fails before owner verification,
+  perform owner-verified cleanup when cancellation wins the pre-lease race,
+  wait for a busy execution lease while persisting that cleanup so cross-manager
+  refreshes cannot strand active worker state or checkpoint reservations,
+  treat malformed compact summaries as unavailable so authoritative records
+  remain readable, reject symlinks, FIFOs, and oversized summary files through
+  bounded regular-file reads, abort worker lease handoff promptly during
+  shutdown, and retain cancellation diagnostics when an interrupted save commits
+  before its final sync fails.
+- Share one 30-second lease deadline between background handoff and pre-start
+  cancellation cleanup. If cleanup cannot acquire the lease before that deadline,
+  keep the worker slot and cancellation mapping so shutdown reports unfinished
+  work and a fresh manager can resume the execution.
+- Retry pre-start cancellation cleanup after unverified storage failures. Keep
+  the worker slot, cancellation mapping, checkpoint reservation, and active
+  capacity accounting until owner-verified cleanup durably interrupts the
+  pending phase and releases the worker owner.
+- Bound shutdown-triggered pre-start cancellation cleanup by the configured
+  grace deadline instead of the full worker lease deadline in both the running
+  worker and completion-callback paths. A busy cross-manager lease now leaves
+  the worker slot, cancellation mapping, durable worker marker, checkpoint
+  reservation, and active capacity count retained as reported unfinished work.
+  After durable cancellation cleanup clears the worker owner, a failed
+  checkpoint reservation release schedules one automatic release-only retry so
+  an owner-mismatch recheck cannot leak the reservation.
+- Report retained cleanup-pending background slots as active capacity so
+  `get_execution_capacity` matches admission and headroom.
 - Bind `get_execution_output` continuations to a durable phase attempt with
   phase-scoped `output_generation`, reject stale tokens after retries,
   execution-ID reuse, or cross-phase continuation, fit every response-budget

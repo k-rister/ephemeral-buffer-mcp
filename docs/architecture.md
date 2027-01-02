@@ -324,11 +324,28 @@ generation fields while persisting schema version 4. Background creation and
 resume persist a `worker_scheduled` marker
 before the scheduling handoff completes; retirement refuses the record until
 the worker acquires the execution lease and clears the marker, and synchronous
-resume refuses while that background work is active or queued. Retirement writes a durable
+resume refuses while that background work is active or queued.
+
+Background failure cleanup verifies the durable worker owner before releasing
+it. It removes the owner even when the scheduling marker was already cleared by
+worker startup, while retaining guards for replacement owners, active leases,
+and process fences. Persisted failures retain a human-readable
+`background_error` and the stable machine-readable `background_error_code`,
+and an internal durable digest binds the code to its originating message.
+Older records may omit the code, and an orphaned or message-mismatched code is
+discarded when the record is loaded. Retirement writes a durable
 journal after archiving and before unlinking state files, so partially removed
 records can be completed by a later retirement retry. The journal reserves the
 execution ID until retry cleanup removes it, preventing a recreated record from
 being deleted by the earlier retirement.
+When a background-failure save fails, the process-local fallback is reconciled
+before automatic recovery. A matching legacy fallback is rebound to the
+backfilled epoch and generation only when the worker and durable failure
+identity remain unchanged, including when another manager sharing the state
+directory performed the recovery backfill. Public execution responses build
+their durable payload first and finalize activity and failure overlays under
+the active-state lock, so a concurrent resume cannot publish a stale fallback
+code alongside replacement-work activity.
 
 The shared runtime imports without NumPy, ONNX Runtime, Hugging Face Hub, or
 Tokenizers. The default `ephemeral-buffer-mcp` distribution installs these

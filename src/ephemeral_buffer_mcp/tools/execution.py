@@ -652,6 +652,7 @@ def list_executions(
             ),
         },
         max_response_bytes=EXECUTION_OUTPUT_MAX_BYTES,
+        tool_name="list_executions",
     )
 
 

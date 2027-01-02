@@ -400,16 +400,18 @@ still owns the capture. Legacy references without a session identifier are
 reported unavailable; persisted phase output remains available through
 `get_execution_output`.
 If detailed execution metadata would exceed the 64 KiB tool-response budget,
-the server returns a compact response that preserves the durable execution ID
-and sets `response_truncated: true`.
+the server returns a compact response that preserves the durable execution ID,
+any stable `background_error_code`, and `response_truncated: true`.
 `start_execution` and `resume_execution` return promptly after scheduling
 work. Disconnecting the MCP caller detaches it from the durable execution;
 `cancel_execution(execution_id)` requests intentional termination. A command
 cancelled during a phase is checkpointed as `interrupted`, and existing
 process cleanup and fencing rules determine whether it can be resumed safely.
-Unexpected background task failures are exposed by `get_execution` in its
-`background_error` field, even when normal phase handling could not checkpoint
-a terminal phase result.
+Unexpected background task failures are exposed by `get_execution` in the
+readable `background_error` field and stable `background_error_code` field,
+even when normal phase handling could not checkpoint a terminal phase result.
+Compact list summaries retain the stable code but may omit the readable
+message; use `get_execution` to retrieve it.
 Each server process's background manager admits at most eight active or queued
 executions; this limit is process-local, not shared by every process using the
 same state directory. `get_execution_capacity` reports the current process's

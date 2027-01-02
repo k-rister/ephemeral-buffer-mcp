@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import re
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from ..config import (
     MAX_EXECUTION_STATE_BYTES,
@@ -33,6 +34,7 @@ RESUME_POLICIES = ("safe", "allow-unsafe")
 MAX_EXECUTION_ID_BYTES = 256
 MAX_PHASE_NAME_BYTES = 256
 MAX_ERROR_BYTES = 4096
+MAX_BACKGROUND_ERROR_CODE_BYTES = 64
 MAX_STRUCTURED_METRICS_BYTES = 16 * 1024
 MAX_EXECUTION_PHASES = 64
 MAX_PHASE_ATTEMPTS = 32
@@ -51,6 +53,7 @@ ARCHIVE_DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 JSON_OUTPUT_EXPANSION_BOUND = 6
 WORKER_OWNER_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 OUTPUT_EPOCH_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+CREATION_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 OUTPUT_GENERATION_PATTERN = re.compile(r"^[0-9a-f]{32}:[0-9a-f]{32}:(?:0|[1-9][0-9]*)$")
 MAX_OUTPUT_GENERATION_BYTES = 96
 CommandRunner = Callable[
@@ -58,6 +61,14 @@ CommandRunner = Callable[
 ]
 ProcessCleanup = Callable[[], None]
 OutputHandler = Callable[[Dict[str, Any], str, Dict[str, Any]], Optional[str]]
+
+
+class BackgroundFailure(NamedTuple):
+    message: str
+    code: str
+    owner_token: str
+    output_epoch: Optional[str]
+    worker_generation: str
 
 
 class ExecutionBusyError(RuntimeError):
@@ -104,6 +115,80 @@ class ExecutionOutputGenerationError(ValueError):
         super().__init__(message)
         self.code = code
         self.details = details or {}
+
+
+def execution_error_code(exc: BaseException) -> str:
+    """Return the stable public code for an execution exception."""
+    if isinstance(exc, ExecutionBusyError):
+        return "execution_busy"
+    if isinstance(exc, ExecutionRecordError):
+        if exc.reason_code == "UNSUPPORTED_SCHEMA_VERSION":
+            return "unsupported_schema_version"
+        return "malformed_record"
+    if isinstance(exc, ExecutionQuotaError):
+        return "quota_exceeded"
+    if isinstance(exc, ExecutionDiskSpaceError):
+        return "disk_full"
+    if isinstance(exc, ExecutionPhaseNotFoundError):
+        return "phase_not_found"
+    if isinstance(exc, ExecutionOutputGenerationError):
+        return exc.code
+    if isinstance(exc, KeyError):
+        return "execution_not_found"
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return "disk_full"
+    if isinstance(exc, OSError):
+        return "execution_storage_error"
+    return "execution_failed"
+
+
+def background_execution_error_code(exc: BaseException) -> str:
+    """Classify failures after a background worker has verified its execution."""
+    code = execution_error_code(exc)
+    if code == "execution_not_found":
+        return "execution_failed"
+    return code
+
+
+def _background_failure_worker_generation(record: Dict[str, Any]) -> str:
+    """Return a deterministic worker identity that survives phase recovery."""
+    projection = {
+        "execution_id": record.get("execution_id"),
+        "creation_id": record.get("creation_id"),
+        "created_at": record.get("created_at"),
+        "output_epoch": record.get("output_epoch"),
+        "worker_owner": record.get("worker_owner"),
+        "worker_scheduled": record.get("worker_scheduled"),
+        "background_error": record.get("background_error"),
+        "background_error_code": record.get("background_error_code"),
+        "background_error_code_binding": record.get("background_error_code_binding"),
+        "phases": [
+            {
+                "name": phase.get("name"),
+                "attempts": phase.get("attempts"),
+                "output_generation": phase.get("output_generation"),
+            }
+            for phase in record.get("phases", [])
+        ],
+    }
+    canonical = json.dumps(
+        projection,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _background_error_code_binding(message: str, code: str) -> str:
+    """Bind a stable background failure code to its originating message."""
+    payload = (
+        b"ephemeral-buffer-background-error\0"
+        + code.encode("utf-8")
+        + b"\0"
+        + message.encode("utf-8")
+    )
+    return hashlib.sha256(payload).hexdigest()
 
 
 class ExecutionListDiagnostic(dict):
@@ -339,8 +424,25 @@ def _validate_execution_record(
     if record.get("execution_id") != execution_id:
         raise _record_error(execution_id, "execution_id does not match its record path")
     require_text(record.get("execution_id"), "execution_id", MAX_EXECUTION_ID_BYTES)
-    if record.get("background_error") is not None:
+    if record.get("background_error") is None:
+        record.pop("background_error_code", None)
+        record.pop("background_error_code_binding", None)
+    else:
         require_text(record["background_error"], "background_error", MAX_ERROR_BYTES)
+        if record.get("background_error_code") is None:
+            record.pop("background_error_code_binding", None)
+        else:
+            require_text(
+                record["background_error_code"],
+                "background_error_code",
+                MAX_BACKGROUND_ERROR_CODE_BYTES,
+            )
+            expected_binding = _background_error_code_binding(
+                record["background_error"], record["background_error_code"]
+            )
+            if record.get("background_error_code_binding") != expected_binding:
+                record.pop("background_error_code", None)
+                record.pop("background_error_code_binding", None)
     require_text(record.get("label"), "label", 1024)
     require_text(record.get("created_at"), "created_at", 64)
     require_text(record.get("updated_at"), "updated_at", 64)
@@ -378,6 +480,15 @@ def _validate_execution_record(
         raise _record_error(
             execution_id,
             "output_epoch must be null or a 32-character hexadecimal token",
+        )
+    creation_id = record.get("creation_id")
+    if creation_id is not None and (
+        not isinstance(creation_id, str)
+        or CREATION_ID_PATTERN.fullmatch(creation_id) is None
+    ):
+        raise _record_error(
+            execution_id,
+            "creation_id must be null or a 32-character lowercase hexadecimal token",
         )
     if record.get("resume_policy") not in RESUME_POLICIES:
         raise _record_error(execution_id, "resume_policy is invalid")

@@ -140,6 +140,56 @@ class ExecutionStore:
     def _summary_path(self, execution_id: str) -> Path:
         return self.state_dir / f"{self._filename(execution_id)[:-5]}.summary.json"
 
+    def compact_record(self, execution_id: str) -> Optional[Dict[str, Any]]:
+        """Return a compact current record from its summary, or None if unavailable."""
+        summary_path = self._summary_path(execution_id)
+        descriptor: Optional[int] = None
+        try:
+            descriptor = os.open(
+                summary_path,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode):
+                return None
+            if metadata.st_size > MAX_EXECUTION_STATE_BYTES:
+                return None
+
+            chunks = []
+            remaining = MAX_EXECUTION_STATE_BYTES + 1
+            while remaining:
+                chunk = os.read(descriptor, min(remaining, 65536))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            raw_summary = b"".join(chunks)
+            if len(raw_summary) > MAX_EXECUTION_STATE_BYTES:
+                return None
+            summary = json.loads(raw_summary.decode("utf-8"))
+            if (
+                not isinstance(summary, dict)
+                or summary.get("execution_id") != execution_id
+            ):
+                return None
+            phases = summary.get("phases")
+            if not isinstance(phases, list) or not all(
+                isinstance(phase, dict) for phase in phases
+            ):
+                return None
+            return self._compact_listing_record(summary)
+        except (
+            FileNotFoundError,
+            OSError,
+            ValueError,
+            UnicodeError,
+            RecursionError,
+        ):
+            return None
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+
     @staticmethod
     def _compact_listing_record(record: Dict[str, Any]) -> Dict[str, Any]:
         """Keep only fields needed to build a compact public list entry."""
@@ -148,6 +198,10 @@ class ExecutionStore:
             for key in (
                 "schema_version",
                 "execution_id",
+                "creation_id",
+                "output_epoch",
+                "worker_owner",
+                "worker_scheduled",
                 "label",
                 "created_at",
                 "updated_at",
@@ -158,6 +212,12 @@ class ExecutionStore:
         }
         if record.get("background_error") is not None:
             compact["background_error"] = record["background_error"]
+        if record.get("background_error_code") is not None:
+            compact["background_error_code"] = record["background_error_code"]
+        if record.get("background_error_code_binding") is not None:
+            compact["background_error_code_binding"] = record[
+                "background_error_code_binding"
+            ]
         compact["phases"] = [
             {
                 key: phase.get(key)
@@ -167,6 +227,7 @@ class ExecutionStore:
                     "side_effects",
                     "unsafe_side_effects",
                     "attempts",
+                    "output_generation",
                     "error",
                     "process_fence_pending",
                     "blocked_reason_code",
@@ -2000,6 +2061,7 @@ class ExecutionStore:
         *,
         limit: Optional[int] = None,
         offset: int = 0,
+        recover: bool = True,
     ) -> List[Any]:
         """List compact records, tolerating files removed during discovery."""
         with self._lock:
@@ -2146,7 +2208,7 @@ class ExecutionStore:
                 try:
                     execution_id = summary["execution_id"]
                     record = self._read_record(execution_id)
-                    if any(
+                    if recover and any(
                         phase.get("status") == "started"
                         or phase.get("process_fence_pending") is True
                         for phase in record.get("phases", [])

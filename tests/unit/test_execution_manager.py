@@ -5,11 +5,14 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import patch
 
+import ephemeral_buffer_mcp.execution as execution
 import ephemeral_buffer_mcp.process_control as process_control
 from ephemeral_buffer_mcp.execution import (
+    MAX_BACKGROUND_EXECUTIONS,
     MAX_PHASE_ATTEMPTS,
     ExecutionBusyError,
     PhaseExecutionManager,
@@ -516,3 +519,29 @@ class TestExecutionManager(ExecutionTestCase):
             [event["status"] for event in resumed["phases"][0]["events"]],
             ["interrupted", "started", "completed"],
         )
+
+    def test_cleanup_pending_slots_are_counted_as_active_capacity(self):
+        manager = self.manager()
+        self.addCleanup(manager.shutdown, 1)
+
+        for index in range(MAX_BACKGROUND_EXECUTIONS):
+            execution_id = f"cleanup-pending-{index}"
+            manager.create([self.phase("phase", "phase")], execution_id=execution_id)
+            future = Future()
+            future.set_result(None)
+            cancellation_event = execution._BackgroundCancellation("a" * 32)
+            cancellation_event.cleanup_pending = True
+            manager._background_futures[execution_id] = future
+            manager._active_cancellations[execution_id] = cancellation_event
+
+        capacity = manager.capacity()
+        self.assertEqual(
+            capacity["background_execution_active"], MAX_BACKGROUND_EXECUTIONS
+        )
+        self.assertEqual(capacity["background_execution_queued"], 0)
+
+        with self.assertRaises(ExecutionBusyError):
+            manager.start_background(
+                [self.phase("phase", "phase")],
+                execution_id="cleanup-pending-extra",
+            )
