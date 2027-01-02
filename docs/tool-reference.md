@@ -564,10 +564,11 @@ submission cannot remove a replacement submission's retirement guard. Cleanup
 is also tied to a durable per-submission owner token, so one manager cannot
 remove another manager's marker while that manager still has work queued.
 Pre-start cancellation uses the same 30-second deadline as the worker lease
-handoff. During shutdown, the completion callback's cleanup deadline is also
-bounded by the configured shutdown grace period, so a busy cross-manager lease
-cannot extend `shutdown` past its deadline. If cleanup cannot acquire the lease
-before the applicable deadline, the manager keeps the worker slot,
+handoff. During shutdown, both the running worker's own cancellation cleanup
+and the completion callback's cleanup deadline are bounded by the configured
+shutdown grace period, so a busy cross-manager lease cannot extend `shutdown`
+past its deadline. If cleanup cannot acquire the lease before the applicable
+deadline, the manager keeps the worker slot,
 cancellation mapping, durable worker marker, checkpoint reservation, and active
 capacity count retained, reports the execution as unfinished, and a fresh
 manager can resume it after the lease is released. The completion callback also
@@ -575,8 +576,9 @@ retries cleanup after an unverified storage failure, such as a transient record
 load. Until owner-verified cleanup succeeds, that retained state is not
 released. Once durable cleanup has cleared the worker owner, a failed
 checkpoint reservation release retries only that release step without
-reloading the record or rechecking the owner; the local worker and
-cancellation slots are removed only after the reservation is released.
+reloading the record or rechecking the owner. A failed release schedules one
+automatic release-only retry, and the local worker and cancellation slots are
+removed only after the reservation is released.
 
 Execution IDs are limited to 256 UTF-8 bytes, labels to 1 KiB, working
 directories to 4 KiB, and each phase command to 16 KiB. Phase names are limited

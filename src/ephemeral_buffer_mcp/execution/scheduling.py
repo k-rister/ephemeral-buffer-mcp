@@ -40,6 +40,7 @@ class _BackgroundCancellation(threading.Event):
         self.owner_token = owner_token
         self.cleanup_pending = False
         self.reservation_release_pending = False
+        self.reservation_release_retry_scheduled = False
         self.shutdown_deadline: Optional[float] = None
 
 
@@ -48,6 +49,7 @@ class _BackgroundLeaseCancelled(ExecutionBusyError):
 
 
 _BACKGROUND_LEASE_WAIT_SECONDS = 30.0
+_RESERVATION_RELEASE_RETRY_DELAY_SECONDS = 0.01
 
 
 class _BackgroundLeaseTimeout(ExecutionBusyError):
@@ -64,6 +66,18 @@ class _CancelledCleanupResult(Enum):
 
 
 class ExecutionSchedulingMixin:
+    @staticmethod
+    def _cancellation_cleanup_deadline(
+        cancellation_event: threading.Event,
+        lease_deadline: Optional[float],
+    ) -> Optional[float]:
+        shutdown_deadline = getattr(cancellation_event, "shutdown_deadline", None)
+        if shutdown_deadline is None:
+            return lease_deadline
+        if lease_deadline is None:
+            return shutdown_deadline
+        return min(lease_deadline, shutdown_deadline)
+
     @staticmethod
     def _worker_owner_matches(record: Dict[str, Any], owner_token: str) -> bool:
         record_owner = record.get("worker_owner")
@@ -329,7 +343,9 @@ class ExecutionSchedulingMixin:
                         cleanup_result = self._record_cancelled_before_start(
                             execution_id,
                             owner_token,
-                            deadline=lease_deadline,
+                            deadline=self._cancellation_cleanup_deadline(
+                                cancellation_event, lease_deadline
+                            ),
                         )
                         self._mark_cancellation_cleanup(
                             cancellation_event, cleanup_result
@@ -469,26 +485,36 @@ class ExecutionSchedulingMixin:
                 try:
                     self.store.release_checkpoint(execution_id)
                 except BaseException:
+                    self._schedule_reservation_release_retry(
+                        execution_id,
+                        future,
+                        cancellation_event,
+                        lease_deadline,
+                    )
                     return
+                with self._active_lock:
+                    cancellation_event.reservation_release_retry_scheduled = False
                 cancellation_event.reservation_release_pending = False
                 cancellation_event.cleanup_pending = False
             else:
-                cleanup_deadline = lease_deadline
-                shutdown_deadline = getattr(
-                    cancellation_event, "shutdown_deadline", None
+                cleanup_deadline = self._cancellation_cleanup_deadline(
+                    cancellation_event, lease_deadline
                 )
-                if shutdown_deadline is not None:
-                    cleanup_deadline = (
-                        shutdown_deadline
-                        if cleanup_deadline is None
-                        else min(cleanup_deadline, shutdown_deadline)
-                    )
                 cleanup_result = self._record_cancelled_before_start(
                     execution_id,
                     owner_token,
                     deadline=cleanup_deadline,
                 )
                 if self._mark_cancellation_cleanup(cancellation_event, cleanup_result):
+                    if getattr(
+                        cancellation_event, "reservation_release_pending", False
+                    ):
+                        self._schedule_reservation_release_retry(
+                            execution_id,
+                            future,
+                            cancellation_event,
+                            lease_deadline,
+                        )
                     return
         else:
             error = future.exception()
@@ -502,6 +528,39 @@ class ExecutionSchedulingMixin:
                 self._background_futures.pop(execution_id, None)
             if self._active_cancellations.get(execution_id) is cancellation_event:
                 self._active_cancellations.pop(execution_id, None)
+
+    def _schedule_reservation_release_retry(
+        self,
+        execution_id: str,
+        future,
+        cancellation_event: threading.Event,
+        lease_deadline: Optional[float],
+    ) -> None:
+        with self._active_lock:
+            if getattr(
+                cancellation_event, "reservation_release_retry_scheduled", False
+            ):
+                return
+            cancellation_event.reservation_release_retry_scheduled = True
+
+        def retry_release():
+            with self._active_lock:
+                if self._background_futures.get(execution_id) is not future:
+                    return
+                self._finish_background(
+                    execution_id,
+                    future,
+                    cancellation_event,
+                    failure_recording_handled=True,
+                    lease_deadline=lease_deadline,
+                )
+
+        retry_timer = threading.Timer(
+            _RESERVATION_RELEASE_RETRY_DELAY_SECONDS,
+            retry_release,
+        )
+        retry_timer.daemon = True
+        retry_timer.start()
 
     def _record_cancelled_before_start(
         self,
@@ -579,6 +638,7 @@ class ExecutionSchedulingMixin:
                             fallback_owner_token = owner_token
                             fallback_output_epoch = pre_save_output_epoch
                             fallback_worker_generation = pre_save_worker_generation
+                            result = _CancelledCleanupResult.RETRY_REQUIRED
                         else:
                             durable_cleanup_settled = True
                             fallback_owner_token = (
@@ -588,6 +648,7 @@ class ExecutionSchedulingMixin:
                             fallback_worker_generation = (
                                 _background_failure_worker_generation(committed_record)
                             )
+                            result = _CancelledCleanupResult.FALLBACK_RECORDED
                         with self._active_lock:
                             message = _bounded_error(
                                 "CancelledError: execution was cancelled before its worker started; "
@@ -600,7 +661,6 @@ class ExecutionSchedulingMixin:
                                 fallback_output_epoch,
                                 fallback_worker_generation,
                             )
-                        result = _CancelledCleanupResult.FALLBACK_RECORDED
         except _BackgroundLeaseTimeout:
             result = _CancelledCleanupResult.TIMEOUT
         except BaseException:
